@@ -18,8 +18,8 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, display_filter, enrich, events,
-                    incident, metrics, notify, pcap_analyzer, store)
+from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, dissect, display_filter, enrich,
+                    events, incident, metrics, notify, pcap_analyzer, store)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -43,12 +43,22 @@ _jobs = None
 _custom_rules_lock = threading.Lock()
 _decode_cache = {}
 _decode_cache_lock = threading.Lock()
+_tree_cache = {}
+_tree_cache_lock = threading.Lock()
+_runtime_keylog_path = {'path': config.TLS_KEYLOG_FILE or ''}
 PACKET_DETAIL_FIELDS = ('layers', 'raw_hex', 'raw_frame_len')
+
+
+def _active_keylog_path():
+    p = _runtime_keylog_path.get('path') or config.TLS_KEYLOG_FILE or ''
+    return p if (p and os.path.isfile(p)) else None
 
 
 def _public_packet(pkt):
     """Packet dict for list/polling endpoints (omit verbose detail-only fields)."""
-    return {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+    out = {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+    out['color_rule'] = display_filter.classify_packet_color(pkt)
+    return out
 
 
 def _raw_packets_by_id(ids=None):
@@ -430,6 +440,50 @@ def decode_packet(packet_id):
             _decode_cache.clear()
         _decode_cache[cache_key] = payload
     return jsonify(payload)
+
+
+@app.route('/api/packet/<int:packet_id>/tree')
+def packet_tree(packet_id):
+    """Wireshark-style protocol tree with exact byte offsets for linked hex highlighting."""
+    pkt_info = _find_packet_info(packet_id)
+    if pkt_info is None:
+        return jsonify({'error': 'Packet not found'}), 404
+    keylog = _active_keylog_path()
+    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'), keylog)
+    with _tree_cache_lock:
+        cached = _tree_cache.get(cache_key)
+    if cached is not None:
+        return jsonify(cached)
+    raw_pkt = _raw_packets_by_id({packet_id}).get(packet_id)
+    payload = dissect.dissect_packet_tree(pkt_info, raw_pkt=raw_pkt, keylog_path=keylog)
+    with _tree_cache_lock:
+        if len(_tree_cache) > 256:
+            _tree_cache.clear()
+        _tree_cache[cache_key] = payload
+    return jsonify(payload)
+
+
+@app.route('/api/filter/fields')
+def api_filter_fields():
+    """Return Wireshark display filter field catalog for UI autocomplete."""
+    prefix = (request.args.get('q') or '').strip().lower()
+    fields = display_filter.FILTER_FIELDS
+    if prefix:
+        fields = [f for f in fields if prefix in f['name'].lower() or prefix in f['description'].lower()]
+    return jsonify({'fields': fields, 'tshark': bool(shutil.which('tshark'))})
+
+
+@app.route('/api/filter/validate')
+def api_filter_validate():
+    """Validate a Wireshark display filter expression without running a full search."""
+    expr = (request.args.get('expr') or request.args.get('filter') or '').strip()
+    return jsonify(display_filter.validate_filter(expr))
+
+
+@app.route('/api/coloring-rules')
+def api_coloring_rules():
+    """Return Wireshark-style packet coloring rules."""
+    return jsonify({'rules': display_filter.DEFAULT_COLOR_RULES})
 
 
 @app.route('/api/stream')
@@ -1081,7 +1135,7 @@ def api_packets_search():
     src = (request.args.get('src') or '').strip()
     dst = (request.args.get('dst') or '').strip()
     port = request.args.get('port', type=int)
-    limit = max(1, min(request.args.get('limit', 100, type=int), 500))
+    limit = max(1, min(request.args.get('limit', 100, type=int), 2000))
     offset = max(0, request.args.get('offset', 0, type=int))
     filter_expr = (request.args.get('filter') or request.args.get('display_filter') or '').strip()
     with monitor_data['lock']:
@@ -1091,7 +1145,8 @@ def api_packets_search():
     if filter_expr:
         raw_by_id = _raw_packets_by_id({p.get('id') for p in packets})
         try:
-            packets, filter_engine = display_filter.filter_packets(packets, raw_by_id, filter_expr)
+            packets, filter_engine = display_filter.filter_packets(
+                packets, raw_by_id, filter_expr, keylog_path=_active_keylog_path())
         except display_filter.FilterError as exc:
             return jsonify({'error': f'invalid display filter: {exc}', 'filter': filter_expr}), 400
     matched = []
