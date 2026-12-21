@@ -18,8 +18,8 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, dissect, display_filter, enrich,
-                    events, incident, metrics, notify, pcap_analyzer, store)
+from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, diagnostics, dissect, display_filter,
+                    enrich, events, incident, metrics, notify, pcap_analyzer, store)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -45,6 +45,8 @@ _decode_cache = {}
 _decode_cache_lock = threading.Lock()
 _tree_cache = {}
 _tree_cache_lock = threading.Lock()
+_objects_cache = {}
+_objects_cache_lock = threading.Lock()
 _runtime_keylog_path = {'path': config.TLS_KEYLOG_FILE or ''}
 PACKET_DETAIL_FIELDS = ('layers', 'raw_hex', 'raw_frame_len')
 
@@ -408,7 +410,8 @@ def decode_packet(packet_id):
             'text': ('Raw frame withheld: cleartext credential material was detected in this packet. '
                      'Only sanitized metadata is shown — see the Secret Audit findings.'),
         })
-    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'))
+    keylog = _active_keylog_path()
+    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'), keylog)
     with _decode_cache_lock:
         cached = _decode_cache.get(cache_key)
     if cached is not None:
@@ -421,7 +424,10 @@ def decode_packet(packet_id):
         os.close(fd)
         try:
             wrpcap(tmp, [raw_pkt])
-            res = subprocess.run([tshark, '-n', '-r', tmp, '-V'], capture_output=True, text=True,
+            cmd = [tshark, '-n', '-r', tmp, '-V']
+            if keylog:
+                cmd.extend(['-o', f'tls.keylog_file:{keylog}'])
+            res = subprocess.run(cmd, capture_output=True, text=True,
                                  errors='replace', timeout=20)
             if res.returncode == 0 and res.stdout.strip():
                 text, engine = res.stdout, 'tshark'
@@ -484,6 +490,152 @@ def api_filter_validate():
 def api_coloring_rules():
     """Return Wireshark-style packet coloring rules."""
     return jsonify({'rules': display_filter.DEFAULT_COLOR_RULES})
+
+
+# ------------------------------------------------------------------ Phase 2: TLS keylog & deep diagnostics
+_KEYLOG_LABELS = ('CLIENT_RANDOM', 'CLIENT_HANDSHAKE_TRAFFIC_SECRET', 'SERVER_HANDSHAKE_TRAFFIC_SECRET',
+                  'CLIENT_TRAFFIC_SECRET_0', 'SERVER_TRAFFIC_SECRET_0', 'EXPORTER_SECRET', 'EARLY_EXPORTER_SECRET')
+
+
+@app.route('/api/tls/keylog', methods=['GET', 'POST', 'DELETE'])
+def api_tls_keylog():
+    """Manage SSLKEYLOGFILE for TLS decryption in tshark dissection & display filters."""
+    if request.method == 'GET':
+        path = _active_keylog_path()
+        entries = 0
+        if path:
+            try:
+                with open(path, encoding='utf-8', errors='ignore') as fh:
+                    entries = sum(1 for ln in fh if ln.strip() and not ln.lstrip().startswith('#'))
+            except OSError:
+                entries = 0
+        return jsonify({
+            'active': bool(path),
+            'entries': entries,
+            'tshark_available': bool(shutil.which('tshark')),
+            'source': 'uploaded' if (_runtime_keylog_path.get('path') and path == _runtime_keylog_path.get('path')) else ('config' if path else 'none'),
+        })
+
+    if request.method == 'DELETE':
+        old = _runtime_keylog_path.get('path')
+        _runtime_keylog_path['path'] = ''
+        if old and old != config.TLS_KEYLOG_FILE and os.path.isfile(old):
+            try:
+                os.unlink(old)
+            except OSError:
+                pass
+        with _decode_cache_lock:
+            _decode_cache.clear()
+        with _tree_cache_lock:
+            _tree_cache.clear()
+        return jsonify({'active': False, 'entries': 0})
+
+    # POST: accept multipart file or JSON/raw text
+    raw_text = ''
+    if 'file' in request.files:
+        raw_text = request.files['file'].read(2 * 1024 * 1024).decode('utf-8', errors='ignore')
+    else:
+        body = _json_body()
+        raw_text = body.get('content') or request.get_data(as_text=True) or ''
+    valid_lines = []
+    for ln in raw_text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith('#'):
+            continue
+        parts = s.split()
+        if len(parts) == 3 and parts[0] in _KEYLOG_LABELS:
+            valid_lines.append(s)
+    if not valid_lines:
+        return jsonify({'error': 'no valid SSLKEYLOGFILE entries found (expected CLIENT_RANDOM / *_TRAFFIC_SECRET lines)'}), 400
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    target = os.path.join(config.DATA_DIR, 'sslkeylog.log')
+    with open(target, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(valid_lines) + '\n')
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    _runtime_keylog_path['path'] = target
+    with _decode_cache_lock:
+        _decode_cache.clear()
+    with _tree_cache_lock:
+        _tree_cache.clear()
+    return jsonify({'active': True, 'entries': len(valid_lines), 'tshark_available': bool(shutil.which('tshark'))})
+
+
+@app.route('/api/diagnostics/expert')
+def api_diagnostics_expert():
+    """TCP Expert Info: retransmissions, dup ACKs, out-of-order, zero-window, RSTs, handshake RTT, HTTP/DNS errors."""
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+        pkts = list(monitor_data['packets'])
+    return jsonify(diagnostics.analyze_expert_info(raw_ids, raw_pkts, pkts))
+
+
+@app.route('/api/diagnostics/objects')
+def api_diagnostics_objects():
+    """List reconstructed HTTP/FTP objects (Wireshark Export Objects) with SHA-256 hashes."""
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+    metas, blobs = diagnostics.extract_objects(raw_ids, raw_pkts)
+    with _objects_cache_lock:
+        _objects_cache.clear()
+        _objects_cache.update(blobs)
+    return jsonify({'objects': metas, 'total': len(metas)})
+
+
+@app.route('/api/diagnostics/objects/<obj_id>/download')
+def api_diagnostics_object_download(obj_id):
+    """Download a reconstructed object by ID."""
+    with _objects_cache_lock:
+        item = _objects_cache.get(obj_id)
+    if item is None:
+        return jsonify({'error': 'Object not found (refresh object list first)'}), 404
+    filename, ctype, data = item
+    safe_name = ''.join(c if c.isalnum() or c in '._-' else '_' for c in (filename or 'object.bin'))[:120] or 'object.bin'
+    resp = Response(data, mimetype='application/octet-stream')
+    resp.headers['Content-Disposition'] = f'attachment; filename="{safe_name}"'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@app.route('/api/diagnostics/hierarchy')
+def api_diagnostics_hierarchy():
+    """Live Protocol Hierarchy Statistics (Wireshark Statistics -> Protocol Hierarchy)."""
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    return jsonify(diagnostics.build_protocol_hierarchy(pkts))
+
+
+@app.route('/api/diagnostics/io-graph', methods=['GET', 'POST'])
+def api_diagnostics_io_graph():
+    """Multi-series Wireshark IO Graph over time buckets."""
+    body = _json_body() if request.method == 'POST' else {}
+    bucket_sec = body.get('bucket_sec') or request.args.get('bucket_sec', 1.0, type=float)
+    series_specs = body.get('series') if isinstance(body.get('series'), list) else None
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    raw_by_id = _raw_packets_by_id({p.get('id') for p in pkts})
+    return jsonify(diagnostics.build_io_graph(
+        pkts, raw_by_id, series_specs=series_specs, bucket_sec=bucket_sec, keylog_path=_active_keylog_path()))
+
+
+@app.route('/api/diagnostics/flow-diagram')
+def api_diagnostics_flow_diagram():
+    """Wireshark-style Sequence / Ladder Flow Diagram."""
+    limit = _int_value(request.args.get('limit'), 80, minimum=1, maximum=300)
+    filter_expr = (request.args.get('filter') or '').strip()
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    if filter_expr:
+        raw_by_id = _raw_packets_by_id({p.get('id') for p in pkts})
+        try:
+            pkts, _eng = display_filter.filter_packets(pkts, raw_by_id, filter_expr, keylog_path=_active_keylog_path())
+        except display_filter.FilterError as exc:
+            return jsonify({'error': f'invalid display filter: {exc}'}), 400
+    return jsonify(diagnostics.build_flow_diagram(pkts, limit=limit))
 
 
 @app.route('/api/stream')

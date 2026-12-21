@@ -1437,6 +1437,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
                     <span>Packets</span>
                 </div>
+                <div class="nav-item" data-view="diagnostics" onclick="showView('diagnostics');loadDiagnostics()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    <span>Diagnostics</span>
+                </div>
                 <div class="nav-item" data-view="sites" onclick="showView('sites')">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     <span>Sites &amp; DNS</span>
@@ -1814,6 +1818,73 @@
                         </div>
                     </div>
                     <div class="ws-ctx" id="wsCtxMenu"></div>
+                </section>
+
+                <!-- DIAGNOSTICS VIEW (Phase 2: Expert Info, TLS Keylog, Export Objects, Hierarchy, IO Graph, Flow Diagram) -->
+                <section id="view-diagnostics" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">TLS Decryption (SSLKEYLOGFILE)</div>
+                            <span class="badge" id="tlsKeylogBadge">Inactive</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <input class="input" type="file" id="tlsKeylogFile" accept=".log,.txt" style="max-width:300px;">
+                                <button class="icon-btn primary" onclick="uploadKeylog()">Upload Keylog</button>
+                                <button class="icon-btn" onclick="clearKeylog()">Clear Keylog</button>
+                                <button class="icon-btn" onclick="loadDiagnostics()" style="margin-left:auto;">Refresh All Diagnostics</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">TCP Expert Info &amp; Anomalies</div>
+                            <span class="badge" id="diagExpertBadge">—</span>
+                        </div>
+                        <div class="card-body table-wrap" id="diagExpertContainer"><div class="empty-state">Loading expert info...</div></div>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title">Protocol Hierarchy</div>
+                                <span class="badge" id="diagHierBadge">—</span>
+                            </div>
+                            <div class="card-body table-wrap" id="diagHierContainer"><div class="empty-state">Loading protocol hierarchy...</div></div>
+                        </div>
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title">Export Objects (HTTP)</div>
+                                <span class="badge" id="diagObjBadge">0</span>
+                            </div>
+                            <div class="card-body table-wrap" id="diagObjContainer"><div class="empty-state">No reconstructed objects yet.</div></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Multi-Filter IO Graph</div>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <input class="input" type="text" id="ioSeries1" value="http || tls" placeholder="Series 2 filter" size="16">
+                                <input class="input" type="text" id="ioSeries2" value="dns" placeholder="Series 3 filter" size="12">
+                                <input class="input" type="text" id="ioSeries3" value="tcp.flags.syn == 1 || tcp.flags.rst == 1" placeholder="Series 4 filter" size="24">
+                                <button class="icon-btn primary" onclick="loadIOGraph()">Plot</button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="diagIOContainer"><div class="empty-state">Loading IO graph...</div></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Sequence / Flow Ladder Diagram</div>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <input class="input" type="text" id="flowDiagFilter" placeholder="Optional display filter..." size="24" onkeydown="if(event.key==='Enter')loadFlowDiagram()">
+                                <button class="icon-btn primary" onclick="loadFlowDiagram()">Render</button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="diagFlowContainer" style="overflow-x:auto;"><div class="empty-state">Loading flow diagram...</div></div>
+                    </div>
                 </section>
 
                 <!-- SITES & DNS VIEW -->
@@ -3302,6 +3373,196 @@
             document.getElementById('pktSearchBadge').textContent = 'Live buffer';
             wsValidateFilterNow('');
             if (lastData) updateDashboard(lastData);
+        }
+
+        function wsJumpToPacket(pid) {
+            showView('packets');
+            wsSelectPacket(pid);
+        }
+
+        // ---- Phase 2: Diagnostics (TLS Keylog, Expert Info, Export Objects, Hierarchy, IO Graph, Flow Diagram) ----
+        async function loadDiagnostics() {
+            await Promise.all([loadKeylogStatus(), loadExpertInfo(), loadProtocolHierarchy(), loadExportObjects(), loadIOGraph(), loadFlowDiagram()]);
+        }
+
+        async function loadKeylogStatus() {
+            try {
+                const r = await apiFetch('/api/tls/keylog');
+                const d = await r.json();
+                const b = document.getElementById('tlsKeylogBadge');
+                if (b) {
+                    b.textContent = d.active ? `ACTIVE · ${d.entries} keys${d.tshark_available ? '' : ' (install tshark)'}` : 'Inactive';
+                    b.className = 'badge ' + (d.active ? 'badge-emerald' : '');
+                }
+            } catch (_) {}
+        }
+
+        async function uploadKeylog() {
+            const f = document.getElementById('tlsKeylogFile')?.files?.[0];
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const r = await apiFetch('/api/tls/keylog', { method: 'POST', body: fd });
+            const d = await r.json();
+            if (!r.ok) { alert(d.error || 'Keylog upload failed'); return; }
+            wsTreeCache = {};
+            loadKeylogStatus();
+        }
+
+        async function clearKeylog() {
+            await apiFetch('/api/tls/keylog', { method: 'DELETE' });
+            wsTreeCache = {};
+            loadKeylogStatus();
+        }
+
+        async function loadExpertInfo() {
+            try {
+                const r = await apiFetch('/api/diagnostics/expert');
+                const d = await r.json();
+                const s = d.summary || {};
+                document.getElementById('diagExpertBadge').textContent =
+                    `${s.errors || 0} err · ${s.warnings || 0} warn · ${s.notes || 0} note · ${s.tcp_flows || 0} TCP flows${s.avg_handshake_rtt_ms != null ? ' · avg RTT ' + s.avg_handshake_rtt_ms + 'ms' : ''}`;
+                const items = d.items || [];
+                const el = document.getElementById('diagExpertContainer');
+                if (!items.length) { el.innerHTML = '<div class="empty-state">No TCP/HTTP/DNS anomalies detected in current buffer.</div>'; return; }
+                el.innerHTML = `<table><thead><tr><th>Pkt</th><th>Severity</th><th>Category</th><th>Flow</th><th>Summary</th></tr></thead><tbody>` +
+                    items.slice(0, 120).map(it => {
+                        const cls = it.severity === 'error' ? 'badge-rose' : it.severity === 'warning' ? 'badge-amber' : 'badge-sky';
+                        return `<tr style="cursor:pointer;" onclick="wsJumpToPacket(${it.packet_id})">
+                            <td class="mono" style="color:#ffb000;">#${escapeHtml(it.packet_id)}</td>
+                            <td><span class="badge ${cls}">${escapeHtml(it.severity)}</span></td>
+                            <td class="mono">${escapeHtml(it.category)}</td>
+                            <td class="mono" style="font-size:11px;">${escapeHtml(it.flow)}</td>
+                            <td>${escapeHtml(it.summary)}</td>
+                        </tr>`;
+                    }).join('') + '</tbody></table>';
+            } catch (_) {}
+        }
+
+        function renderHierRows(nodes, depth) {
+            return (nodes || []).map(n =>
+                `<tr>
+                    <td class="mono" style="padding-left:${8 + depth * 18}px;color:${depth === 0 ? '#ffb000' : '#eef4f8'};">${depth > 0 ? '└ ' : ''}${escapeHtml(n.name)}</td>
+                    <td class="mono">${n.packets}</td>
+                    <td class="mono">${n.pct_packets}%</td>
+                    <td class="mono">${formatBytes(n.bytes)}</td>
+                    <td class="mono">${n.pct_bytes}%</td>
+                </tr>` + renderHierRows(n.children || [], depth + 1)
+            ).join('');
+        }
+
+        async function loadProtocolHierarchy() {
+            try {
+                const r = await apiFetch('/api/diagnostics/hierarchy');
+                const d = await r.json();
+                document.getElementById('diagHierBadge').textContent = `${d.total_packets || 0} pkts · ${formatBytes(d.total_bytes || 0)}`;
+                const el = document.getElementById('diagHierContainer');
+                if (!(d.hierarchy || []).length) { el.innerHTML = '<div class="empty-state">No packets captured yet.</div>'; return; }
+                el.innerHTML = `<table><thead><tr><th>Protocol</th><th>Frames</th><th>% Frames</th><th>Bytes</th><th>% Bytes</th></tr></thead><tbody>${renderHierRows(d.hierarchy, 0)}</tbody></table>`;
+            } catch (_) {}
+        }
+
+        async function loadExportObjects() {
+            try {
+                const r = await apiFetch('/api/diagnostics/objects');
+                const d = await r.json();
+                const objs = d.objects || [];
+                document.getElementById('diagObjBadge').textContent = `${objs.length} object${objs.length === 1 ? '' : 's'}`;
+                const el = document.getElementById('diagObjContainer');
+                if (!objs.length) { el.innerHTML = '<div class="empty-state">No HTTP objects reconstructed in current buffer.</div>'; return; }
+                el.innerHTML = `<table><thead><tr><th>File</th><th>Host</th><th>Type</th><th>Size</th><th>SHA-256</th><th></th></tr></thead><tbody>` +
+                    objs.map(o => `<tr>
+                        <td class="mono" style="color:#ffb000;">${escapeHtml(o.filename)}</td>
+                        <td class="mono">${escapeHtml(o.hostname)}</td>
+                        <td class="mono" style="font-size:10.5px;">${escapeHtml(o.content_type)}</td>
+                        <td class="mono">${formatBytes(o.size)}</td>
+                        <td class="mono" style="font-size:10px;color:var(--text-3);" title="${escapeHtml(o.sha256)}">${escapeHtml(o.sha256.slice(0, 14))}…</td>
+                        <td><a class="ws-preset-btn" href="/api/diagnostics/objects/${encodeURIComponent(o.id)}/download">Download</a></td>
+                    </tr>`).join('') + '</tbody></table>';
+            } catch (_) {}
+        }
+
+        async function loadIOGraph() {
+            try {
+                const series = [{ name: 'All Traffic', filter: '' }];
+                ['ioSeries1', 'ioSeries2', 'ioSeries3'].forEach(id => {
+                    const v = (document.getElementById(id)?.value || '').trim();
+                    if (v) series.push({ name: v, filter: v });
+                });
+                const r = await apiFetch('/api/diagnostics/io-graph', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ series, bucket_sec: 1.0 }),
+                });
+                const d = await r.json();
+                const el = document.getElementById('diagIOContainer');
+                const labels = d.labels || [];
+                if (!labels.length) { el.innerHTML = '<div class="empty-state">No packets to graph yet.</div>'; return; }
+                const colors = ['#ffb000', '#00d4ff', '#00e68a', '#ff3355'];
+                const maxY = Math.max(1, ...((d.series || []).flatMap(s => s.packets || [])));
+                const W = 760, H = 190, padL = 40, padR = 14, padT = 14, padB = 26;
+                const pw = W - padL - padR, ph = H - padT - padB;
+                const paths = (d.series || []).map((s, si) => {
+                    const pts = (s.packets || []).map((v, i) => {
+                        const x = padL + (labels.length > 1 ? (i / (labels.length - 1)) * pw : pw / 2);
+                        const y = padT + ph - (v / maxY) * ph;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    }).join(' ');
+                    return `<polyline fill="none" stroke="${colors[si % colors.length]}" stroke-width="2" points="${pts}"/>`;
+                }).join('');
+                const legend = (d.series || []).map((s, si) =>
+                    `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-family:var(--mono);font-size:11px;">
+                        <span style="width:10px;height:3px;background:${colors[si % colors.length]};display:inline-block;"></span>
+                        ${escapeHtml(s.name)} (${s.total})
+                    </span>`
+                ).join('');
+                el.innerHTML = `<div style="margin-bottom:8px;">${legend}</div>
+                    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:210px;background:#05090e;border:1px solid var(--border);">
+                        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#314b5e"/>
+                        <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#314b5e"/>
+                        <text x="6" y="${padT + 10}" fill="#8ea2b1" font-size="10" font-family="monospace">${maxY}</text>
+                        <text x="6" y="${H - padB}" fill="#8ea2b1" font-size="10" font-family="monospace">0</text>
+                        <text x="${padL}" y="${H - 8}" fill="#8ea2b1" font-size="10" font-family="monospace">${escapeHtml(labels[0] || '')}</text>
+                        <text x="${W - padR - 45}" y="${H - 8}" fill="#8ea2b1" font-size="10" font-family="monospace">${escapeHtml(labels[labels.length - 1] || '')}</text>
+                        ${paths}
+                    </svg>`;
+            } catch (_) {}
+        }
+
+        async function loadFlowDiagram() {
+            try {
+                const flt = (document.getElementById('flowDiagFilter')?.value || '').trim();
+                const url = '/api/diagnostics/flow-diagram?limit=60' + (flt ? '&filter=' + encodeURIComponent(flt) : '');
+                const r = await apiFetch(url);
+                const d = await r.json();
+                const el = document.getElementById('diagFlowContainer');
+                if (!r.ok) { el.innerHTML = `<div class="empty-state">${escapeHtml(d.error || 'Error')}</div>`; return; }
+                const hosts = d.hosts || [];
+                const arrows = d.arrows || [];
+                if (!hosts.length || !arrows.length) { el.innerHTML = '<div class="empty-state">No packet flows to diagram yet.</div>'; return; }
+                const colW = 155, padL = 75, topH = 34, rowH = 24;
+                const W = Math.max(600, padL + hosts.length * colW);
+                const H = topH + arrows.length * rowH + 20;
+                const colLines = hosts.map((h, i) => {
+                    const x = padL + i * colW + colW / 2;
+                    return `<text x="${x}" y="18" text-anchor="middle" fill="#ffb000" font-size="10.5" font-family="monospace">${escapeHtml(h)}</text>
+                            <line x1="${x}" y1="${topH}" x2="${x}" y2="${H - 10}" stroke="#1a2a37" stroke-dasharray="3,3"/>`;
+                }).join('');
+                const arrowSvg = arrows.map((a, idx) => {
+                    const y = topH + 14 + idx * rowH;
+                    const x1 = padL + a.from * colW + colW / 2;
+                    const x2 = padL + a.to * colW + colW / 2;
+                    const col = getProtoColor(a.protocol);
+                    const dir = x2 >= x1 ? 1 : -1;
+                    const mid = (x1 + x2) / 2;
+                    return `<g style="cursor:pointer;" onclick="wsJumpToPacket(${a.packet_id})">
+                        <text x="6" y="${y + 3}" fill="#5f7482" font-size="9.5" font-family="monospace">#${a.packet_id}</text>
+                        <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${col}" stroke-width="1.6"/>
+                        <polygon points="${x2},${y} ${x2 - dir * 6},${y - 3.5} ${x2 - dir * 6},${y + 3.5}" fill="${col}"/>
+                        <text x="${mid}" y="${y - 4}" text-anchor="middle" fill="#eef4f8" font-size="9.5" font-family="monospace">${escapeHtml(a.label)}</text>
+                    </g>`;
+                }).join('');
+                el.innerHTML = `<svg width="${W}" height="${H}" style="background:#05090e;border:1px solid var(--border);">${colLines}${arrowSvg}</svg>`;
+            } catch (_) {}
         }
 
         // ---- v3: detections & alert lifecycle ----
