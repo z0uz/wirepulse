@@ -721,11 +721,11 @@ def api_ai_filter():
     # Try configured LLM first when available; validate output before returning
     expr, note, engine = '', '', 'heuristic'
     try:
-        st = ai_analyzer.llm.status()
+        st = ai_analyzer.status()
         if st.get('available'):
             sys_msg = ('Convert the user request into a single valid Wireshark display filter expression. '
                        'Reply ONLY with the raw display filter expression, no backticks or explanation.')
-            raw = ai_analyzer.llm.chat([
+            raw = ai_analyzer.chat([
                 {'role': 'system', 'content': sys_msg},
                 {'role': 'user', 'content': prompt},
             ], temperature=0.0, max_tokens=120).strip().strip('`').splitlines()[0].strip()
@@ -758,7 +758,7 @@ def api_ai_explain_packet():
     explanation = workbench.explain_packet_deterministic(pkt_info)
     engine = 'builtin'
     try:
-        st = ai_analyzer.llm.status()
+        st = ai_analyzer.status()
         if st.get('available'):
             safe_meta = {
                 'id': pkt_info.get('id'), 'protocol': pkt_info.get('protocol'), 'size': pkt_info.get('size'),
@@ -768,7 +768,7 @@ def api_ai_explain_packet():
                 } if pkt_info.get('http_info') else None,
                 'frame_redacted': bool(pkt_info.get('frame_redacted')),
             }
-            llm_out = ai_analyzer.llm.chat([
+            llm_out = ai_analyzer.chat([
                 {'role': 'system', 'content': 'You are a concise network security analyst. Explain what this packet is doing and any security/performance implications in 2-3 sentences.'},
                 {'role': 'user', 'content': json.dumps(safe_meta)},
             ], temperature=0.2, max_tokens=220).strip()
