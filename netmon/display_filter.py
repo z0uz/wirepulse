@@ -576,7 +576,13 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
 
     tshark = shutil.which('tshark')
     raw_pkts = [p for p in packets if p.get('id') in raw_by_id]
-    can_use_tshark = bool(tshark) and bool(raw_pkts) and not ('frame.number' in expr and len(raw_pkts) != len(packets))
+    can_use_tshark = bool(tshark) and bool(raw_pkts)
+    if can_use_tshark and 'frame.number' in expr and len(raw_pkts) != len(packets):
+        try:
+            matched = [p for p in packets if match_packet_python(p, expr)]
+            return matched, 'python'
+        except FilterError:
+            pass  # Expression uses tshark-only fields; fall through to tshark
 
     ids_key = (
         len(packets),
