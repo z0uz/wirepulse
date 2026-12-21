@@ -241,7 +241,8 @@ def update(verbose=True):
                 break
             except Exception as e:
                 results[name] = f'failed: {e}'
-    _geo.clear()
+    with _lock:
+        _geo.clear()
     bl = reload_blocklist()
     if verbose:
         for k, v in results.items():

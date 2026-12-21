@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NetMon — Network Security Console</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffb000'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%2305090e'%3EN%3C/text%3E%3C/svg%3E">
     <style>
         :root {
             --bg-0: #060911;
@@ -944,6 +945,393 @@
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+
+        /* ================================================================
+           BLOOMBERG TERMINAL THEME — dense, monochrome data grid with
+           amber/cyan market-terminal accents.
+           ================================================================ */
+        :root {
+            --bg-0: #030609;
+            --bg-1: #070c12;
+            --bg-2: #0b131b;
+            --bg-3: #111d27;
+            --border: #1a2a37;
+            --border-hover: #314b5e;
+            --text-0: #eef4f8;
+            --text-1: #c3d0da;
+            --text-2: #8ea2b1;
+            --text-3: #5f7482;
+            --sky: #00d4ff;
+            --indigo: #8796ff;
+            --violet: #b388ff;
+            --emerald: #00e68a;
+            --amber: #ffb000;
+            --rose: #ff3355;
+            --radius: 2px;
+            --radius-sm: 2px;
+            --sidebar-w: 222px;
+            --font-sans: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        }
+
+        body {
+            background-color: #030609;
+            background-image:
+                linear-gradient(rgba(255, 176, 0, 0.026) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.022) 1px, transparent 1px);
+            background-size: 32px 32px;
+            letter-spacing: 0.01em;
+        }
+        body::before { display: none; }
+        body::after {
+            content: '';
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 9999;
+            background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px);
+            opacity: 0.55;
+        }
+
+        .shell { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+        .sidebar {
+            background: #05090e;
+            backdrop-filter: none;
+            border-right: 1px solid #172734;
+            padding: 14px 12px;
+        }
+        .brand { border-bottom: 1px solid #172734; padding-bottom: 14px; margin-bottom: 12px; }
+        .brand-mark {
+            width: 32px;
+            height: 32px;
+            border-radius: 2px;
+            background: #ffb000;
+            color: #05090e;
+            box-shadow: 0 0 20px rgba(255, 176, 0, 0.3);
+        }
+        .brand-name {
+            color: #ffb000;
+            text-transform: uppercase;
+            letter-spacing: 0.16em;
+            font-size: 13px;
+            text-shadow: 0 0 12px rgba(255, 176, 0, 0.35);
+        }
+        .brand-tag {
+            color: #5f7482;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-size: 9px;
+        }
+        .nav-label {
+            color: #4d6270;
+            font-size: 9px;
+            letter-spacing: 0.18em;
+            padding-bottom: 4px;
+            border-bottom: 1px dashed #15232e;
+            margin-bottom: 5px;
+        }
+        .nav-item {
+            border-radius: 0;
+            border-left: 2px solid transparent;
+            color: #92a5b3;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.055em;
+            padding: 6px 9px;
+            margin-bottom: 0;
+        }
+        .nav-item svg { width: 14px; height: 14px; }
+        .nav-item:hover { background: #0b1620; color: #eef4f8; border-left-color: #314b5e; }
+        .nav-item.active {
+            background: linear-gradient(90deg, rgba(255, 176, 0, 0.18), rgba(255, 176, 0, 0.015));
+            border-left-color: #ffb000;
+            color: #ffd37a;
+            box-shadow: none;
+            font-weight: 700;
+        }
+        .nav-item.active svg { color: #ffb000; }
+        .nav-badge {
+            border-radius: 1px;
+            border: 1px solid #1d3040;
+            background: #0a141c;
+            color: #00d4ff;
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            padding: 1px 5px;
+        }
+        .nav-badge.ok { color: #00e68a; border-color: rgba(0, 230, 138, 0.35); background: rgba(0, 230, 138, 0.08); }
+        .nav-badge.danger { color: #ff6b82; border-color: rgba(255, 51, 85, 0.35); background: rgba(255, 51, 85, 0.1); }
+        .posture-mini { background: #070c12; border: 1px solid #1a2a37; border-radius: 2px; }
+        .grade-pill { border-radius: 1px; font-family: var(--font-mono); }
+        .mini-bar { border-radius: 0; height: 4px; }
+        .mini-bar-fill { background: linear-gradient(90deg, #ffb000, #00d4ff); }
+
+        .main-area { min-width: 0; }
+        .ticker-tape {
+            display: flex;
+            align-items: stretch;
+            height: 27px;
+            background: #05090e;
+            border-bottom: 1px solid #172734;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            letter-spacing: 0.055em;
+            overflow: hidden;
+        }
+        .ticker-label {
+            display: flex;
+            align-items: center;
+            padding: 0 11px;
+            background: #ffb000;
+            color: #04070a;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            white-space: nowrap;
+        }
+        .ticker-track {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            padding: 0 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            color: #8ea2b1;
+        }
+        .ticker-item b { color: #eef4f8; font-weight: 700; margin-left: 4px; }
+        .ticker-item b.hot { color: #ffb000; }
+        .ticker-item b.up { color: #00e68a; }
+        .ticker-item b.down { color: #ff5c72; }
+
+        .topbar {
+            background: rgba(4, 8, 12, 0.96);
+            backdrop-filter: blur(6px);
+            border-bottom: 1px solid #172734;
+            padding: 9px 18px;
+        }
+        .page-heading h2 {
+            text-transform: uppercase;
+            letter-spacing: 0.11em;
+            font-size: 13px;
+            color: #eef4f8;
+        }
+        .page-heading h2::before { content: '> '; color: #ffb000; }
+        .page-heading p { color: #5f7482; font-size: 10px; letter-spacing: 0.02em; }
+        .term-clock {
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            color: #ffb000;
+            border: 1px solid #263b4b;
+            background: #05090e;
+            padding: 5px 8px;
+            letter-spacing: 0.08em;
+            white-space: nowrap;
+        }
+        .search-wrap input {
+            background: #05090e;
+            border-radius: 2px;
+            border-color: #1a2a37;
+            font-family: var(--font-mono);
+            font-size: 11px;
+        }
+        .search-wrap input:focus { border-color: #ffb000; box-shadow: 0 0 0 2px rgba(255, 176, 0, 0.12); }
+        .kbd { border-radius: 1px; border-color: #263b4b; color: #8ea2b1; }
+        .pill {
+            border-radius: 2px;
+            background: #070c12;
+            border-color: #1a2a37;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            font-size: 10px;
+            padding: 5px 9px;
+        }
+        .pill-live { background: rgba(0, 230, 138, 0.08); border-color: rgba(0, 230, 138, 0.35); color: #00e68a; }
+        .pill-warn { background: rgba(255, 176, 0, 0.1); border-color: rgba(255, 176, 0, 0.4); color: #ffb000; }
+        .pill-danger { background: rgba(255, 51, 85, 0.12); border-color: rgba(255, 51, 85, 0.4); color: #ff6b82; }
+        .icon-btn {
+            border-radius: 2px;
+            background: #0a131b;
+            border: 1px solid #223646;
+            color: #c3d0da;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-size: 10px;
+            padding: 5px 9px;
+            font-family: var(--font-mono);
+        }
+        .icon-btn:hover { background: #141008; border-color: #ffb000; color: #ffd37a; }
+        .icon-btn.primary {
+            background: #ffb000;
+            border-color: #ffb000;
+            color: #05090e;
+            font-weight: 800;
+        }
+        .icon-btn.primary:hover { background: #ffc22f; filter: none; color: #05090e; }
+        .content { padding: 14px 18px 34px; max-width: 1680px; }
+
+        .kpi-row { gap: 10px; margin-bottom: 12px; }
+        .kpi-card {
+            background: linear-gradient(180deg, #0a121a, #060b11);
+            border: 1px solid #1a2a37;
+            border-top: 2px solid #ffb000;
+            border-radius: 2px;
+            padding: 11px 13px;
+            box-shadow: none;
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+        .kpi-card:nth-child(2) { border-top-color: #00d4ff; }
+        .kpi-card:nth-child(3) { border-top-color: #00e68a; }
+        .kpi-card:nth-child(4) { border-top-color: #ff3355; }
+        .kpi-card:hover { border-color: #2f4658; transform: none; background: #0c1620; }
+        .kpi-head { margin-bottom: 7px; }
+        .kpi-label { text-transform: uppercase; letter-spacing: 0.12em; font-size: 9.5px; color: #758a99; }
+        .kpi-icon {
+            width: 24px;
+            height: 24px;
+            border-radius: 2px;
+            background: rgba(255, 176, 0, 0.1);
+            border: 1px solid rgba(255, 176, 0, 0.28);
+            color: #ffb000;
+        }
+        .kpi-icon.emerald { background: rgba(0, 230, 138, 0.08); border-color: rgba(0, 230, 138, 0.3); color: #00e68a; }
+        .kpi-icon.indigo { background: rgba(0, 212, 255, 0.08); border-color: rgba(0, 212, 255, 0.3); color: #00d4ff; }
+        .kpi-icon.rose { background: rgba(255, 51, 85, 0.1); border-color: rgba(255, 51, 85, 0.32); color: #ff5c72; }
+        .kpi-val {
+            font-family: var(--font-mono);
+            font-size: 23px;
+            color: #f3f8fb;
+            letter-spacing: -0.02em;
+            text-shadow: 0 0 16px rgba(255, 176, 0, 0.12);
+        }
+        .kpi-sub { font-size: 10px; color: #6f8492; font-family: var(--font-mono); }
+
+        .bento-charts, .bento-ops { gap: 12px; margin-bottom: 12px; }
+        .card {
+            background: linear-gradient(180deg, rgba(9, 15, 22, 0.97), rgba(5, 9, 14, 0.97));
+            border: 1px solid #1a2a37;
+            border-radius: 2px;
+            box-shadow: none;
+        }
+        .card + .card { margin-top: 12px; }
+        .card-header {
+            padding: 8px 12px;
+            border-bottom: 1px solid #162532;
+            background: rgba(11, 18, 26, 0.9);
+        }
+        .card-title {
+            font-size: 10.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #c3d0da;
+            font-weight: 700;
+        }
+        .card-title::before { content: '// '; color: #ffb000; }
+        .card-body { padding: 12px 13px; }
+        .link-btn { color: #00d4ff; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
+        .chart-wrap { height: 200px; }
+        .chart-legend { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+        .donut-center strong { font-family: var(--font-mono); color: #ffb000; }
+        .donut-row { font-size: 11px; }
+        .empty-state { color: #5f7482; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+
+        .badge, .chip, .mitre-chip {
+            border-radius: 1px;
+            text-transform: uppercase;
+            letter-spacing: 0.055em;
+            font-size: 9.5px;
+            font-family: var(--font-mono);
+        }
+        .badge { background: #0a141c; border: 1px solid #223646; color: #8ea2b1; }
+        .badge-emerald { background: rgba(0, 230, 138, 0.08); color: #00e68a; border-color: rgba(0, 230, 138, 0.35); }
+        .badge-amber { background: rgba(255, 176, 0, 0.1); color: #ffb000; border-color: rgba(255, 176, 0, 0.38); }
+        .badge-rose { background: rgba(255, 51, 85, 0.11); color: #ff5c72; border-color: rgba(255, 51, 85, 0.38); }
+        .badge-sky { background: rgba(0, 212, 255, 0.08); color: #4fe3ff; border-color: rgba(0, 212, 255, 0.35); }
+        .chip { background: rgba(142, 162, 177, 0.08); border: 1px solid #1d3040; color: #a9bac7; border-radius: 1px; }
+        .mitre-chip { background: rgba(0, 212, 255, 0.07); border-color: rgba(0, 212, 255, 0.25); color: #7ee6ff; }
+
+        .activity-item, .alert-card, .det-alert, .item-card, .kv-card, .packet-card {
+            background: #070c12;
+            border: 1px solid #162532;
+            border-radius: 2px;
+        }
+        .activity-item:hover, .item-card:hover, .packet-card:hover { background: #0b1620; border-color: #2a4152; }
+        .det-alert { border-left-width: 2px; }
+        .det-alert.sev-critical { background: rgba(255, 51, 85, 0.09); }
+        .det-alert.sev-high { background: rgba(255, 51, 85, 0.05); }
+        .det-alert.sev-medium { background: rgba(255, 176, 0, 0.05); }
+        .det-actions button, .sev-btn {
+            border-radius: 1px;
+            background: #0a141c;
+            border: 1px solid #223646;
+            color: #a9bac7;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+        }
+        .det-actions button:hover, .sev-btn:hover { border-color: #ffb000; color: #ffd37a; }
+        .sev-btn.active { background: rgba(255, 176, 0, 0.14); border-color: #ffb000; color: #ffd37a; }
+        .controls-row { gap: 6px; margin-bottom: 10px; }
+        .input, select, textarea, .chat-input-row textarea, textarea.code-input {
+            border-radius: 2px;
+            background: #05090e;
+            border: 1px solid #1a2a37;
+            color: #e6eef5;
+            font-family: var(--font-mono);
+            font-size: 11px;
+        }
+        .input:focus, select:focus, textarea:focus { border-color: #ffb000; box-shadow: 0 0 0 2px rgba(255, 176, 0, 0.1); }
+        .term-check {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: #8ea2b1;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+        }
+        .term-check input { accent-color: #ffb000; }
+
+        table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 10.5px; }
+        th {
+            background: #0b131b;
+            color: #8ea2b1;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-size: 9px;
+            border-bottom: 1px solid #223646;
+            padding: 6px 8px;
+        }
+        td { border-bottom: 1px solid #111d27; padding: 5px 8px; color: #c3d0da; }
+        tbody tr:hover { background: rgba(255, 176, 0, 0.055); }
+
+        .audit-hero { background: #070c12; border: 1px solid #1a2a37; border-radius: 2px; }
+        .gauge-center .gauge-grade { font-family: var(--font-mono); }
+        .chat-log { background: #04080c; border-radius: 2px; }
+        .chat-msg { border-radius: 2px; font-size: 11.5px; }
+        .chat-msg.user { background: rgba(255, 176, 0, 0.1); border-color: rgba(255, 176, 0, 0.35); color: #ffe0a6; }
+        .chat-msg.assistant { background: rgba(0, 212, 255, 0.06); border-color: rgba(0, 212, 255, 0.25); color: #d7f3fb; }
+        .token-box { border-radius: 2px; background: rgba(0, 230, 138, 0.07); border-color: rgba(0, 230, 138, 0.35); }
+        #pcapReport, #reportPreview { background: #04080c; border-radius: 2px; border-color: #1a2a37; }
+        .pcap-drop { background: #070c12; border-radius: 2px; border-color: #2a4152; color: #8ea2b1; text-transform: uppercase; letter-spacing: 0.05em; font-size: 10px; }
+        .pcap-drop.over { border-color: #ffb000; background: rgba(255, 176, 0, 0.06); color: #ffd37a; }
+        .pcap-progress { border-radius: 0; background: #05090e; }
+        .pcap-progress div { background: linear-gradient(90deg, #ffb000, #00d4ff); }
+        .ai-corner { border-radius: 2px; background: rgba(5, 10, 15, 0.97); border-color: #263b4b; box-shadow: 0 0 30px rgba(0, 0, 0, 0.65); }
+        .ai-header { background: #0b131b; border-bottom-color: #223646; }
+        .ai-title { color: #ffb000; text-transform: uppercase; letter-spacing: 0.07em; font-size: 10px; }
+        .ai-item { font-size: 10.5px; }
+
+        ::-webkit-scrollbar { width: 7px; height: 7px; }
+        ::-webkit-scrollbar-track { background: #05090e; }
+        ::-webkit-scrollbar-thumb { background: #243846; border-radius: 0; }
+        ::-webkit-scrollbar-thumb:hover { background: #ffb000; }
+
+        @media (max-width: 920px) {
+            .ticker-tape { display: none; }
+            .topbar { padding: 8px 12px; }
+            .content { padding: 12px; }
+        }
     </style>
 </head>
 
@@ -1058,6 +1446,12 @@
 
         <!-- Main Workspace -->
         <div class="main-area">
+            <div class="ticker-tape" aria-hidden="true">
+                <div class="ticker-label">NETMON · LIVE</div>
+                <div class="ticker-track" id="tickerTape">
+                    <span class="ticker-item">SYSTEM READY <b class="hot">AWAITING FEED…</b></span>
+                </div>
+            </div>
             <header class="topbar">
                 <div class="page-heading">
                     <h2 id="viewTitle">Overview</h2>
@@ -1070,8 +1464,10 @@
                         <input type="text" id="globalFilter" placeholder="Filter IPs, domains, protocols..." oninput="applyFilter()">
                         <span class="kbd">/</span>
                     </div>
+                    <span class="badge" id="roleBadge" style="display:none"></span>
                     <button class="icon-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
                     <button class="icon-btn" id="logoutBtn" style="display:none" onclick="logout()">Sign out</button>
+                    <span class="term-clock" id="termClock">--:--:--</span>
                     <div class="pill pill-live" id="captureStatusPill">
                         <span class="dot dot-pulse"></span>
                         <span id="captureStatus">Connecting...</span>
@@ -1122,8 +1518,8 @@
                             <div class="card-header">
                                 <div class="card-title">Live Traffic Throughput</div>
                                 <div class="chart-legend">
-                                    <span><span class="legend-dot" style="background:#38bdf8;"></span>Packets/s</span>
-                                    <span><span class="legend-dot" style="background:#818cf8;"></span>KB/s</span>
+                                    <span><span class="legend-dot" style="background:#ffb000;"></span>Packets/s</span>
+                                    <span><span class="legend-dot" style="background:#00d4ff;"></span>KB/s</span>
                                 </div>
                             </div>
                             <div class="card-body">
@@ -1300,6 +1696,10 @@
                                 <button class="icon-btn primary" onclick="searchPackets()">Search</button>
                                 <button class="icon-btn" onclick="clearPacketSearch()">Reset</button>
                             </div>
+                            <div class="controls-row">
+                                <input class="input" type="text" id="pktFilter" placeholder='Wireshark display filter: tcp.port == 443 && ip.addr == 10.0.0.5 (or http.host contains "example")' style="flex:1;min-width:320px;" onkeydown="if(event.key==='Enter')searchPackets()">
+                                <span class="badge badge-sky">tshark -Y</span>
+                            </div>
                         </div>
                     </div>
                     <div class="card">
@@ -1409,9 +1809,10 @@
                                     <option value="info">Info</option>
                                 </select>
                                 <input class="input" type="text" id="detQ" placeholder="Search rule, IP, message..." size="26" onkeydown="if(event.key==='Enter')loadDetections()">
+                                <label class="term-check" title="Group repeated alerts by fingerprint"><input type="checkbox" id="detGrouped" checked onchange="loadDetections()"> Group similar</label>
                                 <button class="icon-btn primary" onclick="loadDetections()">Filter</button>
                                 <button class="icon-btn" onclick="refreshRules()">Reload Rules</button>
-                                <span id="detCounts" style="color:var(--text-2);font-size:12px;"></span>
+                                <span id="detCounts" style="color:var(--text-2);font-size:11px;"></span>
                             </div>
                             <div id="detAlertsContainer"><div class="empty-state">Loading alerts...</div></div>
                         </div>
@@ -1526,11 +1927,16 @@
                             <span class="badge badge-sky">Bearer / X-API-Key</span>
                         </div>
                         <div class="card-body">
-                            <p style="color:var(--text-2);font-size:12.5px;margin-bottom:12px;">
+                            <p style="color:var(--text-2);font-size:12px;margin-bottom:12px;">
                                 Tokens authenticate API clients without sharing the dashboard password. Only a SHA-256 hash is stored — the plaintext token is shown once at creation. Send it as <code>Authorization: Bearer nm_…</code> or <code>X-API-Key: nm_…</code>.
+                                <strong style="color:var(--amber);">admin</strong> tokens can change state; <strong style="color:var(--sky);">viewer</strong> tokens are read-only (GET only).
                             </p>
                             <div class="controls-row">
                                 <input class="input" type="text" id="tokenLabel" placeholder="Token label (e.g. ci-pipeline)" size="30">
+                                <select id="tokenRole" title="Token role">
+                                    <option value="admin">admin · full control</option>
+                                    <option value="viewer">viewer · read-only</option>
+                                </select>
                                 <button class="icon-btn primary" onclick="createToken()">Create Token</button>
                             </div>
                             <div id="newTokenBox"></div>
@@ -1612,7 +2018,21 @@
                 sessionInfo = await r.json();
                 csrfToken = sessionInfo.csrf_token || '';
                 document.getElementById('logoutBtn').style.display = sessionInfo.auth_required ? 'inline-flex' : 'none';
+                const roleBadge = document.getElementById('roleBadge');
+                if (roleBadge && sessionInfo.role) {
+                    roleBadge.textContent = sessionInfo.role;
+                    roleBadge.className = 'badge ' + (sessionInfo.role === 'admin' ? 'badge-amber' : 'badge-sky');
+                    roleBadge.style.display = 'inline-flex';
+                }
+                if (sessionInfo.role === 'viewer') {
+                    const pauseBtn = document.getElementById('pauseBtn');
+                    if (pauseBtn) pauseBtn.disabled = true;
+                }
             } catch (e) { /* ignore */ }
+        }
+
+        function canWrite() {
+            return !sessionInfo.role || sessionInfo.role === 'admin';
         }
 
         async function logout() {
@@ -1744,11 +2164,11 @@
 
         function getProtoColor(proto) {
             const c = {
-                'HTTPS': '#10b981', 'HTTP': '#f59e0b', 'DNS': '#38bdf8', 'TCP': '#818cf8',
-                'UDP': '#22d3ee', 'QUIC': '#fb923c', 'WireGuard': '#a78bfa', 'ICMP': '#f43f5e',
-                'ARP': '#94a3b8', 'OpenVPN': '#34d399', 'IPSec': '#f472b6'
+                'HTTPS': '#00e68a', 'HTTP': '#ffb000', 'DNS': '#00d4ff', 'TCP': '#8796ff',
+                'UDP': '#40e0d0', 'QUIC': '#ff8c42', 'WireGuard': '#b388ff', 'ICMP': '#ff3355',
+                'ARP': '#7a8b99', 'OpenVPN': '#00e68a', 'IPSec': '#ff5ca8'
             };
-            return c[proto] || '#64748b';
+            return c[proto] || '#5f7482';
         }
 
         function getCategoryColor(cat) {
@@ -1793,19 +2213,19 @@
             svg.innerHTML = `
                 <defs>
                     <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
-                        <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+                        <stop offset="0%" stop-color="#ffb000" stop-opacity="0.30"/>
+                        <stop offset="100%" stop-color="#ffb000" stop-opacity="0.0"/>
                     </linearGradient>
                     <linearGradient id="gIndigo" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#818cf8" stop-opacity="0.22"/>
-                        <stop offset="100%" stop-color="#818cf8" stop-opacity="0.0"/>
+                        <stop offset="0%" stop-color="#00d4ff" stop-opacity="0.22"/>
+                        <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.0"/>
                     </linearGradient>
                 </defs>
                 ${grid}
                 ${p2.area ? `<path d="${p2.area}" fill="url(#gIndigo)"/>` : ''}
                 ${p1.area ? `<path d="${p1.area}" fill="url(#gSky)"/>` : ''}
-                ${p2.line ? `<path d="${p2.line}" fill="none" stroke="#818cf8" stroke-width="2" stroke-linejoin="round"/>` : ''}
-                ${p1.line ? `<path d="${p1.line}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
+                ${p2.line ? `<path d="${p2.line}" fill="none" stroke="#00d4ff" stroke-width="1.8" stroke-linejoin="round"/>` : ''}
+                ${p1.line ? `<path d="${p1.line}" fill="none" stroke="#ffb000" stroke-width="2" stroke-linejoin="round"/>` : ''}
             `;
         }
 
@@ -1971,8 +2391,39 @@
             `).join('') : '<div class="empty-state">No cleartext credentials, API keys, or tokens detected.</div>';
         }
 
+        function updateTicker(data) {
+            const ticker = document.getElementById('tickerTape');
+            if (!ticker) return;
+            const s = data.stats || {};
+            const det = data.detections || {};
+            const h = data.hygiene || {};
+            const alertCount = (data.alerts || []).length;
+            const items = [
+                ['PKT/S', Number(s.packets_per_second || 0).toFixed(1), 'up'],
+                ['BYTES/S', formatBytes(s.bytes_per_second || 0), 'up'],
+                ['PKTS', Number(s.total_packets || 0).toLocaleString(), ''],
+                ['DEVICES', (data.devices || []).length, ''],
+                ['FLOWS', (data.top_connections || []).length, ''],
+                ['ALERTS', alertCount, alertCount > 0 ? 'down' : 'up'],
+                ['BLOCKED', (det.suppressed || 0) + (det.allowlisted || 0), 'hot'],
+                ['RULES', det.rules_loaded ?? 0, ''],
+                ['HYGIENE', h.grade || 'A+', (h.status || 'clear') === 'clear' ? 'up' : 'hot'],
+                ['FEED', data.paused ? 'PAUSED' : 'LIVE', data.paused ? 'hot' : 'up'],
+                ['UPTIME', formatTime(s.uptime_seconds || 0), ''],
+            ];
+            ticker.innerHTML = items.map(([k, v, cls]) =>
+                `<span class="ticker-item">${escapeHtml(k)} <b class="${cls}">${escapeHtml(String(v))}</b></span>`).join('');
+        }
+
+        function updateTermClock() {
+            const el = document.getElementById('termClock');
+            if (!el) return;
+            el.textContent = new Date().toISOString().slice(11, 19) + ' UTC';
+        }
+
         function updateDashboard(data) {
             lastData = data;
+            updateTicker(data);
 
             // KPIs
             document.getElementById('totalPackets').textContent = data.stats.total_packets.toLocaleString();
@@ -2400,11 +2851,13 @@
             const src = document.getElementById('pktSrc').value.trim();
             const dst = document.getElementById('pktDst').value.trim();
             const port = document.getElementById('pktPort').value.trim();
+            const filterExpr = (document.getElementById('pktFilter')?.value || '').trim();
             if (q) params.set('q', q);
             if (proto) params.set('protocol', proto);
             if (src) params.set('src', src);
             if (dst) params.set('dst', dst);
             if (port) params.set('port', port);
+            if (filterExpr) params.set('filter', filterExpr);
             params.set('limit', '200');
             const badge = document.getElementById('pktSearchBadge');
             try {
@@ -2412,7 +2865,7 @@
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
                 packetSearchActive = true;
-                badge.textContent = `${d.total} match${d.total === 1 ? '' : 'es'} / ${d.buffer_size} buffered`;
+                badge.textContent = `${d.total} match${d.total === 1 ? '' : 'es'} / ${d.buffer_size} buffered${d.filter_engine && d.filter_engine !== 'none' ? ' · ' + d.filter_engine : ''}`;
                 document.getElementById('packetsContainer').innerHTML = d.packets.length
                     ? d.packets.map(packetCardHtml).join('')
                     : '<div class="empty-state">No packets match this search.</div>';
@@ -2422,7 +2875,7 @@
         }
 
         function clearPacketSearch() {
-            ['pktQ', 'pktSrc', 'pktDst', 'pktPort'].forEach(id => { document.getElementById(id).value = ''; });
+            ['pktQ', 'pktSrc', 'pktDst', 'pktPort', 'pktFilter'].forEach(id => { document.getElementById(id).value = ''; });
             document.getElementById('pktProto').value = '';
             packetSearchActive = false;
             document.getElementById('pktSearchBadge').textContent = 'Live buffer';
@@ -2444,9 +2897,12 @@
             const st = document.getElementById('detStatus').value;
             const sev = document.getElementById('detSeverity').value;
             const q = document.getElementById('detQ').value.trim();
+            const groupedBox = document.getElementById('detGrouped');
+            const grouped = !groupedBox || groupedBox.checked;
             if (st) params.set('status', st);
             if (sev) params.set('severity', sev);
             if (q) params.set('q', q);
+            if (grouped) params.set('grouped', '1');
             params.set('limit', '300');
             try {
                 const [ra, rs] = await Promise.all([
@@ -2457,8 +2913,11 @@
                 const sups = rs.ok ? await rs.json() : [];
                 detAlertsCache = d.alerts || [];
                 const counts = d.counts || {};
-                document.getElementById('detTotalBadge').textContent = String(detAlertsCache.length);
-                document.getElementById('detCounts').textContent = `new ${counts.new || 0} · acked ${counts.acked || 0} · resolved ${counts.resolved || 0}`;
+                document.getElementById('detTotalBadge').textContent = grouped
+                    ? `${detAlertsCache.length} grp` : String(detAlertsCache.length);
+                document.getElementById('detCounts').textContent =
+                    `new ${counts.new || 0} · acked ${counts.acked || 0} · resolved ${counts.resolved || 0}` +
+                    ` · ${grouped ? 'grouped by fingerprint' : 'raw alerts'}`;
                 const navDet = document.getElementById('navDetCount');
                 if (navDet) navDet.textContent = String(counts.new || 0);
                 document.getElementById('detAlertsContainer').innerHTML = detAlertsCache.length ? detAlertsCache.map(a => {
@@ -2469,6 +2928,17 @@
                     const evidence = a.evidence ? `<details style="margin-top:6px;"><summary style="cursor:pointer;color:var(--text-3);font-size:11px;">Evidence</summary><pre style="white-space:pre-wrap;font-size:10.5px;color:var(--text-2);margin-top:4px;">${escapeHtml(JSON.stringify(a.evidence, null, 2))}</pre></details>` : '';
                     const rem = a.remediation ? `<div style="margin-top:6px;font-size:11.5px;color:#a7f3d0;">Remediation: ${escapeHtml(a.remediation)}</div>` : '';
                     const note = a.note ? `<div style="margin-top:5px;font-size:11.5px;color:var(--text-1);"><strong>Note:</strong> ${escapeHtml(a.note)}</div>` : '';
+                    const groupInfo = a.count > 1
+                        ? `<span class="badge badge-amber" title="Grouped occurrences">×${escapeHtml(a.count)}</span>` +
+                          `<span class="mono" style="font-size:9.5px;color:var(--text-3);">${escapeHtml(String(a.first_seen || '').replace('T', ' ').slice(0, 19))} → ${escapeHtml(String(a.last_seen || '').replace('T', ' ').slice(0, 19))}</span>`
+                        : '';
+                    const actions = canWrite() ? `<div class="det-actions">
+                            ${(a.status || 'new') !== 'acked' ? `<button onclick="updateAlertStatus('${uid}','acked')">Acknowledge</button>` : ''}
+                            ${(a.status || 'new') !== 'resolved' ? `<button onclick="updateAlertStatus('${uid}','resolved')">Resolve</button>` : ''}
+                            ${(a.status || 'new') !== 'new' ? `<button onclick="updateAlertStatus('${uid}','new')">Reopen</button>` : ''}
+                            <button onclick="noteAlert('${uid}')">Add note</button>
+                            <button onclick="suppressAlert('${uid}')">Suppress rule</button>
+                        </div>` : '<div class="det-actions"><span class="badge">read-only</span></div>';
                     return `
                     <div class="det-alert ${sevClass(sevName)}">
                         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2477,6 +2947,7 @@
                                 ${statusBadge(a.status)}
                                 ${a.rule_id ? `<span class="mono" style="font-size:11px;color:var(--text-3);">${escapeHtml(a.rule_id)}</span>` : ''}
                                 <strong style="font-size:12.5px;">${escapeHtml(a.title || a.type || 'Alert')}</strong>
+                                ${groupInfo}
                             </div>
                             <span class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(a.timestamp || '')}</span>
                         </div>
@@ -2484,13 +2955,7 @@
                         ${flow ? `<div class="mono" style="font-size:11px;color:var(--text-3);margin-top:5px;">${escapeHtml(flow)}</div>` : ''}
                         ${mitre ? `<div style="margin-top:6px;">${mitre}</div>` : ''}
                         ${rem}${note}${evidence}
-                        <div class="det-actions">
-                            ${(a.status || 'new') !== 'acked' ? `<button onclick="updateAlertStatus('${uid}','acked')">Acknowledge</button>` : ''}
-                            ${(a.status || 'new') !== 'resolved' ? `<button onclick="updateAlertStatus('${uid}','resolved')">Resolve</button>` : ''}
-                            ${(a.status || 'new') !== 'new' ? `<button onclick="updateAlertStatus('${uid}','new')">Reopen</button>` : ''}
-                            <button onclick="noteAlert('${uid}')">Add note</button>
-                            <button onclick="suppressAlert('${uid}')">Suppress rule</button>
-                        </div>
+                        ${actions}
                     </div>`;
                 }).join('') : '<div class="empty-state">No alerts match these filters.</div>';
                 renderSuppressions(sups);
@@ -2596,7 +3061,9 @@
                     kvCard('Listen', `<span class="mono">${escapeHtml(c.host || '')}:${escapeHtml(c.port ?? '')}</span> · ${c.tls ? 'HTTPS (TLS)' : 'HTTP'}`),
                     kvCard('Capture', `${escapeHtml(c.interface || 'default interface')}<br><span class="mono" style="font-size:11px;color:var(--text-2);">BPF: ${escapeHtml(c.bpf || 'none')}</span>`),
                     kvCard('Detection engine', `${c.detections ? 'Enabled' : 'Disabled'} · ${escapeHtml(c.rules_loaded)} rules loaded`),
-                    kvCard('Persistence', `${c.persist ? 'SQLite' : 'Disabled'} · ${escapeHtml(c.data_dir || '')}`),
+                    kvCard('Persistence', `${c.persist ? 'SQLite WAL' : 'Disabled'} · ${escapeHtml(c.data_dir || '')}`),
+                    kvCard('Retention', c.retention_days ? `${escapeHtml(c.retention_days)} days` : 'forever'),
+                    kvCard('Allowlist', `CIDRs ${escapeHtml((c.allowlist || {}).cidrs || 0)} · Domains ${escapeHtml((c.allowlist || {}).domains || 0)} · MACs ${escapeHtml((c.allowlist || {}).macs || 0)} · Rules ${escapeHtml((c.allowlist || {}).rules || 0)}`),
                     kvCard('AI provider', `<span class="mono">${escapeHtml(llm.provider || '')}</span> · ${escapeHtml(llm.model || '')}<br><span style="color:${llm.available ? '#34d399' : '#fb7185'};font-size:11.5px;">${llm.available ? 'available' : escapeHtml(llm.error || 'not configured')}</span>`),
                     kvCard('Notifications', `${(notify.channels || []).length ? escapeHtml((notify.channels || []).join(', ')) : 'No channels configured'}<br><span style="font-size:11px;color:var(--text-2);">min severity: ${escapeHtml(notify.min_severity || '')}</span>`),
                     kvCard('Auth', `${escapeHtml((c.auth || {}).mode || 'open')}${(c.auth || {}).hashed_password ? ' · hashed password' : ''}`),
@@ -2837,16 +3304,18 @@
 
         async function createToken() {
             const label = document.getElementById('tokenLabel').value.trim() || 'token';
+            const roleEl = document.getElementById('tokenRole');
+            const role = roleEl ? roleEl.value : 'admin';
             try {
                 const r = await apiFetch('/api/tokens', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ label })
+                    body: JSON.stringify({ label, role })
                 });
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
                 document.getElementById('newTokenBox').innerHTML = `
                     <div class="token-box">
-                        <strong>New token “${escapeHtml(d.label)}” (shown once):</strong><br>
+                        <strong>New ${escapeHtml(d.role || role)} token “${escapeHtml(d.label)}” (shown once):</strong><br>
                         <span id="newTokenValue">${escapeHtml(d.token)}</span>
                         <button class="icon-btn" style="margin-left:8px;" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('newTokenValue').textContent)">Copy</button>
                     </div>`;
@@ -2883,6 +3352,8 @@
         })();
 
         (async function initDashboard() {
+            updateTermClock();
+            setInterval(updateTermClock, 1000);
             await loadSession();
             connectEvents();
             fetchStats();

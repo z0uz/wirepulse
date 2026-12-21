@@ -56,7 +56,7 @@ class AIAnalyzer:
         """Check if it's time to run analysis"""
         if self.last_analysis_time is None:
             return True
-        return (datetime.now() - self.last_analysis_time).seconds >= self.analysis_interval
+        return (datetime.now() - self.last_analysis_time).total_seconds() >= self.analysis_interval
 
     # ------------------------------------------------------------------ traffic analysis
     def _unavailable(self):

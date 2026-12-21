@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS suppressions (id TEXT PRIMARY KEY, rule_id TEXT, src 
     minutes INTEGER, created TEXT, note TEXT);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts(ts);
 CREATE INDEX IF NOT EXISTS dns_domain ON dns(domain);
+CREATE INDEX IF NOT EXISTS dns_client ON dns(client);
 CREATE INDEX IF NOT EXISTS http_host ON http(host);
+CREATE INDEX IF NOT EXISTS http_src ON http(src);
+CREATE INDEX IF NOT EXISTS sites_last_seen ON sites(last_seen);
 """
 
 # Columns added to the alerts table in v3 (migrated in place on existing databases)
@@ -70,6 +73,13 @@ class Store:
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self.q = queue.Queue(maxsize=50000)
         self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.closed = False
+        try:
+            self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.execute('PRAGMA synchronous=NORMAL')
+            self.db.execute('PRAGMA busy_timeout=5000')
+        except sqlite3.Error:
+            pass
         self.db.executescript(SCHEMA)
         self.db_lock = threading.Lock()
         self._migrate()
@@ -87,6 +97,19 @@ class Store:
             self.db.execute("UPDATE alerts SET uid = 'legacy-' || id WHERE uid IS NULL")
             self.db.execute("UPDATE alerts SET status = 'new' WHERE status IS NULL")
             self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS alerts_uid ON alerts(uid)')
+            self.db.execute('CREATE INDEX IF NOT EXISTS alerts_status ON alerts(status)')
+            self.db.execute('CREATE INDEX IF NOT EXISTS alerts_fingerprint ON alerts(fingerprint)')
+
+    def close(self):
+        """Close the SQLite connection (idempotent)."""
+        with self.db_lock:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                self.db.close()
+            except sqlite3.Error:
+                pass
 
     # called from the capture thread: never blocks on disk
     def enqueue(self, kind, item):
@@ -96,6 +119,8 @@ class Store:
             pass
 
     def flush(self):
+        if self.closed:
+            return
         rows = {'alert': [], 'dns': [], 'http': []}
         while True:
             try:
@@ -112,7 +137,9 @@ class Store:
                     del sites[dom]
             site_rows = [(d, v['type'], v['count'], v['last_seen']) for d, v in sites.items()]
         from netmon.enrich import vendor
-        with self.db_lock, self.db:
+        with self.db_lock:
+            if self.closed:
+                return
             alert_rows = []
             for a in rows['alert']:
                 ts = a.get('timestamp') or a.get('ts') or datetime.now().isoformat(timespec='seconds')
@@ -122,22 +149,23 @@ class Store:
                     json.dumps(a.get('mitre') or []), a.get('src', ''), a.get('dst', ''),
                     a.get('fingerprint', ''), a.get('note', ''), a.get('updated_at') or ts,
                 ))
-            self.db.executemany(
-                'INSERT OR IGNORE INTO alerts(uid, ts, type, severity, message, rule_id, status, mitre, src, dst, '
-                'fingerprint, note, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', alert_rows)
-            self.db.executemany('INSERT INTO dns(ts,client,domain) VALUES (?,?,?)', rows['dns'])
-            self.db.executemany('INSERT INTO http(ts,src,dst,kind,method,host,path,status,user_agent) VALUES (?,?,?,?,?,?,?,?,?)',
-                                rows['http'])
-            self.db.executemany(
-                'INSERT INTO devices VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET ip=excluded.ip, '
-                'mac=excluded.mac, name=excluded.name, vendor=excluded.vendor, last_seen=excluded.last_seen, '
-                'packets=excluded.packets, bytes=excluded.bytes',
-                [(d.get('mac') if d.get('mac') not in (None, 'unknown') else d.get('ip'), d.get('ip'), d.get('mac'),
-                  d.get('name'), vendor(d.get('mac')), d.get('first_seen'), d.get('last_seen'),
-                  d.get('packets_sent', 0) + d.get('packets_received', 0),
-                  d.get('bytes_sent', 0) + d.get('bytes_received', 0)) for d in devices])
-            self.db.executemany('INSERT INTO sites VALUES (?,?,?,?) ON CONFLICT(domain) DO UPDATE SET '
-                                'type=excluded.type, count=excluded.count, last_seen=excluded.last_seen', site_rows)
+            with self.db:
+                self.db.executemany(
+                    'INSERT OR IGNORE INTO alerts(uid, ts, type, severity, message, rule_id, status, mitre, src, dst, '
+                    'fingerprint, note, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', alert_rows)
+                self.db.executemany('INSERT INTO dns(ts,client,domain) VALUES (?,?,?)', rows['dns'])
+                self.db.executemany('INSERT INTO http(ts,src,dst,kind,method,host,path,status,user_agent) VALUES (?,?,?,?,?,?,?,?,?)',
+                                    rows['http'])
+                self.db.executemany(
+                    'INSERT INTO devices VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET ip=excluded.ip, '
+                    'mac=excluded.mac, name=excluded.name, vendor=excluded.vendor, last_seen=excluded.last_seen, '
+                    'packets=excluded.packets, bytes=excluded.bytes',
+                    [(d.get('mac') if d.get('mac') not in (None, 'unknown') else d.get('ip'), d.get('ip'), d.get('mac'),
+                      d.get('name'), vendor(d.get('mac')), d.get('first_seen'), d.get('last_seen'),
+                      d.get('packets_sent', 0) + d.get('packets_received', 0),
+                      d.get('bytes_sent', 0) + d.get('bytes_received', 0)) for d in devices])
+                self.db.executemany('INSERT INTO sites VALUES (?,?,?,?) ON CONFLICT(domain) DO UPDATE SET '
+                                    'type=excluded.type, count=excluded.count, last_seen=excluded.last_seen', site_rows)
 
     def restore(self):
         """Load recent alerts and visited sites back into the dashboard after a restart"""
@@ -165,8 +193,16 @@ class Store:
         if q:
             sql += ' WHERE ' + ' OR '.join(f'{c} LIKE ?' for c in searchable)
             args = [f'%{q}%'] * len(searchable)
+        try:
+            limit_n = int(limit)
+        except (TypeError, ValueError):
+            limit_n = 200
+        try:
+            offset_n = int(offset)
+        except (TypeError, ValueError):
+            offset_n = 0
         sql += f' ORDER BY {order} DESC LIMIT ? OFFSET ?'
-        args += [max(1, min(int(limit), 2000)), max(0, int(offset))]
+        args += [max(1, min(limit_n, 2000)), max(0, offset_n)]
         with self.db_lock:
             rows = [dict(zip(cols, r)) for r in self.db.execute(sql, args).fetchall()]
         for row in rows:
@@ -207,6 +243,56 @@ class Store:
         with self.db_lock:
             rows = self.db.execute(sql, args).fetchall()
         return [self._alert_dict(r) for r in rows]
+
+    def list_alert_groups(self, status=None, severity=None, rule_id=None, q='', limit=200, offset=0):
+        """Return alerts grouped by fingerprint (fallback rule/src/dst) with counts and time span."""
+        where, args = [], []
+        if status:
+            where.append('status = ?')
+            args.append(status)
+        if severity:
+            where.append('severity = ?')
+            args.append(severity)
+        if rule_id:
+            where.append('rule_id = ?')
+            args.append(rule_id)
+        if q:
+            where.append('(' + ' OR '.join(f'{c} LIKE ?' for c in ('type', 'message', 'rule_id', 'src', 'dst', 'mitre')) + ')')
+            args += [f'%{q}%'] * 6
+        clause = (' WHERE ' + ' AND '.join(where)) if where else ''
+        group_expr = ("COALESCE(NULLIF(fingerprint, ''), "
+                      "COALESCE(rule_id, '') || '|' || COALESCE(src, '') || '|' || COALESCE(dst, ''))")
+        try:
+            limit_n = max(1, min(int(limit or 200), 2000))
+        except (TypeError, ValueError):
+            limit_n = 200
+        try:
+            offset_n = max(0, int(offset or 0))
+        except (TypeError, ValueError):
+            offset_n = 0
+        sql = (f'SELECT {group_expr} AS gkey, COUNT(*) AS cnt, MIN(ts) AS first_seen, '
+               f'MAX(ts) AS last_seen, MAX(id) AS latest_id FROM alerts{clause} '
+               f'GROUP BY gkey ORDER BY last_seen DESC LIMIT ? OFFSET ?')
+        with self.db_lock:
+            if self.closed:
+                return []
+            groups = self.db.execute(sql, args + [limit_n, offset_n]).fetchall()
+            if not groups:
+                return []
+            ids = [g[4] for g in groups]
+            placeholders = ','.join('?' for _ in ids)
+            id_rows = self.db.execute(
+                f'SELECT id, {",".join(self._ALERT_FIELDS)} FROM alerts WHERE id IN ({placeholders})', ids).fetchall()
+        by_id = {row[0]: self._alert_dict(row[1:]) for row in id_rows}
+        out = []
+        for gkey, count, first_seen, last_seen, latest_id in groups:
+            alert = by_id.get(latest_id)
+            if alert is None:
+                continue
+            alert = dict(alert)
+            alert.update({'count': count, 'first_seen': first_seen, 'last_seen': last_seen, 'group_key': gkey})
+            out.append(alert)
+        return out
 
     def get_alert(self, uid):
         with self.db_lock:
@@ -296,11 +382,44 @@ class Store:
             cur = self.db.execute('UPDATE api_tokens SET revoked = 1 WHERE id = ?', (token_id,))
         return cur.rowcount > 0
 
+    def prune(self, retention_days=None, now=None):
+        """Delete history rows older than retention_days (0/negative disables pruning)."""
+        days = config.RETENTION_DAYS if retention_days is None else retention_days
+        try:
+            days = float(days)
+        except (TypeError, ValueError):
+            days = 0
+        if days <= 0:
+            return {}
+        cutoff = datetime.fromtimestamp((time.time() if now is None else now) - days * 86400).isoformat()
+        removed = {}
+        with self.db_lock:
+            if self.closed:
+                return {}
+            with self.db:
+                for table, column, extra in (
+                    ('alerts', 'ts', ''),
+                    ('dns', 'ts', ''),
+                    ('http', 'ts', ''),
+                    ('sites', 'last_seen', ''),
+                    ('devices', 'last_seen', ''),
+                ):
+                    cur = self.db.execute(
+                        f'DELETE FROM {table} WHERE {column} IS NOT NULL AND {column} < ?{extra}', (cutoff,))
+                    removed[table] = cur.rowcount
+        return removed
+
     def run(self, interval=10):
-        while True:
+        last_prune = 0.0
+        while not self.closed:
             time.sleep(interval)
+            if self.closed:
+                break
             try:
                 self.flush()
+                if time.time() - last_prune >= 3600:
+                    last_prune = time.time()
+                    self.prune()
             except Exception:
                 log.exception('history flush failed')
 
@@ -319,6 +438,27 @@ def start():
     threading.Thread(target=store.run, daemon=True, name='store').start()
     print(f"[+] History database: {store.path} (restored {n_alerts} alerts, {n_sites} sites)")
     return store
+
+
+import atexit  # noqa: E402
+atexit.register(lambda: shutdown())
+
+
+def shutdown():
+    """Flush queued history and close SQLite cleanly on process shutdown."""
+    global store
+    current = store
+    store = None
+    if current is None:
+        return
+    try:
+        current.flush()
+    except Exception:
+        log.exception('final history flush failed')
+    try:
+        current.close()
+    except Exception:
+        log.exception('history database close failed')
 
 
 def enqueue(kind, item):

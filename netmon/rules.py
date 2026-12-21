@@ -176,9 +176,22 @@ def _check_condition(event, cond):
     return True
 
 
+def _list_field(value):
+    """Normalize a rule list field that might be written as a single scalar."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
 class Rule:
     def __init__(self, data, source='builtin'):
+        if not isinstance(data, dict):
+            raise TypeError('rule must be a mapping')
         self.id = str(data['id']).strip()
+        if not self.id:
+            raise ValueError('rule id must not be empty')
         self.title = str(data.get('title') or self.id)
         self.description = str(data.get('description') or '')
         self.severity = str(data.get('severity') or 'medium').lower()
@@ -186,12 +199,12 @@ class Rule:
             raise ValueError(f'rule {self.id}: invalid severity {self.severity!r}')
         self.event = str(data.get('event') or '*')
         self.when = data.get('when') or {}
-        self.dedupe = list(data.get('dedupe') or ['src', 'dst'])
+        self.dedupe = [str(field) for field in _list_field(data.get('dedupe') or ['src', 'dst'])]
         self.message = str(data.get('message') or '{title}')
-        self.mitre = mitre.expand(data.get('mitre') or [])
-        self.tags = [str(t) for t in (data.get('tags') or [])]
+        self.mitre = mitre.expand(_list_field(data.get('mitre')))
+        self.tags = [str(t) for t in _list_field(data.get('tags'))]
         self.remediation = str(data.get('remediation') or '')
-        self.references = [str(r) for r in (data.get('references') or [])]
+        self.references = [str(r) for r in _list_field(data.get('references'))]
         self.enabled = bool(data.get('enabled', True))
         self.source = source
         self.raw = data
@@ -236,7 +249,7 @@ class Rule:
         ctx.setdefault('rule_id', self.id)
         try:
             return str(template).format_map(ctx)
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, KeyError):
             return str(template)
 
     def to_public(self):

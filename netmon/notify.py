@@ -247,9 +247,10 @@ class Notifier:
             return False
 
     def _ensure_worker(self):
-        if self._worker is None or not self._worker.is_alive():
-            self._worker = threading.Thread(target=self._run, daemon=True, name='notifier')
-            self._worker.start()
+        with self._lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._run, daemon=True, name='notifier')
+                self._worker.start()
 
     def _run(self):
         while True:

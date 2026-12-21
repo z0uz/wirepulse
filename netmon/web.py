@@ -5,20 +5,26 @@ import json
 import os
 import queue
 import secrets
+import shutil
+import subprocess
+import tempfile
 import time
 import uuid
 from datetime import datetime
 from urllib.parse import quote
 
-from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
-from scapy.all import wrpcap
+import threading
 
-from netmon import __version__, alerts, auth, capture, config, detections, enrich, events, incident, metrics, notify, pcap_analyzer, store
+from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
+from scapy.all import IP, IPv6, TCP, UDP, wrpcap
+
+from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, display_filter, enrich, events,
+                    incident, metrics, notify, pcap_analyzer, store)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
 from netmon.rules import RuleSet, validate_rule_dict
-from netmon.secrets_audit import compute_hygiene_posture
+from netmon.secrets_audit import (REDACTED_PAYLOAD_NOTICE, compute_hygiene_posture, scan_packet_for_leaks)
 from netmon.state import monitor_data
 
 app = Flask(__name__)
@@ -34,6 +40,65 @@ AUTH = {
 LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '::1', '[::1]'}
 PUBLIC_PATHS = {'/login', '/logout', '/healthz'}
 _jobs = None
+_custom_rules_lock = threading.Lock()
+_decode_cache = {}
+_decode_cache_lock = threading.Lock()
+PACKET_DETAIL_FIELDS = ('layers', 'raw_hex', 'raw_frame_len')
+
+
+def _public_packet(pkt):
+    """Packet dict for list/polling endpoints (omit verbose detail-only fields)."""
+    return {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+
+
+def _raw_packets_by_id(ids=None):
+    """Map packet id -> original Scapy packet for the raw packet ring buffer."""
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+    wanted = set(ids) if ids is not None else None
+    return {pid: pkt for pid, pkt in zip(raw_ids, raw_pkts) if wanted is None or pid in wanted}
+
+
+def _find_packet_info(packet_id):
+    with monitor_data['lock']:
+        for pkt in monitor_data['packets']:
+            if pkt.get('id') == packet_id:
+                return dict(pkt)
+    return None
+
+
+def _layers_as_text(pkt_info):
+    lines = [f'Packet #{pkt_info.get("id")} — {pkt_info.get("size", 0)} bytes on wire',
+             f'Protocol: {pkt_info.get("protocol", "?")}   Time: {pkt_info.get("full_timestamp", "")}', '']
+    for layer in pkt_info.get('layers') or []:
+        lines.append(f'{layer.get("name", "Layer")} ({layer.get("class", "")})')
+        for field in layer.get('fields') or []:
+            lines.append(f'    {field.get("name")}: {field.get("value")}')
+        lines.append('')
+    if pkt_info.get('raw_hex'):
+        raw = bytes.fromhex(pkt_info['raw_hex'])
+        lines.append('Frame hex:')
+        lines.extend(pcap_analyzer.hexdump(raw, 0, '  ').splitlines())
+    return '\n'.join(lines)
+
+
+def _json_body():
+    """Return the request JSON object, or {} for malformed/non-object bodies."""
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+def _int_value(value, default, minimum=None, maximum=None):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = default
+    if minimum is not None:
+        number = max(minimum, number)
+    if maximum is not None:
+        number = min(maximum, number)
+    return number
 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; "
@@ -95,10 +160,10 @@ def _safe_next(url):
 
 
 def _authenticate_request():
-    """Return (ok, method, csrf_token). Supports Basic auth, API tokens and session cookies."""
+    """Return (ok, method, csrf_token, role). Supports Basic auth, API tokens and session cookies."""
     a = request.authorization
     if a and (a.type or '').lower() == 'basic' and _verify_credentials(a.username, a.password):
-        return True, 'basic', ''
+        return True, 'basic', '', 'admin'
     token = ''
     header = request.headers.get('Authorization', '')
     if header.lower().startswith('bearer '):
@@ -108,11 +173,17 @@ def _authenticate_request():
     if token:
         record = auth.verify_api_token(token)
         if record:
-            return True, 'token', ''
+            role = str(record.get('role') or 'admin').lower()
+            if role not in auth.VALID_ROLES:
+                role = 'viewer'
+            return True, 'token', '', role
     session = auth.verify_session(request.cookies.get(auth.SESSION_COOKIE))
     if session and session.get('u') == AUTH['user']:
-        return True, 'session', session.get('csrf', '')
-    return False, '', ''
+        role = str(session.get('role') or 'admin').lower()
+        if role not in auth.VALID_ROLES:
+            role = 'admin'
+        return True, 'session', session.get('csrf', ''), role
+    return False, '', '', ''
 
 
 def _csrf_from_request():
@@ -130,6 +201,7 @@ def _csrf_from_request():
 def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
+    g.auth_role = 'admin'
     # Cross-origin state-changing requests are always blocked (even in no-password mode).
     # Browsers send `Origin: null` for form submissions under a strict Referrer-Policy
     # (e.g. no-referrer) or from opaque origins; that carries no cross-origin signal, so it
@@ -144,7 +216,7 @@ def _check_access():
     if path == '/metrics' and config.METRICS_PUBLIC:
         return None
     if _auth_required():
-        ok, via, csrf = _authenticate_request()
+        ok, via, csrf, role = _authenticate_request()
         if not ok:
             if path.startswith('/api/') or path in ('/metrics', '/api'):
                 return Response(json.dumps({'error': 'authentication required'}) + '\n', 401,
@@ -153,9 +225,15 @@ def _check_access():
             return redirect('/login?next=' + quote(nxt))
         g.auth_via = via
         g.csrf = csrf
+        g.auth_role = role
         if via == 'session' and request.method not in ('GET', 'HEAD', 'OPTIONS'):
             if not auth.csrf_matches(csrf, _csrf_from_request()):
                 return jsonify({'error': 'invalid or missing CSRF token'}), 403
+        if role != 'admin':
+            if path.startswith('/api/tokens') or path.startswith('/api/tokens/'):
+                return jsonify({'error': 'admin role required for token management'}), 403
+            if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+                return jsonify({'error': 'read-only viewer token cannot perform this action'}), 403
     elif request.host.rsplit(':', 1)[0] not in LOOPBACK_HOSTS:
         # No password: only answer to localhost names (blocks DNS-rebinding from web pages)
         return Response('Dashboard has no password; set NETMON_PASSWORD to allow remote access\n', 403)
@@ -202,10 +280,11 @@ def login():
             username, password = request.form.get('username'), request.form.get('password')
         if _verify_credentials(username, password):
             auth.login_throttle.reset(ip)
-            token = auth.create_session(AUTH['user'])
+            token = auth.create_session(AUTH['user'], role='admin')
             session = auth.verify_session(token) or {}
             if request.is_json:
-                resp = jsonify({'ok': True, 'user': AUTH['user'], 'csrf_token': session.get('csrf', '')})
+                resp = jsonify({'ok': True, 'user': AUTH['user'], 'role': 'admin',
+                                'csrf_token': session.get('csrf', '')})
             else:
                 resp = redirect(next_url)
             resp.set_cookie(auth.SESSION_COOKIE, token, max_age=config.SESSION_HOURS * 3600, httponly=True,
@@ -238,6 +317,7 @@ def api_session():
         'auth_required': required,
         'authenticated': (not required) or via != 'none',
         'user': AUTH['user'] if required else '',
+        'role': getattr(g, 'auth_role', 'admin'),
         'via': via,
         'csrf_token': getattr(g, 'csrf', ''),
         'hashed_password': bool(AUTH.get('hashed')),
@@ -304,6 +384,168 @@ def get_packet_details(packet_id):
         return jsonify({'error': 'Packet not found'}), 404
 
 
+@app.route('/api/packet/<int:packet_id>/decode')
+def decode_packet(packet_id):
+    """Deep Wireshark-style dissection of a buffered packet (tshark when installed)."""
+    pkt_info = _find_packet_info(packet_id)
+    if pkt_info is None:
+        return jsonify({'error': 'Packet not found'}), 404
+    if pkt_info.get('frame_redacted') or pkt_info.get('payload_redacted') or not pkt_info.get('raw_hex'):
+        return jsonify({
+            'packet_id': packet_id,
+            'engine': 'redacted',
+            'redacted': True,
+            'text': ('Raw frame withheld: cleartext credential material was detected in this packet. '
+                     'Only sanitized metadata is shown — see the Secret Audit findings.'),
+        })
+    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'))
+    with _decode_cache_lock:
+        cached = _decode_cache.get(cache_key)
+    if cached is not None:
+        return jsonify(cached)
+    text, engine = '', 'scapy'
+    tshark = shutil.which('tshark')
+    raw_pkt = _raw_packets_by_id({packet_id}).get(packet_id)
+    if tshark and raw_pkt is not None:
+        fd, tmp = tempfile.mkstemp(suffix='.pcap')
+        os.close(fd)
+        try:
+            wrpcap(tmp, [raw_pkt])
+            res = subprocess.run([tshark, '-n', '-r', tmp, '-V'], capture_output=True, text=True,
+                                 errors='replace', timeout=20)
+            if res.returncode == 0 and res.stdout.strip():
+                text, engine = res.stdout, 'tshark'
+        except Exception:
+            pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    if not text:
+        text, engine = _layers_as_text(pkt_info), 'scapy'
+    payload = {'packet_id': packet_id, 'engine': engine, 'text': text, 'redacted': False}
+    with _decode_cache_lock:
+        if len(_decode_cache) > 128:
+            _decode_cache.clear()
+        _decode_cache[cache_key] = payload
+    return jsonify(payload)
+
+
+@app.route('/api/stream')
+def follow_stream():
+    """Follow a TCP/UDP conversation like Wireshark's Follow Stream."""
+    packet_id = request.args.get('packet_id', type=int)
+    client = (request.args.get('client') or '').strip()
+    server = (request.args.get('server') or '').strip()
+    cport = _int_value(request.args.get('cport'), 0)
+    sport = _int_value(request.args.get('sport'), 0)
+    proto = (request.args.get('proto') or '').lower()
+    if packet_id is not None:
+        pkt_info = _find_packet_info(packet_id)
+        if pkt_info is None:
+            return jsonify({'error': 'Packet not found'}), 404
+        details = pkt_info.get('details') or {}
+        client = client or str(pkt_info.get('src_ip') or '')
+        server = server or str(pkt_info.get('dst_ip') or '')
+        cport = cport or int(details.get('sport') or 0)
+        sport = sport or int(details.get('dport') or 0)
+        if not proto:
+            proto = 'tcp' if ('flags' in details or 'seq' in details) else ('udp' if 'length' in details else '')
+        # Orient client/server using the service port when possible.
+        sport_service = sport < 1024 or sport in pcap_analyzer.PORT_NAMES
+        cport_service = cport < 1024 or cport in pcap_analyzer.PORT_NAMES
+        if cport_service and not sport_service:
+            client, cport, server, sport = server, sport, client, cport
+    if not (client and server and cport and sport):
+        return jsonify({'error': 'provide packet_id or client/cport/server/sport'}), 400
+    if proto not in ('tcp', 'udp'):
+        return jsonify({'error': 'proto must be tcp or udp'}), 400
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+    flow = pcap_analyzer.Flow(0, 'TCP' if proto == 'tcp' else 'UDP',
+                              (client, cport), (server, sport), 0.0)
+    segments = {'c2s': [], 's2c': []}
+    syn_base = {}
+    udp_payloads = {'c2s': [], 's2c': []}
+    matched = 0
+    flow_started = False
+    for pid, pkt in zip(raw_ids, raw_pkts):
+        ip = pkt.getlayer(IP) or pkt.getlayer(IPv6)
+        if ip is None:
+            continue
+        l4 = pkt.getlayer(TCP) if proto == 'tcp' else pkt.getlayer(UDP)
+        if l4 is None:
+            continue
+        src, dst, sp, dp = ip.src, ip.dst, int(l4.sport), int(l4.dport)
+        if (src, sp, dst, dp) == (client, cport, server, sport):
+            direction = 'c2s'
+        elif (src, sp, dst, dp) == (server, sport, client, cport):
+            direction = 's2c'
+        else:
+            continue
+        matched += 1
+        ts = float(getattr(pkt, 'time', 0) or 0)
+        if not flow_started:
+            flow.first_ts = ts
+            flow_started = True
+        flow.last_ts = max(flow.last_ts, ts)
+        data = bytes(l4.payload)
+        if not data:
+            continue
+        if proto == 'tcp':
+            seq = int(l4.seq)
+            flags = int(l4.flags)
+            if flags & 0x02 and direction not in syn_base:
+                syn_base[direction] = (seq + 1) & 0xFFFFFFFF
+            segments[direction].append((seq, data, ts, pid))
+        else:
+            udp_payloads[direction].append((ts, data, pid))
+    for direction, segs in segments.items():
+        flow.segs[direction] = segs
+        if direction in syn_base:
+            flow.isn[direction] = syn_base[direction]
+        elif segs:
+            flow.isn[direction] = segs[0][0]
+    result = {
+        'proto': proto, 'client': client, 'cport': cport, 'server': server, 'sport': sport,
+        'packets': matched, 'redacted': False, 'directions': {},
+    }
+    for direction in ('c2s', 's2c'):
+        if proto == 'tcp':
+            data = flow.data(direction)
+        else:
+            data = b''.join(part for _ts, part, _pid in udp_payloads[direction])
+        truncated = len(data) > 32768
+        sample = data[:32768]
+        redacted = False
+        if sample:
+            probe = {'protocol': 'TCP' if proto == 'tcp' else 'UDP', 'src_ip': client if direction == 'c2s' else server,
+                     'dst_ip': server if direction == 'c2s' else client,
+                     'details': {'sport': cport if direction == 'c2s' else sport,
+                                 'dport': sport if direction == 'c2s' else cport},
+                     'payload': None, 'content_type': 'Text'}
+            if scan_packet_for_leaks(probe, sample):
+                redacted = True
+        if redacted:
+            text = REDACTED_PAYLOAD_NOTICE
+            result['redacted'] = True
+        elif not sample:
+            text = ''
+        else:
+            decoded = sample.decode('utf-8', errors='ignore')
+            printable = sum(1 for c in decoded if c.isprintable() or c in '\r\n\t')
+            if decoded and printable / max(len(decoded), 1) >= 0.7:
+                text = decoded
+            else:
+                text = pcap_analyzer.hexdump(sample, 4096, '')
+        result['directions'][direction] = {
+            'bytes': len(data), 'text': text, 'truncated': truncated, 'redacted': redacted,
+        }
+    return jsonify(result)
+
+
 @app.route('/packet/<int:packet_id>')
 def packet_detail_page(packet_id):
     """Serve packet detail page"""
@@ -318,35 +560,36 @@ def get_full_stats():
 
         top_talkers = []
         for ip, device in monitor_data['devices'].items():
-            total_bytes = device['bytes_sent'] + device['bytes_received']
+            bytes_sent = device.get('bytes_sent', 0)
+            bytes_received = device.get('bytes_received', 0)
             top_talkers.append({
                 'ip': ip,
-                'name': device['name'],
-                'bytes_sent': device['bytes_sent'],
-                'bytes_received': device['bytes_received'],
-                'total_bytes': total_bytes,
-                'packets_sent': device['packets_sent'],
-                'packets_received': device['packets_received']
+                'name': device.get('name', ip),
+                'bytes_sent': bytes_sent,
+                'bytes_received': bytes_received,
+                'total_bytes': bytes_sent + bytes_received,
+                'packets_sent': device.get('packets_sent', 0),
+                'packets_received': device.get('packets_received', 0)
             })
         top_talkers.sort(key=lambda x: x['total_bytes'], reverse=True)
 
         top_connections = []
         for conn_key, conn in sorted(
             monitor_data['connections'].items(),
-            key=lambda x: x[1]['bytes'],
+            key=lambda x: x[1].get('bytes', 0),
             reverse=True
         )[:20]:
-            parts = conn_key.split(':')
-            src = parts[0] if len(parts) > 0 else 'unknown'
-            dst = parts[1] if len(parts) > 1 else 'unknown'
+            parts = conn_key.split(':', 1) if str(conn_key).count(':') == 1 else conn_key.rsplit(':', 1)
+            src = conn.get('src') or (parts[0] if len(parts) > 0 else 'unknown')
+            dst = conn.get('dst') or (parts[1] if len(parts) > 1 else 'unknown')
             top_connections.append({
                 'src': src,
                 'dst': dst,
-                'packets': conn['packets'],
-                'bytes': conn['bytes'],
-                'protocols': list(conn['protocols']),
-                'ports': list(conn['ports'])[:10],
-                'duration': conn['last_seen']
+                'packets': conn.get('packets', 0),
+                'bytes': conn.get('bytes', 0),
+                'protocols': list(conn.get('protocols', ())),
+                'ports': list(conn.get('ports', ()))[:10],
+                'duration': conn.get('last_seen')
             })
 
         top_ports = [
@@ -374,7 +617,7 @@ def get_full_stats():
             })
 
         since = request.args.get('since', type=int)
-        packets = [p for p in monitor_data['packets'] if since is None or p.get('id', 0) > since]
+        packets = [_public_packet(p) for p in monitor_data['packets'] if since is None or p.get('id', 0) > since]
         devices = [{**d, 'vendor': enrich.vendor(d.get('mac'))} for d in monitor_data['devices'].values()]
         for tt in top_talkers[:10]:
             tt['geo'] = enrich.geo_label(tt['ip'])
@@ -418,6 +661,7 @@ def get_full_stats():
             'events': engine.stats.get('events', 0),
             'alerts': engine.stats.get('alerts', 0),
             'suppressed': engine.stats.get('suppressed', 0),
+            'allowlisted': engine.stats.get('allowlisted', 0),
             'rules_loaded': len(engine.ruleset),
         }
     return jsonify(payload)
@@ -450,6 +694,8 @@ def _live_snapshot():
     if engine is not None:
         snap['detections'] = {'alerts': engine.stats.get('alerts', 0), 'events': engine.stats.get('events', 0),
                               'evaluated': engine.stats.get('evaluated', 0),
+                              'suppressed': engine.stats.get('suppressed', 0),
+                              'allowlisted': engine.stats.get('allowlisted', 0),
                               'rules_loaded': len(engine.ruleset)}
     return snap
 
@@ -489,16 +735,24 @@ def sse_events():
 # ------------------------------------------------------------------ alerts & suppressions
 @app.route('/api/alerts')
 def api_alerts():
-    """List alerts with filters: ?status=new|acked|resolved&severity=&rule_id=&q=&limit=&offset="""
-    rows = alerts.alert_manager.list_alerts(
-        status=request.args.get('status') or None,
-        severity=request.args.get('severity') or None,
-        rule_id=request.args.get('rule_id') or None,
-        q=request.args.get('q') or '',
-        limit=request.args.get('limit', 200, type=int),
-        offset=request.args.get('offset', 0, type=int),
-    )
-    return jsonify({'alerts': rows, 'counts': alerts.alert_manager.counts()})
+    """List alerts with filters: ?status=&severity=&rule_id=&q=&limit=&offset=&grouped=1"""
+    status = request.args.get('status') or None
+    severity = request.args.get('severity') or None
+    rule_id = request.args.get('rule_id') or None
+    q = request.args.get('q') or ''
+    limit = request.args.get('limit', 200, type=int)
+    offset = request.args.get('offset', 0, type=int)
+    grouped = str(request.args.get('grouped', '')).lower() in ('1', 'true', 'yes', 'on')
+    if grouped:
+        rows = alerts.alert_manager.list_grouped(status=status, severity=severity, rule_id=rule_id, q=q,
+                                                 limit=limit, offset=offset)
+    else:
+        rows = alerts.alert_manager.list_alerts(status=status, severity=severity, rule_id=rule_id, q=q,
+                                                limit=limit, offset=offset)
+    payload = {'alerts': rows, 'counts': alerts.alert_manager.counts()}
+    if grouped:
+        payload['grouped'] = True
+    return jsonify(payload)
 
 
 @app.route('/api/alerts/<uid>', methods=['GET', 'PATCH'])
@@ -508,7 +762,7 @@ def api_alert(uid):
         if alert is None:
             return jsonify({'error': 'alert not found'}), 404
         return jsonify(alert)
-    body = request.get_json(silent=True) or {}
+    body = _json_body()
     status = body.get('status')
     note = body.get('note')
     if status is None and note is None:
@@ -528,13 +782,16 @@ def api_alert_suppress(uid):
     alert = alerts.alert_manager.get_alert(uid)
     if alert is None:
         return jsonify({'error': 'alert not found'}), 404
-    body = request.get_json(silent=True) or {}
-    sup = alerts.alert_manager.add_suppression(
-        rule_id=body.get('rule_id') or alert.get('rule_id') or '*',
-        src=body.get('src', alert.get('src') or ''),
-        dst=body.get('dst', alert.get('dst') or ''),
-        minutes=body.get('minutes', 60),
-        note=body.get('note') or f"Suppressed from alert {uid}")
+    body = _json_body()
+    try:
+        sup = alerts.alert_manager.add_suppression(
+            rule_id=body.get('rule_id') or alert.get('rule_id') or '*',
+            src=body.get('src', alert.get('src') or ''),
+            dst=body.get('dst', alert.get('dst') or ''),
+            minutes=body.get('minutes', 60),
+            note=body.get('note') or f"Suppressed from alert {uid}")
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
     events.bus.publish('suppression', sup)
     return jsonify({'suppression': sup}), 201
 
@@ -543,10 +800,13 @@ def api_alert_suppress(uid):
 def api_suppressions():
     if request.method == 'GET':
         return jsonify(alerts.alert_manager.list_suppressions())
-    body = request.get_json(silent=True) or {}
-    sup = alerts.alert_manager.add_suppression(
-        rule_id=body.get('rule_id') or '*', src=body.get('src') or '', dst=body.get('dst') or '',
-        minutes=body.get('minutes', 60), note=body.get('note') or '')
+    body = _json_body()
+    try:
+        sup = alerts.alert_manager.add_suppression(
+            rule_id=body.get('rule_id') or '*', src=body.get('src') or '', dst=body.get('dst') or '',
+            minutes=body.get('minutes', 60), note=body.get('note') or '')
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
     events.bus.publish('suppression', sup)
     return jsonify(sup), 201
 
@@ -623,25 +883,36 @@ def api_rules_validate():
 
 def _save_custom_rule(data):
     """Insert/replace a custom rule in $CUSTOM_RULES_DIR/custom.yml and reload the engine."""
+    import tempfile
     import yaml
     rule, err = validate_rule_dict(data)
     if rule is None:
         return None, err
     custom_dir = config.CUSTOM_RULES_DIR
-    os.makedirs(custom_dir, exist_ok=True)
-    path = os.path.join(custom_dir, 'custom.yml')
-    existing = []
-    if os.path.isfile(path):
+    with _custom_rules_lock:
+        os.makedirs(custom_dir, exist_ok=True)
+        path = os.path.join(custom_dir, 'custom.yml')
+        existing = []
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding='utf-8') as fh:
+                    loaded = yaml.safe_load(fh) or {}
+                existing = loaded.get('rules', []) if isinstance(loaded, dict) else (loaded if isinstance(loaded, list) else [])
+            except Exception:
+                existing = []
+        existing = [r for r in existing if not (isinstance(r, dict) and str(r.get('id')) == rule.id)]
+        existing.append(dict(rule.raw))
+        fd, tmp = tempfile.mkstemp(prefix='.custom-', suffix='.yml', dir=custom_dir)
         try:
-            with open(path, encoding='utf-8') as fh:
-                loaded = yaml.safe_load(fh) or {}
-            existing = loaded.get('rules', []) if isinstance(loaded, dict) else (loaded if isinstance(loaded, list) else [])
+            with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+                yaml.safe_dump({'version': 1, 'rules': existing}, fh, sort_keys=False, allow_unicode=True)
+            os.replace(tmp, path)
         except Exception:
-            existing = []
-    existing = [r for r in existing if not (isinstance(r, dict) and str(r.get('id')) == rule.id)]
-    existing.append(dict(rule.raw))
-    with open(path, 'w', encoding='utf-8') as fh:
-        yaml.safe_dump({'version': 1, 'rules': existing}, fh, sort_keys=False, allow_unicode=True)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
     engine = detections.get_active_engine()
     if engine is not None:
         engine.reload_rules()
@@ -674,9 +945,13 @@ def api_rule(rule_id):
 def api_tokens():
     if request.method == 'GET':
         return jsonify(auth.list_api_tokens())
-    body = request.get_json(silent=True) or {}
-    record = auth.create_api_token(label=str(body.get('label') or 'token')[:80], role='admin')
-    events.bus.publish('token_created', {'id': record['id'], 'label': record['label']})
+    body = _json_body()
+    role = str(body.get('role') or 'admin').lower()
+    try:
+        record = auth.create_api_token(label=str(body.get('label') or 'token')[:80], role=role)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    events.bus.publish('token_created', {'id': record['id'], 'label': record['label'], 'role': record['role']})
     return jsonify(record), 201
 
 
@@ -692,6 +967,7 @@ def _chat_system_prompt():
     with monitor_data['lock']:
         stats = dict(monitor_data['stats'])
         devices = len(monitor_data['devices'])
+        alert_count = len(monitor_data['alerts'])
         alerts = [dict(a) for a in monitor_data['alerts']][-15:]
         sites = [dom for dom, _ in sorted(monitor_data['visited_sites'].items(),
                                           key=lambda kv: kv[1].get('last_seen') or '', reverse=True)[:10]]
@@ -701,7 +977,7 @@ def _chat_system_prompt():
         'Never invent telemetry that is not in the context. Secret values are redacted by design.',
         '',
         f"Live context: {stats.get('total_packets', 0)} packets, {stats.get('total_bytes', 0)} bytes, "
-        f"{devices} devices, {len(monitor_data['alerts'])} recent alerts in buffer, "
+        f"{devices} devices, {alert_count} recent alerts in buffer, "
         f"{stats.get('secret_leaks', 0)} redacted cleartext leak findings.",
     ]
     if alerts:
@@ -729,7 +1005,7 @@ def api_ai_status():
 @app.route('/api/chat', methods=['POST'])
 def api_chat():
     """Chat with the capture: POST {"messages":[{"role":"user","content":"..."}],"stream":true}"""
-    body = request.get_json(silent=True) or {}
+    body = _json_body()
     raw_messages = body.get('messages')
     if not isinstance(raw_messages, list) or not raw_messages:
         return jsonify({'error': 'messages must be a non-empty list'}), 400
@@ -773,7 +1049,7 @@ def api_chat():
 def api_incident():
     body = request.get_json(silent=True) if request.is_json else {}
     body = body if isinstance(body, dict) else {}
-    fmt = (body.get('format') or request.args.get('format') or 'md').lower()
+    fmt = str(body.get('format') or request.args.get('format') or 'md').lower()
     if fmt not in ('md', 'markdown', 'html', 'json'):
         return jsonify({'error': 'format must be md, html or json'}), 400
     use_ai = str(body.get('ai', request.args.get('ai', ''))).lower() in ('1', 'true', 'yes', 'on')
@@ -799,7 +1075,7 @@ def api_incident():
 # ------------------------------------------------------------------ packet search & capture control
 @app.route('/api/packets/search')
 def api_packets_search():
-    """Search the live packet buffer: ?q=&protocol=&src=&dst=&port=&limit="""
+    """Search the live packet buffer: ?q=&protocol=&src=&dst=&port=&filter=<display filter>&limit="""
     q = (request.args.get('q') or '').strip().lower()
     protocol = (request.args.get('protocol') or '').strip().lower()
     src = (request.args.get('src') or '').strip()
@@ -807,8 +1083,17 @@ def api_packets_search():
     port = request.args.get('port', type=int)
     limit = max(1, min(request.args.get('limit', 100, type=int), 500))
     offset = max(0, request.args.get('offset', 0, type=int))
+    filter_expr = (request.args.get('filter') or request.args.get('display_filter') or '').strip()
     with monitor_data['lock']:
         packets = list(monitor_data['packets'])
+    buffer_size = len(packets)
+    filter_engine = 'none'
+    if filter_expr:
+        raw_by_id = _raw_packets_by_id({p.get('id') for p in packets})
+        try:
+            packets, filter_engine = display_filter.filter_packets(packets, raw_by_id, filter_expr)
+        except display_filter.FilterError as exc:
+            return jsonify({'error': f'invalid display filter: {exc}', 'filter': filter_expr}), 400
     matched = []
     for pkt in reversed(packets):
         details = pkt.get('details') or {}
@@ -830,8 +1115,9 @@ def api_packets_search():
             if q not in haystack:
                 continue
         matched.append(pkt)
-    return jsonify({'packets': matched[offset:offset + limit], 'total': len(matched), 'limit': limit,
-                    'offset': offset, 'buffer_size': len(packets)})
+    return jsonify({'packets': [_public_packet(p) for p in matched[offset:offset + limit]],
+                    'total': len(matched), 'limit': limit, 'offset': offset, 'buffer_size': buffer_size,
+                    'filter': filter_expr, 'filter_engine': filter_engine})
 
 
 @app.route('/api/capture/status')
@@ -867,6 +1153,13 @@ def public_config():
         'tls': bool(config.TLS_CERT and config.TLS_KEY),
         'data_dir': config.DATA_DIR,
         'persist': config.PERSIST,
+        'retention_days': config.RETENTION_DAYS,
+        'allowlist': {
+            'cidrs': len(allowlist.get_allowlist().cidrs),
+            'domains': len(allowlist.get_allowlist().domains),
+            'macs': len(allowlist.get_allowlist().macs),
+            'rules': len(allowlist.get_allowlist().rules),
+        },
         'keep_packets': config.KEEP_PACKETS,
         'pcap_max_upload_mb': config.PCAP_MAX_UPLOAD_MB,
         'detections': config.DETECTIONS,
@@ -895,6 +1188,7 @@ def public_config():
             'hashed_password': bool(AUTH.get('hashed')),
             'session_hours': config.SESSION_HOURS,
             'login_max_failures': config.LOGIN_MAX_FAILURES,
+            'roles': list(auth.VALID_ROLES),
         },
     }
 
@@ -931,8 +1225,9 @@ def history():
     if kind not in store.HISTORY:
         return jsonify({'error': f'type must be one of {sorted(store.HISTORY)}'}), 400
     store.store.flush()
-    return jsonify(store.store.search(kind, request.args.get('q', ''), request.args.get('limit', 200),
-                                      request.args.get('offset', 0)))
+    limit = _int_value(request.args.get('limit'), 200, 1, 2000)
+    offset = _int_value(request.args.get('offset'), 0, 0)
+    return jsonify(store.store.search(kind, request.args.get('q', ''), limit, offset))
 
 
 @app.route('/api/enrich')
@@ -950,7 +1245,7 @@ def _pcap_opts(form):
         'sections': secs,
         'hex_in_packets': form.get('no_hex') not in ('1', 'true', 'on'),
         'display_filter': form.get('display_filter') or None,
-        'max_packets': int(form.get('max_packets') or 0),
+        'max_packets': _int_value(form.get('max_packets'), 0, 0),
     }
 
 
@@ -978,8 +1273,8 @@ def pcap_analyze():
     src = os.path.join(jobs().dir, uuid.uuid4().hex + '.upload')
     f.save(src)
     job = jobs().submit(src, name, opts, bpf=request.form.get('filter') or None)
-    return _job_response(job, request.values.get('sync') in ('1', 'true'),
-                         int(request.form.get('preview_bytes') or 5 * 1024 * 1024))
+    preview_bytes = _int_value(request.form.get('preview_bytes'), 5 * 1024 * 1024, 1, 64 * 1024 * 1024)
+    return _job_response(job, request.values.get('sync') in ('1', 'true'), preview_bytes)
 
 
 @app.route('/api/pcap/jobs')
@@ -1001,7 +1296,7 @@ def pcap_preview(rid, limit=None):
     job = jobs().get(rid)
     if not job or job['status'] != 'done' or not os.path.exists(job['path']):
         return jsonify({'error': 'report not found'}), 404
-    limit = limit or int(request.args.get('bytes') or 5 * 1024 * 1024)
+    limit = limit or _int_value(request.args.get('bytes'), 5 * 1024 * 1024, 1, 64 * 1024 * 1024)
     size = os.path.getsize(job['path'])
     with open(job['path'], encoding='utf-8', errors='replace') as fh:
         text = fh.read(limit)

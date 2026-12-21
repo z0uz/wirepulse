@@ -23,8 +23,10 @@ import os
 
 def _load_config_file(path):
     """Read a YAML/JSON config file into a flat {ENV_NAME: str} mapping."""
-    if not path or not os.path.isfile(path):
+    if not path:
         return {}
+    if not os.path.isfile(path):
+        raise SystemExit(f'config file not found: {path}')
     try:
         with open(path, encoding='utf-8') as fh:
             text = fh.read()
@@ -62,6 +64,7 @@ _SIMPLE_KEYS = {
     'dns_tunnel_min_queries': 'NETMON_DNS_TUNNEL_MIN_QUERIES', 'nxdomain_threshold': 'NETMON_NXDOMAIN_THRESHOLD',
     'exfil_bytes': 'NETMON_EXFIL_BYTES', 'host_sweep_threshold': 'NETMON_HOST_SWEEP_THRESHOLD',
     'rst_flood_threshold': 'NETMON_RST_FLOOD_THRESHOLD', 'icmp_tunnel_min': 'NETMON_ICMP_TUNNEL_MIN',
+    'retention_days': 'NETMON_RETENTION_DAYS',
 }
 _SECTION_KEYS = {
     'llm': {
@@ -75,10 +78,15 @@ _SECTION_KEYS = {
         'ntfy_url': 'NETMON_NTFY_URL', 'min_severity': 'NETMON_NOTIFY_MIN_SEVERITY',
         'cooldown': 'NETMON_NOTIFY_COOLDOWN', 'smtp_host': 'NETMON_SMTP_HOST', 'smtp_port': 'NETMON_SMTP_PORT',
         'smtp_user': 'NETMON_SMTP_USER', 'smtp_password': 'NETMON_SMTP_PASSWORD', 'smtp_tls': 'NETMON_SMTP_TLS',
+        'smtp_starttls': 'NETMON_SMTP_STARTTLS',
         'email_from': 'NETMON_EMAIL_FROM', 'email_to': 'NETMON_EMAIL_TO',
     },
     'auth': {
         'session_hours': 'NETMON_SESSION_HOURS', 'login_max_failures': 'NETMON_LOGIN_MAX_FAILURES',
+    },
+    'allowlist': {
+        'cidrs': 'NETMON_ALLOWLIST_CIDRS', 'domains': 'NETMON_ALLOWLIST_DOMAINS',
+        'macs': 'NETMON_ALLOWLIST_MACS', 'rules': 'NETMON_ALLOWLIST_RULES',
     },
 }
 _DIRECT_PREFIXES = ('NETMON_', 'OLLAMA_', 'SMTP_', 'MONITOR_', 'PCAP_')
@@ -158,6 +166,7 @@ DB_PATH = _env('NETMON_DB', os.path.join(DATA_DIR, 'netmon.db'))
 REPORT_DIR = _env('NETMON_REPORT_DIR', os.path.join(DATA_DIR, 'reports'))
 REPORT_TTL_HOURS = _env('NETMON_REPORT_TTL_HOURS', 24, float)
 PERSIST = _env('NETMON_PERSIST', True, _bool)
+RETENTION_DAYS = _env('NETMON_RETENTION_DAYS', 30, float)  # 0 = keep history forever
 
 # Capture limits
 KEEP_PACKETS = _env('MONITOR_KEEP_PACKETS', 10000, int)
@@ -192,6 +201,12 @@ EXFIL_RATIO = _env('NETMON_EXFIL_RATIO', 5.0, float)
 ICMP_TUNNEL_MIN = _env('NETMON_ICMP_TUNNEL_MIN', 10, int)
 ICMP_TUNNEL_MIN_BYTES = _env('NETMON_ICMP_TUNNEL_MIN_BYTES', 100, int)
 RST_FLOOD_THRESHOLD = _env('NETMON_RST_FLOOD_THRESHOLD', 30, int)
+
+# Trusted-asset allowlists (suppress expected noise; see netmon/allowlist.py)
+ALLOWLIST_CIDRS = _list('NETMON_ALLOWLIST_CIDRS')
+ALLOWLIST_DOMAINS = _list('NETMON_ALLOWLIST_DOMAINS')
+ALLOWLIST_MACS = _list('NETMON_ALLOWLIST_MACS')
+ALLOWLIST_RULES = _list('NETMON_ALLOWLIST_RULES')
 
 # AI
 OLLAMA_URL = _env('OLLAMA_URL', 'http://localhost:11434')

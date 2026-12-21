@@ -37,7 +37,7 @@ shape.
 | **Alerting** | Lifecycle (`new` → `acked` → `resolved`), analyst notes, dedupe cooldowns, time-boxed suppressions, **webhook / Slack / Discord / Telegram / ntfy / email** notifications, test button |
 | **Real-time** | **SSE** stream at `/api/events` (alerts, updates, leaks, capture state, rules, stats) with polling fallback, **packet search**, pause/resume |
 | **AI Analyst** | Multi-provider LLM: **Ollama, OpenAI-compatible, Anthropic, Gemini**; streaming chat grounded in live context; incident reports in Markdown/HTML/JSON with optional AI assessment |
-| **Security** | Login page with signed session cookies + **CSRF**, hashed passwords (`NETMON_PASSWORD_HASH`), **API tokens** (hashed, revocable), per-IP login lockout, optional TLS, security headers, cross-origin blocking, Waitress production server |
+| **Security** | Login page with signed session cookies + **CSRF**, hashed passwords (`NETMON_PASSWORD_HASH`), **API tokens** (hashed, revocable, `admin`/`viewer` roles), per-IP login lockout, optional TLS, security headers, cross-origin blocking, Waitress production server |
 | **Operations** | YAML/JSON config file, `--config`/`--bpf`/`--rules`/`--tls-cert`/`--server`, `/healthz`, **Prometheus `/metrics`**, Docker Compose, systemd unit, log rotation |
 | **Dashboard** | New **Detections**, **AI Analyst**, **Reports**, **Settings**, **API Tokens** tabs; MITRE badges, search, rule editor, suppressions, incident export |
 
@@ -62,6 +62,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete list.
 - **MITRE ATT&CK** mapping on every rule and alert (`T1046`, `T1557.002`, `T1071.004`, …), with ATT&CK coverage in incident reports.
 - **Custom rules** in `$NETMON_DATA_DIR/rules/` or via `--rules PATH`; override or disable built-in rules by `id`; validate, save and reload from the dashboard or API.
 - **Alert lifecycle**: acknowledge/resolve, notes, filters and search, dedupe cooldown, suppressions by rule/source/destination with expiry. Persisted to SQLite.
+- **Alert grouping**: repeated alerts with the same fingerprint can be grouped with counts and first/last-seen spans (`GET /api/alerts?grouped=1` and the dashboard toggle).
+- **Allowlists**: trusted CIDRs/domains/MACs/rule IDs (`allowlist:` config section or `NETMON_ALLOWLIST_*`) suppress expected noise without hiding internal→external traffic.
+- **Retention & WAL**: SQLite runs in WAL mode with indexed history and automatic pruning (`NETMON_RETENTION_DAYS`, default 30 days).
 - **Notifications** to generic JSON webhooks, Slack, Discord, Telegram, ntfy and email (SMTP/STARTTLS/SSL) with severity threshold, per-rule cooldown and a non-blocking delivery queue.
 
 ### AI analyst
@@ -78,6 +81,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete list.
 - **Reports**: incident report preview with optional AI assessment, Markdown/HTML download.
 - **Settings**: effective configuration, thresholds, auth mode, notification channels and test button.
 - **API Tokens**: create, list and revoke automation tokens.
+- **Packet inspection (Wireshark-style)**: full protocol layer tree, raw frame hex dump, payload preview/hex, one-click **Deep Dissect** via `tshark -V` when installed, **Follow TCP/UDP Stream** with secret redaction, and a **Wireshark display-filter** search bar (`tshark -Y`, with a Python fallback parser for common fields).
 - **Live Activity**, **Secret Audit**, **Devices**, **Connections**, **Packets** (with search), **Sites & DNS**, **Cleartext HTTP**, **PCAP Lab**, **History**.
 - Live updates over SSE with polling fallback, pause/resume capture button, sign-out.
 
@@ -205,6 +209,8 @@ Common environment variables:
 | `NETMON_METRICS_PUBLIC=1` | Expose `/metrics` without authentication. |
 | `NETMON_LOGIN_MAX_FAILURES`, `NETMON_SESSION_HOURS` | Lockout threshold (default 8 per 5 min) and session lifetime (12 h). |
 | `NETMON_PERSIST=0` | Do not persist history to SQLite. |
+| `NETMON_RETENTION_DAYS` | Prune SQLite alerts/DNS/HTTP/sites/devices older than this (default `30`, `0` = keep forever). |
+| `NETMON_ALLOWLIST_CIDRS`, `NETMON_ALLOWLIST_DOMAINS`, `NETMON_ALLOWLIST_MACS`, `NETMON_ALLOWLIST_RULES` | Trusted-asset allowlists (comma-separated) that suppress expected detections; also configurable in the `allowlist:` YAML section. |
 | `NETMON_REPORT_TTL_HOURS` | Delete dashboard PCAP reports after this many hours (default 24). |
 | `MONITOR_KEEP_PACKETS`, `PCAP_MAX_UPLOAD_MB` | Packet buffer size (10000) and upload limit (500 MB). |
 

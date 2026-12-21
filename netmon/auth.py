@@ -1,6 +1,7 @@
 """Authentication primitives: signed session cookies, CSRF tokens, hashed passwords,
 API tokens (stored hashed in SQLite) and login rate-limiting / lockout."""
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -17,6 +18,7 @@ from netmon import config, store
 SESSION_COOKIE = 'netmon_session'
 CSRF_HEADER = 'X-CSRF-Token'
 TOKEN_PREFIX = 'nm_'
+VALID_ROLES = ('admin', 'viewer')
 _PBKDF2_ITERATIONS = 260000
 
 _secret = None
@@ -89,37 +91,43 @@ def _b64d(text):
 
 
 def _sign(body):
-    return hmac.new(_secret_key(), body.encode('ascii'), hashlib.sha256).hexdigest()
+    return hmac.new(_secret_key(), str(body).encode('utf-8'), hashlib.sha256).hexdigest()
 
 
 def new_csrf_token():
     return secrets.token_urlsafe(24)
 
 
-def create_session(user, csrf=None, hours=None, now=None):
-    """Create a signed session token embedding the user, expiry and CSRF token."""
+def create_session(user, csrf=None, hours=None, now=None, role='admin'):
+    """Create a signed session token embedding the user, role, expiry and CSRF token."""
     now = time.time() if now is None else now
     ttl = (config.SESSION_HOURS if hours is None else hours) * 3600
-    payload = {'u': str(user), 'exp': now + ttl, 'csrf': csrf or new_csrf_token(), 'iat': now}
+    role = str(role or 'admin').lower()
+    if role not in VALID_ROLES:
+        role = 'admin'
+    payload = {'u': str(user), 'role': role, 'exp': now + ttl,
+               'csrf': csrf or new_csrf_token(), 'iat': now}
     body = _b64e(json.dumps(payload, separators=(',', ':')).encode('utf-8'))
     return f'{body}.{_sign(body)}'
 
 
 def verify_session(token, now=None):
     """Return the session payload dict if the token is valid and unexpired, else None."""
-    if not token or '.' not in token:
+    if not token or not isinstance(token, str) or '.' not in token:
         return None
     body, sig = token.rsplit('.', 1)
-    if not hmac.compare_digest(sig, _sign(body)):
-        return None
     try:
+        expected = _sign(body)
+        if not hmac.compare_digest(sig.encode('utf-8'), expected.encode('ascii')):
+            return None
         payload = json.loads(_b64d(body))
-    except (ValueError, TypeError):
-        return None
-    if not isinstance(payload, dict) or 'u' not in payload:
+        if not isinstance(payload, dict) or 'u' not in payload:
+            return None
+        exp = float(payload.get('exp', 0))
+    except (ValueError, TypeError, KeyError, UnicodeError, binascii.Error):
         return None
     now = time.time() if now is None else now
-    if float(payload.get('exp', 0)) <= now:
+    if exp <= now:
         return None
     return payload
 
@@ -243,9 +251,12 @@ def _token_backend():
 
 def create_api_token(label='token', role='admin'):
     """Create an API token. The plaintext value is returned once and only its SHA-256 is stored."""
+    role = str(role or 'admin').lower()
+    if role not in VALID_ROLES:
+        raise ValueError(f'role must be one of {", ".join(VALID_ROLES)}')
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     create, _list, _find, _touch, _revoke = _token_backend()
-    record = create(label or 'token', hash_token(raw), role or 'admin')
+    record = create(label or 'token', hash_token(raw), role)
     return {**record, 'token': raw}
 
 

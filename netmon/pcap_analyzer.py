@@ -1245,13 +1245,15 @@ class PcapAnalyzer:
             if self.max_packets:
                 cmd += ['-c', str(self.max_packets)]
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace')
-                for line in proc.stdout:
-                    self.out.write(line)
-                proc.wait()
-                if proc.returncode == 0:
-                    return
-                self.w(f'[tshark exited with {proc.returncode}: {proc.stderr.read().strip()} - falling back to scapy]')
+                with tempfile.TemporaryFile(mode='w+', encoding='utf-8', errors='replace') as errf:
+                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, errors='replace')
+                    for line in proc.stdout:
+                        self.out.write(line)
+                    proc.wait()
+                    if proc.returncode == 0:
+                        return
+                    errf.seek(0)
+                    self.w(f'[tshark exited with {proc.returncode}: {errf.read().strip()} - falling back to scapy]')
             except Exception as e:
                 self.w(f'[tshark failed: {e} - falling back to scapy]')
         self.w('Decoder: scapy')
@@ -1304,9 +1306,20 @@ def apply_bpf(path, bpf):
         raise SystemExit('--filter needs tcpdump installed')
     fd, tmp = tempfile.mkstemp(suffix='.pcap')
     os.close(fd)
-    res = subprocess.run([tcpdump, '-r', path, '-w', tmp, bpf], capture_output=True, text=True)
+    try:
+        res = subprocess.run([tcpdump, '-r', path, '-w', tmp, bpf], capture_output=True, text=True,
+                             timeout=600)
+    except Exception as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise SystemExit(f'tcpdump filter failed: {exc}')
     if res.returncode != 0:
-        os.unlink(tmp)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
         raise SystemExit(f'tcpdump filter failed: {res.stderr.strip()}')
     return tmp
 

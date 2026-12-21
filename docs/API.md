@@ -12,7 +12,7 @@ A machine-readable OpenAPI 3.0 description lives in [`docs/openapi.yaml`](openap
 
 | Method | Header / cookie | CSRF required? | Notes |
 |---|---|---|---|
-| API token | `Authorization: Bearer nm_…` or `X-API-Key: nm_…` | No | Create at `POST /api/tokens` (or dashboard → API Tokens). Only the SHA-256 hash is stored. |
+| API token | `Authorization: Bearer nm_…` or `X-API-Key: nm_…` | No | Create at `POST /api/tokens` (or dashboard → API Tokens). Only the SHA-256 hash is stored. Roles: `admin` (default, full control) or `viewer` (read-only GET, no token management). |
 | HTTP Basic | `Authorization: Basic base64(user:password)` | No | Backward compatible with v2. Default user `admin`; password from `--password` / `NETMON_PASSWORD` / `NETMON_PASSWORD_HASH`. |
 | Session cookie | `netmon_session=…` (set by `POST /login`) | **Yes** for non-GET | Send `X-CSRF-Token: <csrf_token>` (or `csrf_token` form/JSON field). Token is returned by login and `GET /api/session`. |
 
@@ -177,7 +177,8 @@ curl -N -u admin:secret http://localhost:9000/api/events
 
 Query parameters: `status=new|acked|resolved`, `severity=info|low|medium|high|critical`,
 `rule_id=NETMON-001`, `q=<text>` (matches title, message, rule id, source, destination),
-`limit` (default 200), `offset` (default 0).
+`limit` (default 200), `offset` (default 0), `grouped=1` (group repeated alerts by fingerprint;
+each row then includes `count`, `first_seen`, `last_seen`, `group_key` and the latest alert's `uid`).
 
 ```json
 {

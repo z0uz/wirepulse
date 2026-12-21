@@ -29,6 +29,7 @@ auth:
 data_dir: ~/.local/share/netmon
 persist: true                # false disables SQLite history (NETMON_PERSIST=0)
 report_ttl_hours: 24
+retention_days: 30           # prune alerts/DNS/HTTP/sites/devices older than N days (0 = keep forever)
 keep_packets: 10000
 pcap_max_upload_mb: 500
 
@@ -55,6 +56,16 @@ icmp_tunnel_min: 10          # large ICMP echo requests between a pair within 30
 # asn_db: /usr/share/GeoIP/dbip-asn-lite.mmdb
 # blocklist_dir: ~/.local/share/netmon/blocklists
 # ja3_blocklist: ~/.local/share/netmon/ja3_blocklist.txt
+
+# ---------------------------------------------------------------- Trusted-asset allowlist
+# Suppresses expected noise. CIDRs suppress only events where EVERY IP in the event is
+# allowlisted (an internal -> external flow still alerts). Domains match suffixes; MACs
+# suppress only when every MAC in the event is allowlisted; rules skip matching rule IDs.
+allowlist:
+  cidrs: []                  # e.g. ["10.0.0.0/8", "192.168.1.0/24"]
+  domains: []                # e.g. ["corp.example", "backup.internal"]
+  macs: []                   # e.g. ["aa:bb:cc:dd:ee:ff"]
+  rules: []                  # e.g. ["NETMON-005"]
 
 # ---------------------------------------------------------------- AI analyst (choose one)
 # Provider is auto-detected when set to "auto": a model name containing "claude" selects

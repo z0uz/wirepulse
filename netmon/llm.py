@@ -281,11 +281,26 @@ class LLMClient:
                 if text:
                     yield text
 
+    # ------------------------------------------------------------------ message helpers
+    @staticmethod
+    def _merge_messages(messages, target_role='assistant'):
+        """Collapse consecutive same-role messages (Anthropic/Gemini require alternation)."""
+        out = []
+        for m in messages:
+            if not isinstance(m, dict) or m.get('role') == 'system':
+                continue
+            role = target_role if m.get('role') == 'assistant' else 'user'
+            content = str(m.get('content', ''))
+            if out and out[-1]['role'] == role:
+                out[-1]['content'] += '\n\n' + content
+            else:
+                out.append({'role': role, 'content': content})
+        return out
+
     # ------------------------------------------------------------------ Anthropic
     def _anthropic_payload(self, messages, temperature, max_tokens, stream):
-        system_parts = [m.get('content', '') for m in messages if m.get('role') == 'system']
-        convo = [{'role': 'assistant' if m.get('role') == 'assistant' else 'user',
-                  'content': str(m.get('content', ''))} for m in messages if m.get('role') != 'system']
+        system_parts = [str(m.get('content', '')) for m in messages if isinstance(m, dict) and m.get('role') == 'system']
+        convo = self._merge_messages(messages, target_role='assistant')
         if not convo:
             convo = [{'role': 'user', 'content': ''}]
         payload = {'model': self.model, 'max_tokens': max_tokens or self.max_tokens,
@@ -331,14 +346,10 @@ class LLMClient:
 
     # ------------------------------------------------------------------ Gemini
     def _gemini_payload(self, messages, temperature, max_tokens):
-        system_parts = [m.get('content', '') for m in messages if m.get('role') == 'system']
-        contents = []
-        for m in messages:
-            role = m.get('role')
-            if role == 'system':
-                continue
-            contents.append({'role': 'model' if role == 'assistant' else 'user',
-                             'parts': [{'text': str(m.get('content', ''))}]})
+        system_parts = [str(m.get('content', '')) for m in messages if isinstance(m, dict) and m.get('role') == 'system']
+        contents = [{'role': 'model' if m['role'] == 'assistant' else 'user',
+                     'parts': [{'text': m['content']}]}
+                    for m in self._merge_messages(messages, target_role='model')]
         payload = {'contents': contents or [{'role': 'user', 'parts': [{'text': ''}]}],
                    'generationConfig': {'temperature': temperature,
                                         'maxOutputTokens': max_tokens or self.max_tokens}}

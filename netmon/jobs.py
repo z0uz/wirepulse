@@ -83,6 +83,9 @@ class JobManager:
 
     def delete(self, jid):
         with self.lock:
+            job = self.jobs.get(jid)
+            if job and job.get('status') in ('queued', 'running'):
+                return False
             job = self.jobs.pop(jid, None)
         if job:
             for p in (job['path'], self._meta_path(jid)):
@@ -115,6 +118,10 @@ class JobManager:
             job.update(status='done', progress=100.0, stage='done')
         except (Exception, SystemExit) as e:
             job.update(status='error', error=f'analysis failed: {e}', stage='error')
+            try:
+                os.unlink(job['path'])
+            except OSError:
+                pass
         finally:
             try:
                 job['size'] = os.path.getsize(job['path'])

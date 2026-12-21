@@ -18,6 +18,39 @@ log = logging.getLogger('netmon.capture')
 # Global capture control shared by the CLI, dashboard API and replay mode
 capture_state = {'paused': False, 'monitor': None}
 
+# Bounds for per-flow/per-host dictionaries so long captures cannot grow without limit
+MAX_ACTIVE_SESSIONS = 20000
+MAX_VISITED_SITES = 20000
+MAX_DNS_CLIENTS = 5000
+MAX_DEVICES = 20000
+
+
+def _decimate(mapping, limit, key_fn):
+    """Evict the oldest ~10% of a mapping once it reaches `limit`."""
+    if limit > 0 and len(mapping) >= limit:
+        drop = sorted(mapping, key=key_fn)[:max(1, limit // 10)]
+        for key in drop:
+            mapping.pop(key, None)
+
+
+def _remember_session(session_key, timestamp_iso):
+    sessions = monitor_data['active_sessions']
+    sessions[session_key] = timestamp_iso
+    _decimate(sessions, MAX_ACTIVE_SESSIONS, lambda k: sessions[k])
+
+
+def _touch_site(domain, src_ip, timestamp_iso, site_type, force_type=False):
+    sites = monitor_data['visited_sites']
+    if domain not in sites:
+        _decimate(sites, MAX_VISITED_SITES, lambda k: sites[k].get('last_seen') or '')
+    entry = sites[domain]
+    entry['count'] += 1
+    entry['last_seen'] = timestamp_iso
+    entry['ips'].add(src_ip)
+    if force_type or entry.get('type') == 'unknown':
+        entry['type'] = site_type
+    return entry
+
 
 def is_paused():
     return bool(capture_state['paused'])
@@ -160,6 +193,34 @@ class AdvancedPacketMonitor:
 
     def get_my_ip(self):
         return self.get_my_ip_static()
+
+    def _ensure_device(self, ip, mac, timestamp):
+        """Get/update a device entry, keeping the devices map bounded (caller holds the lock)."""
+        devices = monitor_data['devices']
+        dev = devices.get(ip)
+        if dev is None:
+            if len(devices) >= MAX_DEVICES:
+                drop = sorted(devices, key=lambda k: devices[k].get('last_seen') or devices[k].get('first_seen') or '')
+                drop = drop[:max(1, MAX_DEVICES // 10)]
+                for key in drop:
+                    devices.pop(key, None)
+                    monitor_data['bandwidth'].pop(key, None)
+            dev = devices[ip] = {
+                'ip': ip,
+                'mac': mac or 'unknown',
+                'name': self.get_device_name(ip, mac),
+                'first_seen': timestamp.isoformat(),
+                'last_seen': timestamp.isoformat(),
+                'packets_sent': 0,
+                'packets_received': 0,
+                'bytes_sent': 0,
+                'bytes_received': 0
+            }
+        else:
+            if mac and dev.get('mac') in (None, '', 'unknown'):
+                dev['mac'] = mac
+            dev['last_seen'] = timestamp.isoformat()
+        return dev
     
     def format_hex_dump(self, data, bytes_per_line=16):
         """Format data as hex dump"""
@@ -176,13 +237,83 @@ class AdvancedPacketMonitor:
         return lines
     
     def extract_printable(self, data):
-        """Extract printable text"""
-        if isinstance(data, bytes):
-            try:
-                return data.decode('utf-8', errors='ignore')
-            except:
-                return ''.join(chr(b) if 32 <= b < 127 else '.' for b in data)
+        """Extract printable text (fall back to a dot-preview for binary payloads)."""
+        if isinstance(data, (bytes, bytearray)):
+            raw = bytes(data)
+            text = raw.decode('utf-8', errors='ignore')
+            printable = sum(1 for c in text if c.isprintable() or c in '\r\n\t')
+            if text and printable / max(len(text), 1) >= 0.7:
+                return text
+            return ''.join(chr(b) if 32 <= b < 127 else '.' for b in raw)
         return str(data)
+
+    def _fill_payload(self, packet_info, payload, limit=1000):
+        """Record payload bytes/preview/hex dump for any transport-layer payload."""
+        payload = bytes(payload)
+        if not payload:
+            return
+        packet_info['payload_size'] = len(payload)
+        packet_info['payload'] = self.extract_printable(payload[:limit])
+        packet_info['hex_dump'] = self.format_hex_dump(payload)
+
+    @staticmethod
+    def _fmt_field_value(value, limit=300):
+        if isinstance(value, (bytes, bytearray)):
+            return repr(bytes(value))[:limit]
+        if isinstance(value, (list, tuple)):
+            inner = ', '.join(AdvancedPacketMonitor._fmt_field_value(v, 80) for v in value[:8])
+            return f'[{inner}{", …" if len(value) > 8 else ""}]'
+        if hasattr(value, 'summary') and hasattr(value, 'layers'):
+            try:
+                return str(value.summary())[:limit]
+            except Exception:
+                pass
+        text = str(value)
+        return text if len(text) <= limit else text[:limit - 1] + '…'
+
+    def _serialize_layers(self, packet):
+        """Turn a Scapy packet into a JSON-safe Wireshark-style layer/field tree."""
+        layers = []
+        layer = packet
+        seen = 0
+        while layer is not None and layer.__class__.__name__ != 'NoPayload' and seen < 64:
+            seen += 1
+            name = getattr(layer, 'name', layer.__class__.__name__)
+            fields = []
+            try:
+                descriptors = list(getattr(layer, 'fields_desc', []) or [])
+            except Exception:
+                descriptors = []
+            names = []
+            for desc in descriptors:
+                fname = getattr(desc, 'name', '')
+                if fname:
+                    names.append(fname)
+            for key in (getattr(layer, 'fields', {}) or {}).keys():
+                if key not in names:
+                    names.append(key)
+            for fname in names:
+                try:
+                    value = getattr(layer, fname, None)
+                except Exception:
+                    value = (getattr(layer, 'fields', {}) or {}).get(fname)
+                if value is None:
+                    continue
+                fields.append({'name': fname, 'value': self._fmt_field_value(value)})
+            layers.append({'name': name, 'class': layer.__class__.__name__, 'fields': fields})
+            layer = layer.payload
+        return layers
+
+    def _fill_frame(self, packet, packet_info):
+        """Store raw frame hex and layer tree for deep packet inspection."""
+        try:
+            raw = bytes(packet)
+            packet_info['raw_hex'] = raw[:65535].hex()
+            packet_info['raw_frame_len'] = len(raw)
+        except Exception:
+            packet_info['raw_hex'] = None
+            packet_info['raw_frame_len'] = 0
+        packet_info['layers'] = self._serialize_layers(packet)
     
     def _alert_once(self, key, now):
         last = self.alert_last.get(key)
@@ -333,6 +464,7 @@ class AdvancedPacketMonitor:
             timestamp = datetime.fromtimestamp(float(packet.time)) if self.replay else datetime.now()
             with monitor_data['lock']:
                 monitor_data['raw_packets'].append(packet)
+                monitor_data['raw_packet_ids'].append(self.packet_count)
             if self.packet_writer is not None:
                 self.packet_writer.write(packet)
             
@@ -349,6 +481,7 @@ class AdvancedPacketMonitor:
                 'http_info': None,
                 'direction': 'unknown'
             }
+            raw_payload = None
             
             # Handle 802.11 Monitor Mode packets (RadioTap header)
             if packet.haslayer(RadioTap):
@@ -414,6 +547,9 @@ class AdvancedPacketMonitor:
                         if src_mac and src_mac != 'unknown' and src_mac != 'ff:ff:ff:ff:ff:ff':
                             mac_key = f"wifi_{src_mac}"
                             if mac_key not in monitor_data['devices']:
+                                if len(monitor_data['devices']) >= MAX_DEVICES:
+                                    _decimate(monitor_data['devices'], MAX_DEVICES,
+                                              lambda k: monitor_data['devices'][k].get('last_seen') or '')
                                 monitor_data['devices'][mac_key] = {
                                     'ip': 'WiFi Device',
                                     'mac': src_mac,
@@ -492,30 +628,20 @@ class AdvancedPacketMonitor:
                 packet_info['direction'] = 'forwarded'
             
             # Update device info (skip for WiFi monitor mode - handled separately above)
-            if not packet_info.get('is_wifi_monitor') and packet_info.get('src_ip'):
+            if not packet_info.get('is_wifi_monitor'):
+                src_ip = packet_info.get('src_ip')
+                dst_ip = packet_info.get('dst_ip')
                 with monitor_data['lock']:
-                    if packet_info['src_ip'] not in monitor_data['devices']:
-                        monitor_data['devices'][packet_info['src_ip']] = {
-                            'ip': packet_info['src_ip'],
-                            'mac': packet_info.get('src_mac', 'unknown'),
-                            'name': self.get_device_name(packet_info['src_ip'], packet_info.get('src_mac')),
-                            'first_seen': timestamp.isoformat(),
-                            'packets_sent': 0,
-                            'packets_received': 0,
-                            'bytes_sent': 0,
-                            'bytes_received': 0
-                        }
-                    
-                    # Update bandwidth stats
-                    if packet_info['direction'] == 'outgoing':
-                        monitor_data['devices'][packet_info['src_ip']]['packets_sent'] += 1
-                        monitor_data['devices'][packet_info['src_ip']]['bytes_sent'] += packet_info['size']
-                        monitor_data['bandwidth'][packet_info['src_ip']]['sent'] += packet_info['size']
-                    elif packet_info['direction'] == 'incoming':
-                        if packet_info['dst_ip'] in monitor_data['devices']:
-                            monitor_data['devices'][packet_info['dst_ip']]['packets_received'] += 1
-                            monitor_data['devices'][packet_info['dst_ip']]['bytes_received'] += packet_info['size']
-                            monitor_data['bandwidth'][packet_info['dst_ip']]['received'] += packet_info['size']
+                    if src_ip:
+                        dev = self._ensure_device(src_ip, packet_info.get('src_mac'), timestamp)
+                        dev['packets_sent'] += 1
+                        dev['bytes_sent'] += packet_info['size']
+                        monitor_data['bandwidth'][src_ip]['sent'] += packet_info['size']
+                    if dst_ip:
+                        dev = self._ensure_device(dst_ip, packet_info.get('dst_mac'), timestamp)
+                        dev['packets_received'] += 1
+                        dev['bytes_received'] += packet_info['size']
+                        monitor_data['bandwidth'][dst_ip]['received'] += packet_info['size']
             
             # TCP
             if packet.haslayer(TCP):
@@ -556,11 +682,11 @@ class AdvancedPacketMonitor:
                             should_log = True
                             if last_seen:
                                 last_time = datetime.fromisoformat(last_seen)
-                                if (timestamp - last_time).seconds < 60:
+                                if (timestamp - last_time).total_seconds() < 60:
                                     should_log = False
                             
                             if should_log:
-                                monitor_data['active_sessions'][session_key] = timestamp.isoformat()
+                                _remember_session(session_key, timestamp.isoformat())
                                 device_name = monitor_data['devices'].get(packet_info['src_ip'], {}).get('name', packet_info['src_ip'])
                                 
                                 monitor_data['activity_stream'].append({
@@ -576,15 +702,14 @@ class AdvancedPacketMonitor:
                                     'description': activity['description']
                                 })
                 
-                # Analyze payload
-                if packet.haslayer(Raw):
-                    payload = packet[Raw].load
-                    packet_info['payload_size'] = len(payload)
-                    packet_info['payload'] = self.extract_printable(payload[:1000])
-                    packet_info['hex_dump'] = self.format_hex_dump(payload)
+                # Analyze payload (Raw layer or any parsed application layer above TCP)
+                tcp = packet[TCP]
+                payload = bytes(packet[Raw].load) if packet.haslayer(Raw) else bytes(tcp.payload)
+                if payload:
+                    raw_payload = payload
+                    self._fill_payload(packet_info, payload)
                     
                     # Reassemble the TCP stream so headers / ClientHellos split over packets are still seen
-                    tcp = packet[TCP]
                     http_heads, sni = self.streams.feed(
                         (packet_info['src_ip'], tcp.sport, packet_info['dst_ip'], tcp.dport),
                         tcp.seq, bytes(payload), str(tcp.flags))
@@ -671,10 +796,7 @@ class AdvancedPacketMonitor:
                             service_name = service['name'] if service else None
                             
                             with monitor_data['lock']:
-                                monitor_data['visited_sites'][sni]['count'] += 1
-                                monitor_data['visited_sites'][sni]['last_seen'] = timestamp.isoformat()
-                                monitor_data['visited_sites'][sni]['ips'].add(packet_info['src_ip'])
-                                monitor_data['visited_sites'][sni]['type'] = 'HTTPS'
+                                _touch_site(sni, packet_info['src_ip'], timestamp.isoformat(), 'HTTPS', force_type=True)
                                 
                                 # Activity Stream - Log EVERYTHING with full details
                                 session_key = f"{packet_info['src_ip']}:{sni}"
@@ -683,11 +805,11 @@ class AdvancedPacketMonitor:
                                 should_log = True
                                 if last_seen:
                                     last_time = datetime.fromisoformat(last_seen)
-                                    if (timestamp - last_time).seconds < 10:  # 10s debounce for more detail
+                                    if (timestamp - last_time).total_seconds() < 10:  # 10s debounce for more detail
                                         should_log = False
                                 
                                 if should_log:
-                                    monitor_data['active_sessions'][session_key] = timestamp.isoformat()
+                                    _remember_session(session_key, timestamp.isoformat())
                                     device_name = monitor_data['devices'].get(packet_info['src_ip'], {}).get('name', packet_info['src_ip'])
                                     
                                     # Get service info or create generic entry
@@ -741,6 +863,10 @@ class AdvancedPacketMonitor:
                     'dport': dport,
                     'length': packet[UDP].len
                 }
+                udp_payload = bytes(packet[UDP].payload)
+                if udp_payload:
+                    raw_payload = udp_payload
+                    self._fill_payload(packet_info, udp_payload)
                 
                 # Detect specific UDP protocols
                 if dport == 51820 or sport == 51820:
@@ -801,19 +927,18 @@ class AdvancedPacketMonitor:
                         packet_info['content_type'] = 'DNS Query'
                         
                         with monitor_data['lock']:
-                            monitor_data['dns_queries'][packet_info['src_ip']].append({
+                            dns_map = monitor_data['dns_queries']
+                            if packet_info['src_ip'] not in dns_map and len(dns_map) >= MAX_DNS_CLIENTS:
+                                dns_map.clear()
+                            dns_map[packet_info['src_ip']].append({
                                 'domain': query,
                                 'timestamp': timestamp.isoformat()
                             })
                             store.enqueue('dns', (timestamp.isoformat(), packet_info['src_ip'], query))
-                            del monitor_data['dns_queries'][packet_info['src_ip']][:-MAX_DNS_PER_IP]
+                            del dns_map[packet_info['src_ip']][:-MAX_DNS_PER_IP]
                             
                             # Track visited site via DNS
-                            monitor_data['visited_sites'][query]['count'] += 1
-                            monitor_data['visited_sites'][query]['last_seen'] = timestamp.isoformat()
-                            monitor_data['visited_sites'][query]['ips'].add(packet_info['src_ip'])
-                            if monitor_data['visited_sites'][query]['type'] == 'unknown':
-                                monitor_data['visited_sites'][query]['type'] = 'DNS'
+                            _touch_site(query, packet_info['src_ip'], timestamp.isoformat(), 'DNS')
                             
                             # DNS-based Activity Detection - Log ALL DNS queries
                             session_key = f"{packet_info['src_ip']}:DNS:{query}"
@@ -822,11 +947,11 @@ class AdvancedPacketMonitor:
                             should_log = True
                             if last_seen:
                                 last_time = datetime.fromisoformat(last_seen)
-                                if (timestamp - last_time).seconds < 5:  # 5s debounce for DNS
+                                if (timestamp - last_time).total_seconds() < 5:  # 5s debounce for DNS
                                     should_log = False
                             
                             if should_log:
-                                monitor_data['active_sessions'][session_key] = timestamp.isoformat()
+                                _remember_session(session_key, timestamp.isoformat())
                                 device_name = monitor_data['devices'].get(packet_info['src_ip'], {}).get('name', packet_info['src_ip'])
                                 
                                 # Try to identify service
@@ -875,12 +1000,7 @@ class AdvancedPacketMonitor:
                                     pass
                             packet_info['details']['answers'] = answers
                 
-                # Other UDP payload
-                elif packet.haslayer(Raw):
-                    payload = packet[Raw].load
-                    packet_info['payload_size'] = len(payload)
-                    packet_info['payload'] = self.extract_printable(payload[:1000])
-                    packet_info['hex_dump'] = self.format_hex_dump(payload)
+                # Other non-DNS UDP payloads are captured above from packet[UDP].payload.
             
             # ICMP
             elif packet.haslayer(ICMP):
@@ -889,8 +1009,10 @@ class AdvancedPacketMonitor:
                     'type': packet[ICMP].type,
                     'code': packet[ICMP].code
                 }
-                if packet.haslayer(Raw):
-                    packet_info['payload_size'] = len(packet[Raw].load)
+                icmp_payload = bytes(packet[ICMP].payload)
+                if icmp_payload:
+                    raw_payload = icmp_payload
+                    self._fill_payload(packet_info, icmp_payload)
                 
                 with monitor_data['lock']:
                     monitor_data['stats']['icmp'] += 1
@@ -915,6 +1037,10 @@ class AdvancedPacketMonitor:
                     'hwdst': packet[ARP].hwdst
                 }
             
+            # Full frame bytes + Wireshark-style layer tree for packet inspection
+            if not packet_info.get('frame_redacted'):
+                self._fill_frame(packet, packet_info)
+
             # Update global stats
             with monitor_data['lock']:
                 monitor_data['packets'].append(packet_info)
@@ -929,6 +1055,8 @@ class AdvancedPacketMonitor:
                         oldest = min(monitor_data['connections'], key=lambda k: monitor_data['connections'][k]['last_seen'] or '')
                         del monitor_data['connections'][oldest]
                     conn = monitor_data['connections'][conn_key]
+                    conn.setdefault('src', packet_info['src_ip'])
+                    conn.setdefault('dst', packet_info['dst_ip'])
                     conn['packets'] += 1
                     conn['bytes'] += packet_info['size']
                     if conn['first_seen'] is None:
@@ -945,7 +1073,8 @@ class AdvancedPacketMonitor:
                 alerts = [] if self.engine is not None else self.detect_suspicious_activity(packet_info)
 
                 # Defensive cleartext secret / credential leak audit (strictly redacted)
-                raw_payload = bytes(packet[Raw].load) if packet.haslayer(Raw) else None
+                if raw_payload is None and packet.haslayer(Raw):
+                    raw_payload = bytes(packet[Raw].load)
                 now = time.time()
                 new_leaks = []
                 packet_leaks = scan_packet_for_leaks(packet_info, raw_payload)
@@ -954,6 +1083,9 @@ class AdvancedPacketMonitor:
                     packet_info['payload'] = REDACTED_PAYLOAD_NOTICE
                     packet_info['hex_dump'] = None
                     packet_info['payload_redacted'] = True
+                    packet_info['frame_redacted'] = True
+                    packet_info['raw_hex'] = None
+                    packet_info['layers'] = None
                 for leak in packet_leaks:
                     dedupe = ('secret', leak['kind'], leak['src_ip'], leak['dst_ip'], leak['location'])
                     if self._alert_once(dedupe, now):

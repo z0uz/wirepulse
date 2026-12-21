@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict, deque
 from datetime import datetime
 
-from netmon import config, enrich, notify
+from netmon import allowlist, config, enrich, notify
 from netmon.rules import RuleSet
 
 log = logging.getLogger('netmon.detections')
@@ -127,7 +127,8 @@ class DetectionEngine:
         self.ja3_blocklist = load_ja3_blocklist(ja3_blocklist) if isinstance(ja3_blocklist, str) or ja3_blocklist is None \
             else dict(ja3_blocklist)
         self._last_fired = {}
-        self.stats = {'evaluated': 0, 'events': 0, 'alerts': 0, 'suppressed': 0, 'rule_hits': defaultdict(int)}
+        self.stats = {'evaluated': 0, 'events': 0, 'alerts': 0, 'suppressed': 0, 'allowlisted': 0,
+                      'rule_hits': defaultdict(int)}
         self.reset()
 
     def reset(self):
@@ -145,10 +146,12 @@ class DetectionEngine:
 
     # ------------------------------------------------------------------ public API
     def reload_rules(self, rule_paths=None, custom_rules_dir=None):
+        """Build a fresh RuleSet and swap it in atomically (safe alongside evaluate())."""
         paths = self.rule_paths if rule_paths is None else rule_paths
         custom_dir = self.custom_rules_dir if custom_rules_dir is None else custom_rules_dir
-        self.ruleset.reload(paths=paths, custom_dir=custom_dir)
-        return self.ruleset
+        fresh = RuleSet(paths=paths, custom_dir=custom_dir)
+        self.ruleset = fresh
+        return fresh
 
     def evaluate(self, packet_info, raw_payload=None, now=None, extra_events=None):
         """Run all detectors on one packet and return alert dicts for every rule that fired."""
@@ -166,6 +169,10 @@ class DetectionEngine:
                 event['target'] = event.get('host') or (f"{event['dst']}:{event['dport']}" if event.get('dport') else str(event.get('dst', '')))
             self.stats['events'] += 1
             for rule, fingerprint in self.ruleset.match(event):
+                allow_reason = allowlist.match_event(rule.id, event)
+                if allow_reason:
+                    self.stats['allowlisted'] += 1
+                    continue
                 last = self._last_fired.get(fingerprint)
                 if last is not None and now - last < self.cooldown:
                     continue

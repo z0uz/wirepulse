@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign in — NetMon</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffb000'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%2305090e'%3EN%3C/text%3E%3C/svg%3E">
     <style>
         :root {
             --bg-0: #060911; --bg-1: #0c111d; --border: rgba(148, 163, 184, 0.16);
@@ -51,6 +52,54 @@
         }
         .foot { margin-top: 18px; color: var(--text-3); font-size: 11px; line-height: 1.5; text-align: center; }
         .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); margin-right: 6px; }
+
+        /* Bloomberg terminal theme */
+        :root {
+            --bg-0: #030609; --bg-1: #070c12; --border: #1a2a37;
+            --text-0: #eef4f8; --text-1: #c3d0da; --text-2: #8ea2b1; --text-3: #5f7482;
+            --sky: #00d4ff; --rose: #ff3355; --emerald: #00e68a;
+        }
+        body {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+            background-color: #030609;
+            background-image:
+                linear-gradient(rgba(255, 176, 0, 0.026) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.022) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+        .card {
+            background: #070c12;
+            border: 1px solid #1a2a37;
+            border-top: 2px solid #ffb000;
+            border-radius: 2px;
+            box-shadow: 0 0 45px rgba(0, 0, 0, 0.72);
+        }
+        .mark {
+            border-radius: 2px;
+            background: #ffb000;
+            color: #05090e;
+            box-shadow: 0 0 22px rgba(255, 176, 0, 0.35);
+        }
+        .brand-name { color: #ffb000; text-transform: uppercase; letter-spacing: 0.16em; font-size: 16px; }
+        .brand-tag { text-transform: uppercase; letter-spacing: 0.09em; font-size: 9.5px; }
+        h1 { text-transform: uppercase; letter-spacing: 0.07em; font-size: 13px; color: #00d4ff; }
+        h1::before { content: '> '; color: #ffb000; }
+        p.sub { font-size: 11px; color: #8ea2b1; }
+        label { letter-spacing: 0.12em; font-size: 10px; color: #8ea2b1; }
+        input[type="text"], input[type="password"] {
+            border-radius: 2px; background: #05090e; border-color: #1a2a37;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+        }
+        input:focus { border-color: #ffb000; box-shadow: 0 0 0 2px rgba(255, 176, 0, 0.14); }
+        button {
+            border-radius: 2px; background: #ffb000; color: #05090e;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800;
+        }
+        button:hover { filter: none; background: #ffc22f; }
+        .error { border-radius: 2px; background: rgba(255, 51, 85, 0.1); border-color: rgba(255, 51, 85, 0.4); color: #ff7a8d; font-family: inherit; }
+        .foot { font-size: 9.5px; color: #5f7482; letter-spacing: 0.02em; }
+        .dot { background: #00e68a; box-shadow: 0 0 8px #00e68a; }
     </style>
 </head>
 <body>

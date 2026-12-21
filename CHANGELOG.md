@@ -4,6 +4,34 @@ All notable changes to **Advanced Packet Monitor** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Trusted-asset allowlists** (`netmon/allowlist.py`, `allowlist:` config section /
+  `NETMON_ALLOWLIST_*`): suppress noise for trusted CIDRs, domains, MACs and rule IDs while still
+  alerting on internal→external flows.
+- **Alert grouping**: `GET /api/alerts?grouped=1` groups repeated alerts by fingerprint with
+  counts and first/last-seen spans; dashboard detections view has a "Group similar" toggle.
+- **SQLite retention**: WAL mode, extra indexes, automatic hourly pruning (`NETMON_RETENTION_DAYS`,
+  default 30 days) and clean shutdown flush/close.
+- **Token roles**: `viewer` tokens are read-only (GET only, no token management); `admin` tokens
+  keep full control.
+- **Graceful shutdown**: SIGTERM/SIGINT closes SQLite after a final flush and closes the PCAP
+  writer.
+- **Wireshark-style packet inspection**: Scapy protocol layer tree + raw frame hex in
+  `/api/packet/<id>`, deep `tshark -V` dissection at `/api/packet/<id>/decode`, live
+  **Follow TCP/UDP Stream** at `/api/stream`, and full Wireshark display filters on
+  `/api/packets/search?filter=...` (`tshark -Y` with a Python fallback parser).
+- **Bloomberg terminal-style dashboard**: dense amber/cyan monochrome-grid theme, live ticker tape,
+  UTC clock, role badge, grouped-alert badges and matching login/packet-detail pages.
+
+### Fixed
+
+- Hardened session-cookie parsing, API input validation, rule reload atomicity, alerted-update
+  queue race, forwarded-traffic device accounting, LLM message alternation and bounded in-memory
+  maps.
+
 ## [3.0.0] - 2026-12-21
 
 The flagship release: from a packet viewer into a self-hosted network detection and response

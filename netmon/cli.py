@@ -1,6 +1,7 @@
 """Command line entry point"""
 import logging
 import os
+import signal
 import sys
 from logging.handlers import RotatingFileHandler
 from threading import Thread
@@ -20,7 +21,7 @@ def _preload_config():
 
 _preload_config()
 
-from netmon import __version__, config, pcap_analyzer, store  # noqa: E402
+from netmon import __version__, capture, config, pcap_analyzer, store  # noqa: E402
 from netmon.capture import ARPScanner, AdvancedPacketMonitor  # noqa: E402
 from netmon.web import AUTH, app, configure_auth  # noqa: E402
 
@@ -59,29 +60,55 @@ def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None)
     return monitor
 
 
+def _shutdown_runtime():
+    monitor = capture.get_active_monitor()
+    writer = getattr(monitor, 'packet_writer', None)
+    if writer is not None:
+        try:
+            writer.close()
+        except Exception:
+            pass
+    store.shutdown()
+
+
 def serve(host, port, tls_cert='', tls_key='', server='auto'):
     """Run the dashboard using Waitress (production), or Werkzeug when TLS is enabled."""
-    if tls_cert and tls_key:
-        from werkzeug.serving import make_server
-        print(f"[+] Serving with TLS (certificate: {tls_cert})")
-        srv = make_server(host, port, app, threaded=True, ssl_context=(tls_cert, tls_key))
-        try:
-            srv.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        return
-    mode = (server or config.SERVER or 'auto').lower()
-    if mode in ('auto', 'waitress'):
-        try:
-            from waitress import serve as waitress_serve
-        except ImportError:
-            if mode == 'waitress':
-                raise SystemExit('waitress is not installed (pip install waitress)')
-            waitress_serve = None
-        if waitress_serve is not None:
-            waitress_serve(app, host=host, port=port, threads=config.THREADS)
+    def _on_term(signum, frame):
+        raise KeyboardInterrupt
+
+    try:
+        old_term = signal.signal(signal.SIGTERM, _on_term)
+    except (ValueError, OSError, AttributeError):
+        old_term = None
+    try:
+        if tls_cert and tls_key:
+            from werkzeug.serving import make_server
+            print(f"[+] Serving with TLS (certificate: {tls_cert})")
+            srv = make_server(host, port, app, threaded=True, ssl_context=(tls_cert, tls_key))
+            try:
+                srv.serve_forever()
+            except KeyboardInterrupt:
+                pass
             return
-    app.run(host=host, port=port, debug=False, threaded=True)
+        mode = (server or config.SERVER or 'auto').lower()
+        if mode in ('auto', 'waitress'):
+            try:
+                from waitress import serve as waitress_serve
+            except ImportError:
+                if mode == 'waitress':
+                    raise SystemExit('waitress is not installed (pip install waitress)')
+                waitress_serve = None
+            if waitress_serve is not None:
+                waitress_serve(app, host=host, port=port, threads=config.THREADS)
+                return
+        app.run(host=host, port=port, debug=False, threaded=True)
+    finally:
+        _shutdown_runtime()
+        if old_term is not None:
+            try:
+                signal.signal(signal.SIGTERM, old_term)
+            except (ValueError, OSError, AttributeError):
+                pass
 
 
 def main():

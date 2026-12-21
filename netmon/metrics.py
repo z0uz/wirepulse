@@ -90,9 +90,11 @@ def render(engine=None, jobs=None, notifier=None, ai=None):
                 'Alerts raised by detection rules', 'counter')
         _metric(lines, 'netmon_alerts_suppressed_total', est.get('suppressed', 0), None,
                 'Alerts suppressed by operator rules', 'counter')
+        _metric(lines, 'netmon_alerts_allowlisted_total', est.get('allowlisted', 0), None,
+                'Alerts skipped by trusted-asset allowlists', 'counter')
         lines.append('# HELP netmon_rule_hits_total Alerts raised per detection rule')
         lines.append('# TYPE netmon_rule_hits_total counter')
-        for rule_id, count in sorted(est.get('rule_hits', {}).items()):
+        for rule_id, count in sorted(dict(est.get('rule_hits', {})).items()):
             lines.append(f'netmon_rule_hits_total{{rule_id="{_esc(rule_id)}"}} {count}')
 
     if jobs is not None:

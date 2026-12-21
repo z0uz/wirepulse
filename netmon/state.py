@@ -50,7 +50,8 @@ monitor_data = {
         'start_time': datetime.now()
     },
     'errors': deque(maxlen=50),  # recent packet-processing errors (shown in the dashboard)
-    'raw_packets': deque(maxlen=KEEP_PACKETS),  # for PCAP export
+    'raw_packets': deque(maxlen=KEEP_PACKETS),  # for PCAP export and deep decoding
+    'raw_packet_ids': deque(maxlen=KEEP_PACKETS),  # parallel packet IDs for raw_packets
     'lock': Lock()
 }
 
