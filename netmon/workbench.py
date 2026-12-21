@@ -210,7 +210,9 @@ class WorkbenchSession:
     def packet_tree(self, pid, keylog_path=None):
         if pid < 1 or pid > len(self.packets):
             return None
-        return dissect.dissect_packet_tree(self.packets[pid - 1], raw_pkt=self.raw_by_id.get(pid), keylog_path=keylog_path)
+        raw_pkt = self.raw_by_id.get(pid)
+        ctx = dissect.flow_context_packets(self.raw_ids, self.raw_pkts, pid, raw_pkt) if (keylog_path and raw_pkt is not None) else []
+        return dissect.dissect_packet_tree(self.packets[pid - 1], raw_pkt=raw_pkt, keylog_path=keylog_path, context_pkts=ctx)
 
     def expert_info(self):
         return diagnostics.analyze_expert_info(self.raw_ids, self.raw_pkts, self.packets)

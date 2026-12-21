@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from scapy.all import wrpcap
+from scapy.all import IP, IPv6, TCP, wrpcap
 
 # Map (Scapy layer class, field name) -> Wireshark display filter name
 _SCAPY_TO_WS_FIELD = {
@@ -125,18 +125,44 @@ def _pdml_node(elem, depth=0):
     return node
 
 
-def _dissect_tshark_pdml(raw_pkt, keylog_path=None):
-    """Run ``tshark -T pdml`` on a single Scapy packet and return a byte-linked tree."""
+def flow_context_packets(raw_ids, raw_pkts, target_pid, target_pkt, max_preceding=200):
+    """Return preceding frames on the same IP+TCP 4-tuple so tshark can decrypt TLS with SSLKEYLOGFILE."""
+    if target_pkt is None:
+        return []
+    ip = target_pkt.getlayer(IP) or target_pkt.getlayer(IPv6)
+    tcp = target_pkt.getlayer(TCP)
+    if ip is None or tcp is None:
+        return []
+    ep = {(str(ip.src), int(tcp.sport)), (str(ip.dst), int(tcp.dport))}
+    ctx = []
+    for pid, pkt in zip(raw_ids, raw_pkts):
+        if pid >= target_pid:
+            break
+        pip = pkt.getlayer(IP) or pkt.getlayer(IPv6)
+        ptcp = pkt.getlayer(TCP)
+        if pip is None or ptcp is None:
+            continue
+        if {(str(pip.src), int(ptcp.sport)), (str(pip.dst), int(ptcp.dport))} == ep:
+            ctx.append(pkt)
+    return ctx[-max_preceding:]
+
+
+def _dissect_tshark_pdml(raw_pkt, keylog_path=None, context_pkts=None):
+    """Run ``tshark -T pdml`` on a Scapy packet (with optional TLS handshake context) and return a byte-linked tree."""
     tshark = shutil.which('tshark')
     if not tshark or raw_pkt is None:
         return None
     fd, tmp = tempfile.mkstemp(suffix='.pcap')
     os.close(fd)
     try:
-        wrpcap(tmp, [raw_pkt])
+        frames = list(context_pkts or []) + [raw_pkt]
+        target_num = len(frames)
+        wrpcap(tmp, frames)
         cmd = [tshark, '-n', '-r', tmp, '-T', 'pdml']
         if keylog_path and os.path.isfile(keylog_path):
             cmd.extend(['-o', f'tls.keylog_file:{keylog_path}'])
+        if target_num > 1:
+            cmd.extend(['-Y', f'frame.number == {target_num}'])
         res = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=20)
         if res.returncode != 0 or not res.stdout.strip():
             return None
@@ -405,7 +431,7 @@ def _dissect_scapy(raw_pkt, pkt_info):
     return tree
 
 
-def dissect_packet_tree(pkt_info, raw_pkt=None, keylog_path=None):
+def dissect_packet_tree(pkt_info, raw_pkt=None, keylog_path=None, context_pkts=None):
     """Return a JSON-serializable Wireshark-style dissection tree with byte offsets."""
     pid = pkt_info.get('id')
     if pkt_info.get('frame_redacted') or pkt_info.get('payload_redacted') or not pkt_info.get('raw_hex'):
@@ -418,7 +444,7 @@ def dissect_packet_tree(pkt_info, raw_pkt=None, keylog_path=None):
             'tree': [],
         }
 
-    tree = _dissect_tshark_pdml(raw_pkt, keylog_path=keylog_path)
+    tree = _dissect_tshark_pdml(raw_pkt, keylog_path=keylog_path, context_pkts=context_pkts)
     engine = 'tshark-pdml' if tree else 'scapy'
     if not tree:
         tree = _dissect_scapy(raw_pkt, pkt_info)

@@ -423,10 +423,19 @@ def decode_packet(packet_id):
         fd, tmp = tempfile.mkstemp(suffix='.pcap')
         os.close(fd)
         try:
-            wrpcap(tmp, [raw_pkt])
+            ctx = []
+            if keylog:
+                with monitor_data['lock']:
+                    r_ids = list(monitor_data['raw_packet_ids'])
+                    r_pkts = list(monitor_data['raw_packets'])
+                ctx = dissect.flow_context_packets(r_ids, r_pkts, packet_id, raw_pkt)
+            frames = ctx + [raw_pkt]
+            wrpcap(tmp, frames)
             cmd = [tshark, '-n', '-r', tmp, '-V']
             if keylog:
                 cmd.extend(['-o', f'tls.keylog_file:{keylog}'])
+            if len(frames) > 1:
+                cmd.extend(['-Y', f'frame.number == {len(frames)}'])
             res = subprocess.run(cmd, capture_output=True, text=True,
                                  errors='replace', timeout=20)
             if res.returncode == 0 and res.stdout.strip():
@@ -461,7 +470,13 @@ def packet_tree(packet_id):
     if cached is not None:
         return jsonify(cached)
     raw_pkt = _raw_packets_by_id({packet_id}).get(packet_id)
-    payload = dissect.dissect_packet_tree(pkt_info, raw_pkt=raw_pkt, keylog_path=keylog)
+    ctx = []
+    if keylog and raw_pkt is not None:
+        with monitor_data['lock']:
+            r_ids = list(monitor_data['raw_packet_ids'])
+            r_pkts = list(monitor_data['raw_packets'])
+        ctx = dissect.flow_context_packets(r_ids, r_pkts, packet_id, raw_pkt)
+    payload = dissect.dissect_packet_tree(pkt_info, raw_pkt=raw_pkt, keylog_path=keylog, context_pkts=ctx)
     with _tree_cache_lock:
         if len(_tree_cache) > 256:
             _tree_cache.clear()
