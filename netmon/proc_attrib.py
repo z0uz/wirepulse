@@ -231,12 +231,6 @@ class ProcessAttributor:
                                 inode_map[ino] = meta
 
             local_ips = {'127.0.0.1', '::1'}
-            try:
-                for _fam, _t, _p, _c, sa in socket.getaddrinfo(socket.gethostname(), None):
-                    if sa and sa[0]:
-                        local_ips.add(sa[0])
-            except OSError:
-                pass
             for _proto, lip, _lp, _rip, _rp in sock_map:
                 if lip not in ('*', '0.0.0.0', '::'):
                     local_ips.add(lip)
