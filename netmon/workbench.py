@@ -9,7 +9,7 @@ from datetime import datetime
 
 from scapy.all import ARP, DNS, DNSQR, Ether, ICMP, IP, IPv6, PcapReader, TCP, UDP
 
-from netmon import diagnostics, dissect, display_filter
+from netmon import diagnostics, dissect, display_filter, pcap_diff
 from netmon.secrets_audit import REDACTED_PAYLOAD_NOTICE, scan_packet_for_leaks
 from netmon.streams import StreamAssembler
 
@@ -190,8 +190,10 @@ class WorkbenchSession:
         }
 
     def public_packets(self, filter_expr='', q='', protocol='', src='', dst='', port=None,
-                       limit=500, offset=0, keylog_path=None):
+                       ts_from=None, ts_to=None, limit=500, offset=0, keylog_path=None):
         pkts = self.packets
+        if ts_from is not None or ts_to is not None:
+            pkts = pcap_diff.filter_packets_by_time(pkts, ts_from=ts_from, ts_to=ts_to)
         engine = 'none'
         if filter_expr:
             pkts, engine = display_filter.filter_packets(pkts, self.raw_by_id, filter_expr, keylog_path=keylog_path)

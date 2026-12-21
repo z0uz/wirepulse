@@ -81,6 +81,10 @@ FILTER_FIELDS = [
     {'name': 'icmp.type', 'type': 'uint', 'description': 'ICMP type (8=echo req, 0=reply)'},
     {'name': 'icmp.code', 'type': 'uint', 'description': 'ICMP code'},
     {'name': 'data.text', 'type': 'string', 'description': 'Decoded application payload text'},
+    {'name': 'process.name', 'type': 'string', 'description': 'Owning host process executable name (Linux live capture)'},
+    {'name': 'process.pid', 'type': 'uint', 'description': 'Owning host process PID'},
+    {'name': 'process.user', 'type': 'string', 'description': 'Owning host process username'},
+    {'name': 'process.container', 'type': 'string', 'description': 'Owning Docker/containerd/K8s container ID'},
 ]
 
 # Known fields accepted by the Python fallback parser
@@ -324,6 +328,16 @@ def _packet_values(pkt, field):
         return [payload, http_host, path, dns_q, sni, pkt.get('protocol', '')]
     if name in ('tcp.payload', 'udp.payload', 'data.data', 'data.text'):
         return [payload] if payload else []
+    if name.startswith('process.'):
+        proc = pkt.get('process') or {}
+        if name == 'process.name':
+            return [proc.get('name', '')] if proc.get('name') else []
+        if name == 'process.pid':
+            return [proc.get('pid')] if proc.get('pid') is not None else []
+        if name == 'process.user':
+            return [proc.get('user', '')] if proc.get('user') else []
+        if name == 'process.container':
+            return [proc.get('container_id', '')] if proc.get('container_id') else []
     return []
 
 
@@ -576,7 +590,7 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
 
     tshark = shutil.which('tshark')
     raw_pkts = [p for p in packets if p.get('id') in raw_by_id]
-    can_use_tshark = bool(tshark) and bool(raw_pkts)
+    can_use_tshark = bool(tshark) and bool(raw_pkts) and ('process.' not in expr.lower())
     if can_use_tshark and 'frame.number' in expr and len(raw_pkts) != len(packets):
         try:
             matched = [p for p in packets if match_packet_python(p, expr)]

@@ -1786,6 +1786,13 @@
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('arp')">ARP</button>
                                 </div>
                             </div>
+                            <div id="wsTimelineWrap" style="margin-top:8px;padding:6px 8px;border:1px solid var(--border);background:rgba(5,9,14,0.7);display:flex;align-items:center;gap:10px;">
+                                <span style="font-size:10px;letter-spacing:0.06em;color:var(--text-3);white-space:nowrap;">TIME-TRAVEL</span>
+                                <div id="wsTimelineBars" style="flex:1;display:flex;align-items:flex-end;gap:2px;height:26px;cursor:pointer;" title="Click any time slice to rewind the packet list"></div>
+                                <span id="wsTimelineLabel" style="font-size:10px;color:var(--amber);white-space:nowrap;">Full window</span>
+                                <button class="ws-preset-btn" onclick="wsResetTimeWindow()">Reset</button>
+                                <button class="ws-preset-btn" onclick="wsLoadTimeline()">Refresh</button>
+                            </div>
                         </div>
                     </div>
 
@@ -1898,6 +1905,30 @@
                             </div>
                         </div>
                         <div class="card-body" id="diagFlowContainer" style="overflow-x:auto;"><div class="empty-state">Loading flow diagram...</div></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Host Processes &amp; Containers (Live Attribution)</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge" id="diagProcBadge">—</span>
+                                <button class="icon-btn primary" onclick="loadProcesses()">Refresh</button>
+                            </div>
+                        </div>
+                        <div class="card-body table-wrap" id="diagProcContainer"><div class="empty-state">Loading process attribution...</div></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">PCAP Diff (Before vs After Comparison)</div>
+                            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                <select id="diffLeftSelect" style="font-size:11px;padding:3px 6px;"><option value="live">Live Capture</option></select>
+                                <span style="color:var(--text-3);font-size:11px;">vs</span>
+                                <select id="diffRightSelect" style="font-size:11px;padding:3px 6px;"><option value="live">Live Capture</option></select>
+                                <button class="icon-btn primary" onclick="runPcapDiff()">Compare</button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="diagDiffContainer"><div class="empty-state">Upload one or more PCAPs in Packets → Open PCAP, then compare Live Capture or two PCAPs side by side.</div></div>
                     </div>
                 </section>
 
@@ -3435,6 +3466,8 @@
             if (dst) params.set('dst', dst);
             if (port) params.set('port', port);
             if (filterExpr) params.set('filter', filterExpr);
+            if (wsTimeFrom != null) params.set('ts_from', String(wsTimeFrom));
+            if (wsTimeTo != null) params.set('ts_to', String(wsTimeTo));
             params.set('limit', '500');
             const badge = document.getElementById('pktSearchBadge');
             try {
@@ -3453,10 +3486,68 @@
             }
         }
 
+        let wsTimeFrom = null;
+        let wsTimeTo = null;
+        let wsTimelineBuckets = [];
+
+        async function wsLoadTimeline() {
+            const bars = document.getElementById('wsTimelineBars');
+            if (!bars) return;
+            try {
+                const url = wsActiveSession
+                    ? `/api/timeline?buckets=48&session_id=${encodeURIComponent(wsActiveSession)}`
+                    : '/api/timeline?buckets=48';
+                const r = await apiFetch(url);
+                if (!r.ok) return;
+                const d = await r.json();
+                wsTimelineBuckets = d.buckets || [];
+                if (!wsTimelineBuckets.length) {
+                    bars.innerHTML = '<span style="font-size:10px;color:var(--text-3);">No timestamped packets yet</span>';
+                    return;
+                }
+                const maxP = Math.max(1, ...wsTimelineBuckets.map(b => b.packets || 0));
+                bars.innerHTML = wsTimelineBuckets.map((b, i) => {
+                    const h = Math.max(2, Math.round(((b.packets || 0) / maxP) * 24));
+                    const active = wsTimeFrom != null && wsTimeTo != null && b.start >= wsTimeFrom - 0.001 && b.end <= wsTimeTo + 0.001;
+                    const bg = active ? '#ffb000' : (b.redacted > 0 ? '#ff3355' : (b.errors > 0 ? '#f97316' : '#00d4ff'));
+                    return `<div data-idx="${i}" onclick="wsSelectTimeBucket(${i})" title="${b.packets} pkts · ${b.errors} errs" style="flex:1;height:${h}px;background:${bg};opacity:${b.packets ? 0.9 : 0.2};border-radius:1px;"></div>`;
+                }).join('');
+            } catch (_) {}
+        }
+
+        function wsSelectTimeBucket(idx) {
+            const b = wsTimelineBuckets[idx];
+            if (!b) return;
+            wsTimeFrom = b.start;
+            wsTimeTo = b.end;
+            const lbl = document.getElementById('wsTimelineLabel');
+            if (lbl) {
+                const t1 = new Date(b.start * 1000).toISOString().slice(11, 19);
+                const t2 = new Date(b.end * 1000).toISOString().slice(11, 19);
+                lbl.textContent = `${t1}–${t2} (${b.packets} pkts)`;
+            }
+            wsLoadTimeline();
+            searchPackets();
+        }
+
+        function wsResetTimeWindow() {
+            wsTimeFrom = null;
+            wsTimeTo = null;
+            const lbl = document.getElementById('wsTimelineLabel');
+            if (lbl) lbl.textContent = 'Full window';
+            wsLoadTimeline();
+            if (wsActiveSession || packetSearchActive) searchPackets();
+        }
+
         function clearPacketSearch() {
+            wsTimeFrom = null;
+            wsTimeTo = null;
+            const lbl = document.getElementById('wsTimelineLabel');
+            if (lbl) lbl.textContent = 'Full window';
             ['pktQ', 'pktSrc', 'pktDst', 'pktPort', 'pktFilter'].forEach(id => { document.getElementById(id).value = ''; });
             document.getElementById('pktProto').value = '';
             wsValidateFilterNow('');
+            wsLoadTimeline();
             if (wsActiveSession) {
                 searchPackets();
                 return;
@@ -3650,7 +3741,76 @@
 
         // ---- Phase 2: Diagnostics (TLS Keylog, Expert Info, Export Objects, Hierarchy, IO Graph, Flow Diagram) ----
         async function loadDiagnostics() {
-            await Promise.all([loadKeylogStatus(), loadExpertInfo(), loadProtocolHierarchy(), loadExportObjects(), loadIOGraph(), loadFlowDiagram()]);
+            await Promise.all([loadKeylogStatus(), loadExpertInfo(), loadProtocolHierarchy(), loadExportObjects(), loadIOGraph(), loadFlowDiagram(), loadProcesses(), refreshDiffSelectors()]);
+        }
+
+        async function loadProcesses() {
+            const el = document.getElementById('diagProcContainer');
+            const badge = document.getElementById('diagProcBadge');
+            if (!el) return;
+            try {
+                const r = await apiFetch('/api/processes');
+                const d = await r.json();
+                if (badge) badge.textContent = d.available ? `${(d.processes || []).length} procs · ${d.containers || 0} containers` : 'Linux /proc unavailable';
+                const procs = d.processes || [];
+                if (!procs.length) {
+                    el.innerHTML = `<div class="empty-state">${d.available ? 'No process-attributed packets yet (live capture only; offline PCAP replay has no host sockets).' : 'Host process attribution requires Linux /proc/net.'}</div>`;
+                    return;
+                }
+                el.innerHTML = `<table class="data-table"><thead><tr><th>PID</th><th>Process</th><th>User</th><th>Container</th><th>Packets</th><th>Bytes</th><th>Protocols</th><th></th></tr></thead><tbody>` +
+                    procs.map(p => `<tr><td>${p.pid}</td><td><strong>${escapeHtml(p.name)}</strong><div style="font-size:10px;color:var(--text-3);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.cmdline || '')}</div></td><td>${escapeHtml(p.user || '—')}</td><td>${p.container_id ? `<span class="badge badge-sky">${escapeHtml(p.container_runtime || 'ctr')}:${escapeHtml(p.container_id)}</span>` : '—'}</td><td>${p.packets}</td><td>${formatBytes(p.bytes)}</td><td>${escapeHtml((p.protocols || []).join(', '))}</td><td><button class="ws-preset-btn" data-proc="${escapeHtml(p.name)}" onclick="showView('packets');wsApplyFilter('process.name == \"' + this.dataset.proc.replace(/\"/g,'') + '\"')">Filter</button></td></tr>`).join('') +
+                    '</tbody></table>';
+            } catch (_) {}
+        }
+
+        async function refreshDiffSelectors() {
+            try {
+                const r = await apiFetch('/api/workbench/sessions');
+                if (!r.ok) return;
+                const d = await r.json();
+                const opts = '<option value="live">Live Capture</option>' +
+                    (d.sessions || []).map(s => `<option value="${escapeHtml(s.id)}">PCAP: ${escapeHtml(s.name)} (${s.packets} pkts)</option>`).join('');
+                ['diffLeftSelect', 'diffRightSelect'].forEach(id => {
+                    const sel = document.getElementById(id);
+                    if (!sel) return;
+                    const prev = sel.value;
+                    sel.innerHTML = opts;
+                    if (prev) sel.value = prev;
+                });
+            } catch (_) {}
+        }
+
+        async function runPcapDiff() {
+            const left = document.getElementById('diffLeftSelect')?.value || 'live';
+            const right = document.getElementById('diffRightSelect')?.value || 'live';
+            const el = document.getElementById('diagDiffContainer');
+            if (!el) return;
+            el.innerHTML = '<div class="empty-state">Comparing captures...</div>';
+            try {
+                const r = await apiFetch('/api/workbench/diff', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ left, right }),
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                const fmtDelta = n => (n > 0 ? `<span style="color:#00e68a;">+${n}</span>` : (n < 0 ? `<span style="color:#ff3355;">${n}</span>` : '0'));
+                el.innerHTML = `
+                    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;">
+                        <div class="stat-card"><div class="stat-label">Packets (${escapeHtml(d.left.label)} → ${escapeHtml(d.right.label)})</div><div class="stat-value" style="font-size:15px;">${d.left.packets} → ${d.right.packets} (${fmtDelta(d.delta.packets)})</div></div>
+                        <div class="stat-card"><div class="stat-label">Bytes</div><div class="stat-value" style="font-size:15px;">${formatBytes(d.left.bytes)} → ${formatBytes(d.right.bytes)}</div></div>
+                        <div class="stat-card"><div class="stat-label">Unique Hosts</div><div class="stat-value" style="font-size:15px;">${d.left.unique_hosts} → ${d.right.unique_hosts} (${fmtDelta(d.delta.unique_hosts)})</div></div>
+                        <div class="stat-card"><div class="stat-label">Unique Flows</div><div class="stat-value" style="font-size:15px;">${d.left.unique_flows} → ${d.right.unique_flows} (${fmtDelta(d.delta.unique_flows)})</div></div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                        <div><strong>New Hosts (+${(d.added_hosts || []).length})</strong><div style="font-size:11px;margin-top:4px;">${(d.added_hosts || []).slice(0, 8).map(h => `<div>+ ${escapeHtml(h.ip)} (${h.packets} pkts)</div>`).join('') || '<span style="color:var(--text-3);">None</span>'}</div></div>
+                        <div><strong>Removed Hosts (-${(d.removed_hosts || []).length})</strong><div style="font-size:11px;margin-top:4px;">${(d.removed_hosts || []).slice(0, 8).map(h => `<div>- ${escapeHtml(h.ip)} (${h.packets} pkts)</div>`).join('') || '<span style="color:var(--text-3);">None</span>'}</div></div>
+                        <div><strong>New Domains (+${(d.added_domains || []).length})</strong><div style="font-size:11px;margin-top:4px;">${(d.added_domains || []).slice(0, 8).map(dom => `<div>+ ${escapeHtml(dom)}</div>`).join('') || '<span style="color:var(--text-3);">None</span>'}</div></div>
+                        <div><strong>Protocol Delta</strong><div style="font-size:11px;margin-top:4px;">${(d.protocol_deltas || []).slice(0, 8).map(p => `<div>${escapeHtml(p.protocol)}: ${p.left} → ${p.right} (${fmtDelta(p.delta)})</div>`).join('') || '<span style="color:var(--text-3);">None</span>'}</div></div>
+                    </div>`;
+            } catch (e) {
+                el.innerHTML = `<div class="empty-state">Diff error: ${escapeHtml(e.message)}</div>`;
+            }
         }
 
         async function loadKeylogStatus() {
