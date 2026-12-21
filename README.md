@@ -188,7 +188,7 @@ flowchart LR
 ### 4. Continuous Detection, Alerting &amp; Redacted Secret Auditing
 - **18 built-in MITRE ATT&CK rules** (`NETMON-001` … `NETMON-018`) + **YAML rule engine** with 17 operators (`eq`, `ne`, `in`, `not_in`, `contains`, `regex`, `cidr`, `not_cidr`, …), live dashboard rule editor, and stateful behavioral detectors (SYN scans, host sweeps, ARP spoofing, C2 beaconing, DNS tunneling/DGA/NXDOMAIN bursts, data exfiltration, ICMP tunneling, RST floods, malicious JA3).
 - **Full alert lifecycle**: `new` → `acked` → `resolved`, notes, fingerprint grouping (`×N`), trusted CIDR/domain/MAC/rule allowlists, time-boxed suppressions, and non-blocking notifications to **Slack, Discord, Telegram, ntfy, Email (SMTP), and Webhooks**.
-- **Privacy-first credential auditing**: detects cleartext HTTP Basic/Bearer/cookies, AWS/GitHub/GitLab/Slack/Google/JWT/PEM keys, and legacy cleartext protocols (FTP, Telnet, POP3, IMAP, SMTP, LDAP, Redis, SNMP v1/v2c) — **raw secret values are never stored, logged, displayed, exported, or sent to any LLM**, yielding an A+–F hygiene grade.
+- **Privacy-first credential auditing**: detects cleartext HTTP Basic/Bearer/cookies, AWS/GitHub/GitLab/Slack/Google/JWT/PEM keys, and legacy cleartext protocols (FTP, Telnet, POP3, IMAP, SMTP, LDAP, Redis, SNMP v1/v2c) — **raw secret values are never stored in audit records, logged, displayed in the inspector, included in HTTP Export Objects, or sent to any LLM**, yielding an A+–F hygiene grade *(raw `.pcap` downloads via `/api/export.pcap` preserve original wire frames)*.
 
 ---
 
