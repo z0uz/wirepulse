@@ -110,6 +110,8 @@ def _decode_workbench_packet(pid, pkt, streams):
                     info['payload_redacted'] = True
                     info['raw_hex'] = None
                     info['payload'] = REDACTED_PAYLOAD_NOTICE
+                    if info.get('http_info') and 'path' in info['http_info']:
+                        info['http_info']['path'] = '[REDACTED]'
                 else:
                     info['payload'] = payload[:1024].decode('utf-8', errors='ignore')
         elif pkt.haslayer(UDP):
@@ -129,6 +131,11 @@ def _decode_workbench_packet(pid, pkt, streams):
                     info['details']['qtype'] = int(qr.qtype)
             elif 443 in (int(udp.sport), int(udp.dport)) and len(payload) > 5 and (payload[0] & 0x80):
                 info['protocol'] = 'QUIC'
+            if payload and scan_packet_for_leaks(info, payload):
+                info['frame_redacted'] = True
+                info['payload_redacted'] = True
+                info['raw_hex'] = None
+                info['payload'] = REDACTED_PAYLOAD_NOTICE
         elif pkt.haslayer(ICMP):
             icmp = pkt.getlayer(ICMP)
             info['protocol'] = 'ICMP'
