@@ -1,0 +1,90 @@
+# NetMon v3 example configuration
+#
+# Use with:  python3 advanced_packet_monitor.py --config netmon.example.yaml
+#        or: export NETMON_CONFIG=/etc/netmon/netmon.yaml
+#
+# Every key maps to an environment variable; environment variables take precedence over values
+# in this file. Uncomment and edit what you need — omitted keys keep their defaults.
+# Keep this file mode 0600 if it contains passwords, webhook URLs or API keys.
+
+# ---------------------------------------------------------------- Dashboard / server
+host: 127.0.0.1              # use 0.0.0.0 to listen on all interfaces (a password is then required)
+port: 9000
+username: admin
+# password: change-me        # plaintext password (prefer password_hash or NETMON_PASSWORD)
+# password_hash: ""          # PBKDF2 hash from `python3 -c "from netmon.auth import hash_password; print(hash_password('...'))"`
+no_auth: false               # true disables authentication (localhost-only access)
+server: auto                 # auto | waitress | werkzeug
+threads: 8
+log_level: INFO
+metrics_public: false        # true exposes /metrics without authentication (for Prometheus scraping)
+# secret_key: ""             # signing key for session cookies; empty = generated in DATA_DIR/session.key
+# tls_cert: /etc/netmon/tls/cert.pem
+# tls_key: /etc/netmon/tls/key.pem
+auth:
+  session_hours: 12
+  login_max_failures: 8      # failed logins per IP within 5 minutes before lockout (HTTP 429)
+
+# ---------------------------------------------------------------- Storage
+data_dir: ~/.local/share/netmon
+persist: true                # false disables SQLite history (NETMON_PERSIST=0)
+report_ttl_hours: 24
+keep_packets: 10000
+pcap_max_upload_mb: 500
+
+# ---------------------------------------------------------------- Capture
+# interface: eth0
+# bpf: "tcp port 80 or udp port 53"
+detections: true             # false = --no-detections (legacy alerts only)
+# custom_rules_dir: ~/.local/share/netmon/rules
+# rules_dir: /opt/netmon/rulepacks
+
+# ---------------------------------------------------------------- Detection thresholds
+alert_cooldown: 300          # seconds before the same rule/fingerprint can fire again
+host_sweep_threshold: 20     # distinct hosts from one source within 60 s
+beacon_min_connections: 6    # connections to the same dst:port before beacon analysis
+beacon_max_jitter: 0.25      # maximum coefficient of variation of intervals
+dns_tunnel_min_queries: 8    # suspicious DNS queries from one source within 60 s
+nxdomain_threshold: 10       # NXDOMAIN responses to one client within 60 s
+exfil_bytes: 5242880         # outbound bytes from private -> public host before an alert (5 MB)
+rst_flood_threshold: 30      # RST packets between a pair within 10 s
+icmp_tunnel_min: 10          # large ICMP echo requests between a pair within 30 s
+
+# ---------------------------------------------------------------- Enrichment / threat intel
+# geoip_db: /usr/share/GeoIP/dbip-country-lite.mmdb
+# asn_db: /usr/share/GeoIP/dbip-asn-lite.mmdb
+# blocklist_dir: ~/.local/share/netmon/blocklists
+# ja3_blocklist: ~/.local/share/netmon/ja3_blocklist.txt
+
+# ---------------------------------------------------------------- AI analyst (choose one)
+# Provider is auto-detected when set to "auto": a model name containing "claude" selects
+# anthropic, "gemini" selects gemini, other models with an API key select openai-compatible;
+# with no key/base URL it uses Ollama.
+llm:
+  provider: auto             # auto | ollama | openai | anthropic | gemini
+  model: ""                  # e.g. qwen2.5-coder:3b, gpt-4o-mini, claude-3-5-haiku-latest, gemini-1.5-flash
+  base_url: ""               # e.g. http://localhost:11434, https://api.openai.com/v1, http://localhost:1234/v1
+  api_key: ""                # or use OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY in the environment
+  timeout: 120
+  max_tokens: 800
+ai_interval: 30              # seconds between background live traffic summaries
+
+# ---------------------------------------------------------------- Alert notifications
+# Only alerts at or above min_severity are sent; per rule/src/dst cooldown prevents floods.
+notify:
+  webhook: ""                # generic JSON webhook: {"text": "...", "alert": {...}}
+  webhooks: []               # additional generic webhook URLs
+  slack_webhook: ""          # https://hooks.slack.com/services/...
+  discord_webhook: ""        # https://discord.com/api/webhooks/...
+  telegram_bot_token: ""     # from @BotFather
+  telegram_chat_id: ""
+  ntfy_url: ""               # e.g. https://ntfy.sh/my-netmon-topic
+  min_severity: high         # info | low | medium | high | critical
+  cooldown: 300
+  smtp_host: ""
+  smtp_port: 587             # 465 = implicit SSL, 587 = STARTTLS
+  smtp_user: ""
+  smtp_password: ""
+  smtp_tls: true
+  email_from: ""
+  email_to: []               # ["ops@example.com", "sec@example.com"]

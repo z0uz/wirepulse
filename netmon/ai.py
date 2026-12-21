@@ -1,65 +1,86 @@
-"""Ollama-backed traffic analysis"""
-from datetime import datetime
+"""AI traffic analysis built on the provider-agnostic LLM client (see netmon/llm.py)."""
 import json
-
-import requests
+from datetime import datetime
 
 from netmon import config
-
+from netmon.llm import LLMClient, LLMError
 
 
 class AIAnalyzer:
-    def __init__(self, ollama_url=config.OLLAMA_URL):
+    def __init__(self, ollama_url=config.OLLAMA_URL, client=None):
         self.ollama_url = ollama_url
-        self.model = config.OLLAMA_MODEL
+        self._client = client
+        self.model = config.LLM_MODEL or config.OLLAMA_MODEL
         self.last_analysis_time = None
-        self.analysis_interval = 30  # Analyze every 30 seconds
-        
-    def list_models(self):
-        """Return list of installed Ollama model names (empty if unreachable)."""
-        try:
-            response = requests.get(f"{self.ollama_url}/api/tags", timeout=2)
-            if response.status_code == 200:
-                return [m.get('name', '') for m in response.json().get('models', []) if m.get('name')]
-        except Exception:
-            pass
-        return []
+        self.analysis_interval = config.AI_INTERVAL
 
-    def check_ollama(self):
-        """Check if Ollama is running and resolve an installed model if the default is missing."""
-        models = self.list_models()
-        if not models:
-            try:
-                response = requests.get(f"{self.ollama_url}/api/tags", timeout=2)
-                return response.status_code == 200
-            except Exception:
-                return False
-        if self.model not in models:
+    # ------------------------------------------------------------------ client plumbing
+    @property
+    def client(self):
+        if self._client is None:
+            self._client = LLMClient()
+        return self._client
+
+    @client.setter
+    def client(self, value):
+        self._client = value
+
+    @property
+    def stats(self):
+        return self.client.stats
+
+    def list_models(self):
+        """Return model names available on the configured provider (empty if unreachable)."""
+        models = self.client.list_models()
+        if models and self.client.provider == 'ollama' and self.client.model not in models:
             # Prefer an installed qwen model, otherwise fall back to the first available model
             qwen = next((m for m in models if 'qwen' in m.lower()), None)
-            self.model = qwen or models[0]
-        return True
-    
-    def analyze_traffic(self, data):
-        """Analyze network traffic using Ollama"""
-        if not self.check_ollama():
-            return {
-                'summary': '⚠️ Ollama not running. Start with: ollama serve',
-                'threats': [],
-                'insights': []
-            }
-        
-        # Get recent alerts with details
-        recent_alerts = list(data['alerts'])[-10:]
-        alert_details = []
-        for alert in recent_alerts:
-            alert_details.append(f"- {alert['type']}: {alert['message']} (Severity: {alert['severity']})")
-        
-        # Prepare traffic summary for AI (simplified for faster response)
-        summary = f"""Network Security Analysis:
+            self.client.model = qwen or models[0]
+            self.model = self.client.model
+        return models
 
-Stats: {data['stats']['total_packets']} packets, {len(data['devices'])} devices, {len(data['alerts'])} alerts
-Protocols: TCP={data['stats']['tcp']}, UDP={data['stats']['udp']}, DNS={data['stats']['dns']}, HTTPS={data['stats']['https']}
+    def check_ollama(self):
+        """Backwards-compatible availability check (works for every provider)."""
+        return self.client.available()
+
+    def status(self):
+        return self.client.status()
+
+    def chat(self, messages, stream=False, **kwargs):
+        return self.client.chat(messages, stream=stream, **kwargs)
+
+    def stream_chat(self, messages, **kwargs):
+        return self.client.stream_chat(messages, **kwargs)
+
+    def should_analyze(self):
+        """Check if it's time to run analysis"""
+        if self.last_analysis_time is None:
+            return True
+        return (datetime.now() - self.last_analysis_time).seconds >= self.analysis_interval
+
+    # ------------------------------------------------------------------ traffic analysis
+    def _unavailable(self):
+        status = self.client.status()
+        if self.client.provider == 'ollama':
+            msg = f"⚠️ Ollama not running at {self.client.base_url}. Start with: ollama serve"
+        else:
+            msg = f"⚠️ AI provider '{self.client.provider}' is not configured: {status.get('error') or 'missing API key'}"
+        return {'summary': msg, 'threats': [], 'insights': [], 'provider': self.client.provider,
+                'model': self.client.model}
+
+    def analyze_traffic(self, data):
+        """Analyze network traffic using the configured LLM provider."""
+        if not self.check_ollama():
+            return self._unavailable()
+
+        recent_alerts = list(data['alerts'])[-10:]
+        alert_details = [f"- {a.get('type') or a.get('title')}: {a.get('message')} "
+                         f"(Severity: {a.get('severity')})" for a in recent_alerts]
+        stats = data.get('stats', {})
+        prompt = f"""Network Security Analysis:
+
+Stats: {stats.get('total_packets', 0)} packets, {len(data.get('devices', {}))} devices, {len(data.get('alerts', []))} alerts
+Protocols: TCP={stats.get('tcp', 0)}, UDP={stats.get('udp', 0)}, DNS={stats.get('dns', 0)}, HTTPS={stats.get('https', 0)}
 
 Alerts: {chr(10).join(alert_details[:3]) if alert_details else 'None'}
 
@@ -68,107 +89,52 @@ SUMMARY: [2 sentences on network status]
 THREATS: [explain any security concerns]
 RECOMMENDATIONS: [1-2 specific actions]
 """
-        
         try:
-            response = requests.post(
-                f"{self.ollama_url}/api/generate",
-                json={
-                    'model': self.model,
-                    'prompt': summary,
-                    'stream': False,
-                    'options': {
-                        'temperature': 0.7,
-                        'num_predict': 200  # Limit response length for faster generation
-                    }
-                },
-                timeout=60  # Increased timeout to 60 seconds
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                analysis_text = result.get('response', 'No analysis available')
-                
-                # Parse structured response
-                threats = []
-                insights = []
-                summary_text = analysis_text
-                
-                # Extract SUMMARY section
-                if 'SUMMARY:' in analysis_text:
-                    summary_start = analysis_text.find('SUMMARY:') + 8
-                    summary_end = analysis_text.find('THREATS:', summary_start)
-                    if summary_end == -1:
-                        summary_end = analysis_text.find('RECOMMENDATIONS:', summary_start)
-                    if summary_end != -1:
-                        summary_text = analysis_text[summary_start:summary_end].strip()
-                
-                # Extract THREATS section
-                if 'THREATS:' in analysis_text:
-                    threats_start = analysis_text.find('THREATS:') + 8
-                    threats_end = analysis_text.find('RECOMMENDATIONS:', threats_start)
-                    if threats_end == -1:
-                        threats_end = len(analysis_text)
-                    threats_text = analysis_text[threats_start:threats_end].strip()
-                    
-                    # Split into individual threats
-                    if threats_text and 'none detected' not in threats_text.lower():
-                        # Split by newlines or periods
-                        threat_lines = [t.strip() for t in threats_text.split('\n') if t.strip()]
-                        threats = [t for t in threat_lines if len(t) > 10][:5]  # Max 5 threats
-                
-                # Extract RECOMMENDATIONS section
-                if 'RECOMMENDATIONS:' in analysis_text:
-                    rec_start = analysis_text.find('RECOMMENDATIONS:') + 16
-                    rec_text = analysis_text[rec_start:].strip()
-                    
-                    # Split into individual recommendations
-                    if rec_text:
-                        rec_lines = [r.strip() for r in rec_text.split('\n') if r.strip()]
-                        insights = [r for r in rec_lines if len(r) > 10][:5]  # Max 5 insights
-                
-                return {
-                    'summary': summary_text[:400],  # Limit length
-                    'threats': threats,
-                    'insights': insights,
-                    'model': self.model,
-                }
-        except requests.exceptions.Timeout:
-            return {
-                'summary': '⏱️ AI analysis timed out. Model is slow. Try a faster model like "llama2:7b" or increase timeout.',
-                'threats': [],
-                'insights': ['Consider using: ollama pull llama2:7b']
-            }
-        except Exception as e:
-            error_msg = str(e)
-            if 'timeout' in error_msg.lower():
-                return {
-                    'summary': '⏱️ AI taking too long. Try: ollama pull llama2:7b (faster model)',
-                    'threats': [],
-                    'insights': []
-                }
-            return {
-                'summary': f'⚠️ AI error: {error_msg[:80]}...',
-                'threats': [],
-                'insights': []
-            }
-        
-        return {
-            'summary': 'Analysis in progress...',
-            'threats': [],
-            'insights': []
-        }
-    
-    def should_analyze(self):
-        """Check if it's time to run analysis"""
-        if self.last_analysis_time is None:
-            return True
-        return (datetime.now() - self.last_analysis_time).seconds >= self.analysis_interval
+            analysis_text = self.client.chat([{'role': 'user', 'content': prompt}], temperature=0.5, max_tokens=260)
+        except LLMError as exc:
+            msg = str(exc)
+            if 'timeout' in msg.lower():
+                return {'summary': '⏱️ AI analysis timed out. Try a faster model or increase NETMON_LLM_TIMEOUT.',
+                        'threats': [], 'insights': [], 'provider': self.client.provider, 'model': self.client.model}
+            return {'summary': f'⚠️ AI error: {msg[:120]}', 'threats': [], 'insights': [],
+                    'provider': self.client.provider, 'model': self.client.model}
 
+        threats, insights = [], []
+        summary_text = analysis_text
+        if 'SUMMARY:' in analysis_text:
+            start = analysis_text.find('SUMMARY:') + 8
+            end = analysis_text.find('THREATS:', start)
+            if end == -1:
+                end = analysis_text.find('RECOMMENDATIONS:', start)
+            if end != -1:
+                summary_text = analysis_text[start:end].strip()
+        if 'THREATS:' in analysis_text:
+            start = analysis_text.find('THREATS:') + 8
+            end = analysis_text.find('RECOMMENDATIONS:', start)
+            if end == -1:
+                end = len(analysis_text)
+            threats_text = analysis_text[start:end].strip()
+            if threats_text and 'none detected' not in threats_text.lower():
+                threats = [t.strip() for t in threats_text.split('\n') if len(t.strip()) > 10][:5]
+        if 'RECOMMENDATIONS:' in analysis_text:
+            start = analysis_text.find('RECOMMENDATIONS:') + 16
+            rec_text = analysis_text[start:].strip()
+            if rec_text:
+                insights = [r.strip() for r in rec_text.split('\n') if len(r.strip()) > 10][:5]
+        return {
+            'summary': summary_text[:400],
+            'threats': threats,
+            'insights': insights,
+            'model': self.client.model,
+            'provider': self.client.provider,
+        }
 
     def analyze_pcap_summary(self, summary):
-        """Threat assessment of an offline PCAP report summary (credential values are never sent)"""
+        """Threat assessment of an offline PCAP report summary (credential values are never sent)."""
         if not self.check_ollama():
-            return {'error': f'Ollama is not reachable at {self.ollama_url} (start it with: ollama serve)'}
+            if self.client.provider == 'ollama':
+                return {'error': f'Ollama is not reachable at {self.client.base_url} (start it with: ollama serve)'}
+            return {'error': f"AI provider '{self.client.provider}' is not configured (set NETMON_LLM_API_KEY)"}
         prompt = ("You are a network security analyst. Below is a JSON summary of a packet capture produced by an "
                   "automated analyzer (credential values are redacted). Write a concise incident-style assessment:\n"
                   "SUMMARY: what this traffic is (2-3 sentences)\n"
@@ -176,15 +142,26 @@ RECOMMENDATIONS: [1-2 specific actions]
                   "VERDICT: benign / suspicious / malicious, with confidence\n"
                   "NEXT STEPS: 2-4 concrete actions\n\n" + json.dumps(summary, default=str)[:12000])
         try:
-            r = requests.post(f"{self.ollama_url}/api/generate",
-                              json={'model': self.model, 'prompt': prompt, 'stream': False,
-                                    'options': {'temperature': 0.3, 'num_predict': 700}},
-                              timeout=180)
-            r.raise_for_status()
-            return {'analysis': r.json().get('response', '').strip(), 'model': self.model,
+            text = self.client.chat([{'role': 'user', 'content': prompt}], temperature=0.2, max_tokens=700)
+            return {'analysis': text.strip(), 'model': self.client.model, 'provider': self.client.provider,
                     'generated': datetime.now().isoformat(timespec='seconds')}
-        except Exception as e:
-            return {'error': f'AI request failed: {e}'}
+        except LLMError as exc:
+            return {'error': f'AI request failed: {exc}'}
+
+    def assess_incident(self, context):
+        """Narrative assessment for an incident report context dict."""
+        if not self.check_ollama():
+            return None
+        prompt = (
+            "You are an incident responder. Based on the JSON network security summary below, write a concise "
+            "incident assessment in Markdown with: Executive Summary (3-4 sentences), Key Findings (bullets "
+            "referencing IPs, rules and MITRE techniques), Risk Rating (low/medium/high/critical with reasoning), "
+            "and Recommended Next Steps (numbered, concrete). Do not invent data that is not present.\n\n"
+            + json.dumps(context, default=str)[:14000])
+        try:
+            return self.client.chat([{'role': 'user', 'content': prompt}], temperature=0.2, max_tokens=900).strip()
+        except LLMError:
+            return None
 
 
 ai_analyzer = AIAnalyzer()

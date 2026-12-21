@@ -1,0 +1,259 @@
+# Built-in detection rules for Advanced Packet Monitor (v3).
+# Schema and authoring guide: docs/RULES.md
+# Custom rules: drop a YAML file into $NETMON_DATA_DIR/rules/ (or pass --rules FILE|DIR).
+# A custom rule with the same id overrides the built-in rule; `enabled: false` disables it.
+version: 1
+rules:
+  - id: NETMON-001
+    title: TCP SYN Port Scan
+    description: One source probed many destination ports on a single host in a short window.
+    severity: high
+    event: syn_scan
+    when: {}
+    dedupe: [src, dst]
+    message: "{src} sent SYN to {ports} ports on {dst} within {window}s"
+    mitre: [T1046]
+    tags: [scan, discovery, network]
+    remediation: Restrict exposed services with a firewall, rate-limit connection attempts, and investigate the source host.
+    references: [https://attack.mitre.org/techniques/T1046/]
+
+  - id: NETMON-002
+    title: Host Sweep
+    description: One source contacted many distinct hosts in a short window (network reconnaissance).
+    severity: medium
+    event: host_sweep
+    when: {}
+    dedupe: [src]
+    message: "{src} probed {targets} hosts within {window}s (possible host sweep)"
+    mitre: [T1018, T1595.001]
+    tags: [scan, discovery, network]
+    remediation: Identify the scanning host; verify it is an authorized asset inventory or vulnerability scanner.
+    references: [https://attack.mitre.org/techniques/T1018/]
+
+  - id: NETMON-003
+    title: ARP Spoofing / MITM
+    description: An IP address was announced with a different MAC address than previously observed.
+    severity: critical
+    event: arp_spoof
+    when: {}
+    dedupe: [src, old_mac, new_mac]
+    message: "{src} moved from MAC {old_mac} to {new_mac} (possible ARP spoofing / MITM)"
+    mitre: [T1557.002]
+    tags: [mitm, arp, lateral]
+    remediation: Enable dynamic ARP inspection / port security on switches, isolate the offending port, and locate the host with the new MAC.
+    references: [https://attack.mitre.org/techniques/T1557/002/]
+
+  - id: NETMON-004
+    title: Threat Intelligence Match
+    description: Traffic involved an IP address or domain present on a downloaded threat blocklist.
+    severity: high
+    event: threat_intel
+    when: {}
+    dedupe: [src, dst, indicator]
+    message: "{src} <-> {dst}: {indicator} is on blocklist {list}"
+    mitre: [T1071]
+    tags: [threat-intel, c2]
+    remediation: Block the indicator at the perimeter, isolate the internal host, and review what data it exchanged.
+    references: [https://attack.mitre.org/techniques/T1071/]
+
+  - id: NETMON-005
+    title: Cleartext / Legacy Service
+    description: A host connected to a cleartext or legacy service (Telnet, FTP, SMB, etc.).
+    severity: low
+    event: cleartext_service
+    when: {}
+    dedupe: [src, dst, dport]
+    message: "Connection from {src} to {dst} on cleartext/legacy port {dport}"
+    mitre: [T1021]
+    tags: [cleartext, legacy, hygiene]
+    remediation: Replace cleartext protocols with encrypted equivalents (SSH, SFTP, SMB over TLS) and restrict access.
+    references: [https://attack.mitre.org/techniques/T1021/]
+
+  - id: NETMON-006
+    title: "Cleartext Credential Exposure: {kind}"
+    description: A password, API key, token or private key was transmitted in cleartext (value redacted).
+    severity: high
+    event: credential_exposure
+    when:
+      all:
+        - field: severity
+          eq: high
+    dedupe: [src, dst, kind, location]
+    message: "{kind} from {src} to {target} ({location}: {redacted_detail})"
+    mitre: [T1552, T1040]
+    tags: [credentials, cleartext, hygiene]
+    remediation: "{remediation}"
+    references: [https://attack.mitre.org/techniques/T1552/]
+
+  - id: NETMON-007
+    title: "Cleartext Weak Auth Exposure: {kind}"
+    description: Weak authentication material (cookies, SNMP communities, etc.) was transmitted in cleartext.
+    severity: medium
+    event: credential_exposure
+    when:
+      all:
+        - field: severity
+          eq: medium
+    dedupe: [src, dst, kind, location]
+    message: "{kind} from {src} to {target} ({location}: {redacted_detail})"
+    mitre: [T1552]
+    tags: [credentials, cleartext, hygiene]
+    remediation: "{remediation}"
+    references: [https://attack.mitre.org/techniques/T1552/]
+
+  - id: NETMON-008
+    title: C2 Beaconing Pattern
+    description: Repeated connections to the same destination at a regular interval with low jitter.
+    severity: high
+    event: beaconing
+    when: {}
+    dedupe: [src, dst, dport]
+    message: "{src} -> {dst}:{dport} beaconed {connections}x every ~{interval}s (jitter {jitter})"
+    mitre: [T1071, T1571]
+    tags: [c2, beacon, command-and-control]
+    remediation: Identify the process on {src} contacting {dst}:{dport}, capture a fresh PCAP, and block the destination until verified.
+    references: [https://attack.mitre.org/techniques/T1071/]
+
+  - id: NETMON-009
+    title: DNS Tunneling
+    description: Many long, high-entropy DNS queries or TXT/NULL lookups from one client.
+    severity: high
+    event: dns_tunnel
+    when: {}
+    dedupe: [src, dst]
+    message: "{src} sent {suspicious} suspicious DNS queries in {window}s (example: {domain})"
+    mitre: [T1071.004, T1572]
+    tags: [dns, tunnel, exfiltration]
+    remediation: Inspect the recursive resolver logs, block the tunnel domain, and isolate the client if data exfiltration is confirmed.
+    references: [https://attack.mitre.org/techniques/T1071/004/]
+
+  - id: NETMON-010
+    title: Algorithmically Generated Domain (DGA)
+    description: A DNS query whose domain label looks machine-generated (high entropy, few vowels, digits).
+    severity: medium
+    event: dga_domain
+    when:
+      all:
+        - field: score
+          gte: 5
+    dedupe: [src, domain]
+    message: "{src} queried likely DGA domain {domain} (score {score}, entropy {entropy})"
+    mitre: [T1568.002]
+    tags: [dns, dga, malware]
+    remediation: Check the host for malware, block the domain, and review resolver logs for related lookups.
+    references: [https://attack.mitre.org/techniques/T1568/002/]
+
+  - id: NETMON-011
+    title: NXDOMAIN Burst
+    description: Many failed DNS lookups (NXDOMAIN) from one client in a short window.
+    severity: medium
+    event: nxdomain_burst
+    when: {}
+    dedupe: [src]
+    message: "{src} received {count} NXDOMAIN responses within {window}s"
+    mitre: [T1568]
+    tags: [dns, malware]
+    remediation: Investigate the client for malware using DGA or domain squatting; review requested domains.
+    references: [https://attack.mitre.org/techniques/T1568/]
+
+  - id: NETMON-012
+    title: Data Exfiltration (Large Outbound Transfer)
+    description: A host uploaded a large volume of data to a remote destination with little traffic back.
+    severity: high
+    event: data_exfil
+    when: {}
+    dedupe: [src, dst]
+    message: "{src} uploaded {bytes_out_h} to {dst} ({bytes_in_h} returned, ratio {ratio})"
+    mitre: [T1041, T1048]
+    tags: [exfiltration, data-loss]
+    remediation: Confirm whether the transfer is authorized; inspect the destination, process and files involved.
+    references: [https://attack.mitre.org/techniques/T1041/]
+
+  - id: NETMON-013
+    title: Legacy TLS Version
+    description: A TLS ClientHello offered SSL 3.0, TLS 1.0 or TLS 1.1.
+    severity: medium
+    event: tls_hello
+    when:
+      all:
+        - field: version
+          in: [SSL3.0, TLS1.0, TLS1.1]
+    dedupe: [src, dst, sni]
+    message: "{src} offered deprecated {version} to {sni} ({dst})"
+    mitre: [T1573]
+    tags: [tls, weak-crypto]
+    remediation: Disable TLS 1.0/1.1 and SSL 3.0 on the client and server; require TLS 1.2 or 1.3.
+    references: [https://attack.mitre.org/techniques/T1573/]
+
+  - id: NETMON-014
+    title: "Known Malicious JA3 Fingerprint: {label}"
+    description: A TLS ClientHello matched a JA3 fingerprint on the JA3 blocklist.
+    severity: high
+    event: ja3_match
+    when: {}
+    dedupe: [src, dst, ja3]
+    message: "{src} -> {dst} ({sni}) matched JA3 {ja3} ({label})"
+    mitre: [T1071.001, T1573]
+    tags: [tls, ja3, malware]
+    remediation: Identify the client process, capture the full TLS session, and block the destination if malicious.
+    references: [https://attack.mitre.org/techniques/T1071/001/]
+
+  - id: NETMON-015
+    title: ICMP Tunneling
+    description: Many large ICMP echo packets from one host (possible ICMP tunnel).
+    severity: high
+    event: icmp_tunnel
+    when: {}
+    dedupe: [src, dst]
+    message: "{src} sent {count} large ICMP packets to {dst} (avg payload {avg_payload} bytes)"
+    mitre: [T1048, T1095]
+    tags: [icmp, tunnel, exfiltration]
+    remediation: Block ICMP echo to external hosts, inspect the client for tunneling tools, and review firewall logs.
+    references: [https://attack.mitre.org/techniques/T1095/]
+
+  - id: NETMON-016
+    title: TCP RST Flood
+    description: Many TCP RST packets from one source in a short window.
+    severity: medium
+    event: rst_flood
+    when: {}
+    dedupe: [src, dst]
+    message: "{src} sent {count} TCP RST packets to {dst} within {window}s"
+    mitre: [T1498.001]
+    tags: [dos, network]
+    remediation: Check for a misbehaving or malicious host, IDS/IPS evasion attempts, or a scan using RST packets.
+    references: [https://attack.mitre.org/techniques/T1498/001/]
+
+  - id: NETMON-017
+    title: Vulnerability Scanner User-Agent
+    description: An HTTP request used a User-Agent associated with offensive scanners or frameworks.
+    severity: medium
+    event: http_request
+    when:
+      all:
+        - field: user_agent
+          regex: "(?i)sqlmap|nikto|masscan|nmap|acunetix|nessus|openvas|zgrab|dirbuster|gobuster|wpscan|hydra|metasploit|nuclei|ffuf|whatweb"
+    dedupe: [src, dst, user_agent]
+    message: "{src} requested {host}{path} with scanner User-Agent: {user_agent}"
+    mitre: [T1595.002]
+    tags: [http, scanner, reconnaissance]
+    remediation: Confirm whether the scan was authorized; rate-limit or block the source and review web server logs.
+    references: [https://attack.mitre.org/techniques/T1595/002/]
+
+  - id: NETMON-018
+    title: Long DNS Query (Possible Tunneling)
+    description: A single DNS query with an unusually long label or name.
+    severity: low
+    event: dns_query
+    when:
+      any:
+        - field: label_len
+          gte: 45
+        - field: length
+          gte: 100
+    dedupe: [src, dst]
+    message: "{src} queried unusually long domain {domain} ({length} chars)"
+    mitre: [T1071.004]
+    tags: [dns, tunnel]
+    remediation: Inspect the queried domain and the client process that generated it.
+    references: [https://attack.mitre.org/techniques/T1071/004/]

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/z0uz/advanced-packet-monitor/security/advisories/new
+    about: Please report vulnerabilities privately, not as public issues.
+  - name: Documentation
+    url: https://github.com/z0uz/advanced-packet-monitor#readme
+    about: Setup, rules, API and deployment guides.
+  - name: Legal & privacy guidelines
+    url: https://github.com/z0uz/advanced-packet-monitor/blob/main/SECURITY.md
+    about: Only monitor networks you own or are authorized to monitor.

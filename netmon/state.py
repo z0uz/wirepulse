@@ -25,7 +25,7 @@ monitor_data = {
     'ports': defaultdict(int),
     'top_talkers': [],  # Devices by traffic volume
     'bandwidth': defaultdict(lambda: {'sent': 0, 'received': 0}),
-    'alerts': deque(maxlen=50),  # Security alerts
+    'alerts': deque(maxlen=200),  # Security alerts
     'secret_leaks': deque(maxlen=200),  # Redacted cleartext secret/credential exposure findings
     'activity_stream': deque(maxlen=500), # Human readable activity log - SOC-like feed
     'active_sessions': {}, # IP -> current service

@@ -907,6 +907,32 @@
 
         .empty-state { text-align: center; padding: 34px 16px; color: var(--text-3); font-size: 12.5px; }
 
+        /* v3: detections, AI analyst, reports, settings, tokens */
+        .det-alert { background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); border-left: 3px solid var(--sky); border-radius: var(--radius-sm); padding: 11px 13px; margin-bottom: 9px; }
+        .det-alert.sev-critical { border-left-color: #f43f5e; background: rgba(244, 63, 94, 0.09); }
+        .det-alert.sev-high { border-left-color: #fb7185; background: rgba(244, 63, 94, 0.06); }
+        .det-alert.sev-medium { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.05); }
+        .det-alert.sev-low { border-left-color: #38bdf8; }
+        .det-alert.sev-info { border-left-color: #64748b; }
+        .det-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .det-actions button { background: rgba(148, 163, 184, 0.1); border: 1px solid var(--border); color: var(--text-1); border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer; }
+        .det-actions button:hover { background: rgba(148, 163, 184, 0.2); color: #fff; }
+        .mitre-chip { display: inline-block; font-family: var(--font-mono); font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(129, 140, 248, 0.14); border: 1px solid rgba(129, 140, 248, 0.3); color: #c7d2fe; margin-right: 4px; }
+        .chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; padding: 12px; background: #05080f; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 10px; }
+        .chat-msg { max-width: 88%; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+        .chat-msg.user { align-self: flex-end; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.3); color: #e0f2fe; }
+        .chat-msg.assistant { align-self: flex-start; background: rgba(129, 140, 248, 0.12); border: 1px solid rgba(129, 140, 248, 0.28); color: #e0e7ff; }
+        .chat-msg.error { align-self: flex-start; background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.35); color: #fda4af; }
+        .chat-input-row { display: flex; gap: 8px; align-items: flex-end; }
+        .chat-input-row textarea { flex: 1; min-height: 54px; resize: vertical; background: #060a13; border: 1px solid var(--border); color: var(--text-0); border-radius: var(--radius-sm); padding: 9px 11px; font: inherit; font-size: 12.5px; }
+        .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+        .kv-card { background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+        .kv-card .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); margin-bottom: 4px; }
+        .kv-card .v { font-size: 12.5px; color: var(--text-0); word-break: break-word; }
+        .token-box { font-family: var(--font-mono); background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35); color: #a7f3d0; padding: 10px 12px; border-radius: var(--radius-sm); margin: 10px 0; word-break: break-all; font-size: 12px; }
+        .report-frame { width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; margin-top: 12px; }
+        textarea.code-input { width: 100%; min-height: 130px; background: #05080f; border: 1px solid var(--border); border-radius: var(--radius-sm); color: #cbd5e1; padding: 10px 12px; font-family: var(--font-mono); font-size: 11.5px; }
+
         @media (max-width: 920px) {
             .shell { grid-template-columns: 1fr; }
             .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 12px; }
@@ -982,6 +1008,23 @@
             </div>
 
             <div class="nav-group">
+                <div class="nav-label">Security</div>
+                <div class="nav-item" data-view="detections" onclick="showView('detections');loadDetections()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <span>Detections</span>
+                    <span class="nav-badge" id="navDetCount">0</span>
+                </div>
+                <div class="nav-item" data-view="ai" onclick="showView('ai');loadAIStatus()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.2L21 10l-6.6 1.8L12 18l-2.4-6.2L3 10l6.6-1.8z"/></svg>
+                    <span>AI Analyst</span>
+                </div>
+                <div class="nav-item" data-view="reports" onclick="showView('reports')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+                    <span>Reports</span>
+                </div>
+            </div>
+
+            <div class="nav-group">
                 <div class="nav-label">Tools</div>
                 <div class="nav-item" data-view="pcap" onclick="showView('pcap')">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -990,6 +1033,14 @@
                 <div class="nav-item" data-view="history" onclick="showView('history');loadHistory()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     <span>History</span>
+                </div>
+                <div class="nav-item" data-view="settings" onclick="showView('settings');loadSettings()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span>Settings</span>
+                </div>
+                <div class="nav-item" data-view="tokens" onclick="showView('tokens');loadTokens()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                    <span>API Tokens</span>
                 </div>
             </div>
 
@@ -1020,6 +1071,7 @@
                         <span class="kbd">/</span>
                     </div>
                     <button class="icon-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+                    <button class="icon-btn" id="logoutBtn" style="display:none" onclick="logout()">Sign out</button>
                     <div class="pill pill-live" id="captureStatusPill">
                         <span class="dot dot-pulse"></span>
                         <span id="captureStatus">Connecting...</span>
@@ -1231,6 +1283,27 @@
                 <section id="view-packets" class="view">
                     <div class="card">
                         <div class="card-header">
+                            <div class="card-title">Search Captured Packets</div>
+                            <span class="badge" id="pktSearchBadge">Live buffer</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <input class="input" type="text" id="pktQ" placeholder="Text: IP, domain, SNI, path, payload..." size="28" onkeydown="if(event.key==='Enter')searchPackets()">
+                                <select id="pktProto">
+                                    <option value="">Any protocol</option>
+                                    <option>TCP</option><option>UDP</option><option>DNS</option><option>HTTP</option>
+                                    <option>HTTPS</option><option>ICMP</option><option>ARP</option><option>QUIC</option>
+                                </select>
+                                <input class="input" type="text" id="pktSrc" placeholder="Source IP" size="14">
+                                <input class="input" type="text" id="pktDst" placeholder="Destination IP" size="14">
+                                <input class="input" type="number" id="pktPort" placeholder="Port" style="width:90px;">
+                                <button class="icon-btn primary" onclick="searchPackets()">Search</button>
+                                <button class="icon-btn" onclick="clearPacketSearch()">Reset</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
                             <div class="card-title">Recent Captured Packets</div>
                             <span class="badge">Click any packet to inspect</span>
                         </div>
@@ -1311,6 +1384,160 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- DETECTIONS VIEW -->
+                <section id="view-detections" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Alerts &amp; Detections <span class="badge badge-rose" id="detTotalBadge">0</span></div>
+                            <span class="badge" id="detEngineBadge">engine</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <select id="detStatus" onchange="loadDetections()">
+                                    <option value="">All statuses</option>
+                                    <option value="new">New</option>
+                                    <option value="acked">Acknowledged</option>
+                                    <option value="resolved">Resolved</option>
+                                </select>
+                                <select id="detSeverity" onchange="loadDetections()">
+                                    <option value="">All severities</option>
+                                    <option value="critical">Critical</option>
+                                    <option value="high">High</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="low">Low</option>
+                                    <option value="info">Info</option>
+                                </select>
+                                <input class="input" type="text" id="detQ" placeholder="Search rule, IP, message..." size="26" onkeydown="if(event.key==='Enter')loadDetections()">
+                                <button class="icon-btn primary" onclick="loadDetections()">Filter</button>
+                                <button class="icon-btn" onclick="refreshRules()">Reload Rules</button>
+                                <span id="detCounts" style="color:var(--text-2);font-size:12px;"></span>
+                            </div>
+                            <div id="detAlertsContainer"><div class="empty-state">Loading alerts...</div></div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Active Suppressions</div>
+                            <span class="badge" id="supBadge">0</span>
+                        </div>
+                        <div class="card-body" id="supContainer"><div class="empty-state">No active suppressions.</div></div>
+                    </div>
+                </section>
+
+                <!-- AI ANALYST VIEW -->
+                <section id="view-ai" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">AI Analyst Chat</div>
+                            <span class="badge" id="aiProviderBadge">checking...</span>
+                        </div>
+                        <div class="card-body">
+                            <div id="aiStatusLine" style="color:var(--text-2);font-size:12px;margin-bottom:10px;">Provider status...</div>
+                            <div class="chat-log" id="chatLog">
+                                <div class="chat-msg assistant">Ask me anything about the live capture: top talkers, suspicious flows, alerts, MITRE techniques, or next investigation steps. I see the current monitor context automatically.</div>
+                            </div>
+                            <div class="chat-input-row">
+                                <textarea id="chatInput" placeholder="e.g. Summarize the highest-risk alerts and what I should investigate first (Ctrl+Enter to send)"></textarea>
+                                <button class="icon-btn primary" id="chatSendBtn" onclick="sendChat()">Send</button>
+                                <button class="icon-btn" onclick="clearChat()">Clear</button>
+                            </div>
+                            <div id="chatStatus" style="color:var(--text-3);font-size:11px;margin-top:6px;"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- REPORTS VIEW -->
+                <section id="view-reports" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Incident Report Generator</div>
+                            <span class="badge badge-sky">Markdown · HTML · JSON</span>
+                        </div>
+                        <div class="card-body">
+                            <p style="color:var(--text-2);font-size:12.5px;margin-bottom:12px;">
+                                Generate a snapshot incident report from live state: severity breakdown, MITRE ATT&amp;CK coverage, alert details with lifecycle status, redacted cleartext exposure findings, top talkers, and recommended actions. Optionally include an AI-written assessment.
+                            </p>
+                            <div class="controls-row">
+                                <label style="color:var(--text-2);font-size:12px;"><input type="checkbox" id="reportAi"> Include AI assessment</label>
+                                <button class="icon-btn primary" onclick="generateIncident('md', true)">Preview Markdown</button>
+                                <button class="icon-btn primary" onclick="generateIncident('html', true)">Preview HTML</button>
+                                <button class="icon-btn" onclick="downloadIncident('md')">Download .md</button>
+                                <button class="icon-btn" onclick="downloadIncident('html')">Download .html</button>
+                                <button class="icon-btn" onclick="downloadIncident('json')">Download .json</button>
+                                <a class="icon-btn" href="/api/audit/report">Hygiene Report (.md)</a>
+                            </div>
+                            <div id="reportStatus" style="color:var(--text-2);font-size:12px;margin-top:6px;"></div>
+                            <pre id="reportPreview" style="display:none;background:#05080f;border:1px solid var(--border);border-radius:var(--radius-sm);color:#cbd5e1;padding:14px;white-space:pre-wrap;overflow:auto;max-height:68vh;font-family:var(--font-mono);font-size:11.5px;margin-top:10px;"></pre>
+                            <iframe id="reportFrame" class="report-frame" style="display:none" sandbox=""></iframe>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SETTINGS VIEW -->
+                <section id="view-settings" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Runtime Configuration</div>
+                            <span class="badge" id="settingsVersion">v3</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="settings-grid" id="configGrid"><div class="empty-state">Loading configuration...</div></div>
+                            <div class="controls-row" style="margin-top:14px;">
+                                <button class="icon-btn" onclick="loadSettings()">Refresh</button>
+                                <button class="icon-btn" onclick="testNotify()">Send Test Notification</button>
+                                <button class="icon-btn" onclick="refreshRules()">Reload Rules</button>
+                                <a class="icon-btn" href="/metrics" target="_blank">Prometheus /metrics</a>
+                                <a class="icon-btn" href="/healthz" target="_blank">/healthz</a>
+                                <span id="settingsStatus" style="color:var(--text-2);font-size:12px;"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Detection Rules <span class="badge" id="rulesBadge">0</span></div>
+                            <span class="badge" id="rulesSources"></span>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-wrap" id="rulesContainer"><div class="empty-state">Loading rules...</div></div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Add / Update Custom Rule (YAML or JSON)</div>
+                            <span class="badge badge-sky">Saved to DATA_DIR/rules/custom.yml</span>
+                        </div>
+                        <div class="card-body">
+                            <textarea class="code-input" id="ruleEditor" spellcheck="false" placeholder='{"id":"CUSTOM-001","title":"My rule","severity":"medium","event":"dns_query","when":{"all":[{"field":"domain","endswith":".example.com"}]}}'>{"id": "CUSTOM-001", "title": "DNS query for example.com", "severity": "low", "event": "dns_query", "when": {"all": [{"field": "domain", "endswith": ".example.com"}]}, "message": "{src} queried {domain}", "mitre": ["T1071.004"], "tags": ["custom"]}</textarea>
+                            <div class="controls-row" style="margin-top:8px;">
+                                <button class="icon-btn" onclick="validateRuleEditor()">Validate</button>
+                                <button class="icon-btn primary" onclick="saveRuleEditor()">Save &amp; Reload</button>
+                                <span id="ruleEditorStatus" style="color:var(--text-2);font-size:12px;"></span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- API TOKENS VIEW -->
+                <section id="view-tokens" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">API Tokens</div>
+                            <span class="badge badge-sky">Bearer / X-API-Key</span>
+                        </div>
+                        <div class="card-body">
+                            <p style="color:var(--text-2);font-size:12.5px;margin-bottom:12px;">
+                                Tokens authenticate API clients without sharing the dashboard password. Only a SHA-256 hash is stored — the plaintext token is shown once at creation. Send it as <code>Authorization: Bearer nm_…</code> or <code>X-API-Key: nm_…</code>.
+                            </p>
+                            <div class="controls-row">
+                                <input class="input" type="text" id="tokenLabel" placeholder="Token label (e.g. ci-pipeline)" size="30">
+                                <button class="icon-btn primary" onclick="createToken()">Create Token</button>
+                            </div>
+                            <div id="newTokenBox"></div>
+                            <div class="table-wrap" id="tokensContainer"><div class="empty-state">Loading tokens...</div></div>
+                        </div>
+                    </div>
+                </section>
             </main>
         </div>
 
@@ -1347,19 +1574,85 @@
             secrets: ['Secret & Encryption Audit', 'Redacted cleartext credential leak detection and encryption posture'],
             devices: ['Devices & Bandwidth', 'Discovered hosts, MAC vendors, and top talkers'],
             connections: ['Connections & Ports', 'Active IP flows, protocols, and destination port breakdown'],
-            packets: ['Packet Inspector', 'Live packet buffer — click any packet for deep header and hex inspection'],
+            packets: ['Packet Inspector', 'Live packet buffer and server-side packet search — click any packet for deep inspection'],
             sites: ['Sites & DNS', 'Observed domains via TLS SNI and DNS queries by client'],
             http: ['Cleartext HTTP', 'Unencrypted HTTP requests observed on the wire'],
             pcap: ['PCAP Lab', 'Upload or snapshot PCAP files for full deep-dive text and AI reports'],
-            history: ['Persistent History', 'Searchable SQLite archive across restarts']
+            history: ['Persistent History', 'Searchable SQLite archive across restarts'],
+            detections: ['Detections & Alerts', 'Stateful behavioral detections, YAML rules, MITRE ATT&CK mapping and alert lifecycle'],
+            ai: ['AI Analyst', 'Provider-agnostic security analyst chat grounded in live capture context'],
+            reports: ['Incident Reports', 'Generate Markdown, HTML or JSON incident reports from live state'],
+            settings: ['Settings & Rules', 'Runtime configuration, detection rules, notifications and integrations'],
+            tokens: ['API Tokens', 'Hashed bearer tokens for API automation and integrations']
         };
 
+        let csrfToken = '';
+        let sessionInfo = { auth_required: false, authenticated: true };
         let packetCache = [];
         let lastPacketId = -1;
         let lastTotal = 0;
         let severityFilter = 'all';
         let paused = false;
         let lastData = null;
+        let sseConnected = false;
+
+        async function apiFetch(url, opts = {}) {
+            opts = Object.assign({ cache: 'no-store', credentials: 'same-origin' }, opts);
+            const method = (opts.method || 'GET').toUpperCase();
+            if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
+                opts.headers = Object.assign({}, opts.headers || {}, { 'X-CSRF-Token': csrfToken });
+            }
+            return fetch(url, opts);
+        }
+
+        async function loadSession() {
+            try {
+                const r = await apiFetch('/api/session', { cache: 'no-store' });
+                if (!r.ok) return;
+                sessionInfo = await r.json();
+                csrfToken = sessionInfo.csrf_token || '';
+                document.getElementById('logoutBtn').style.display = sessionInfo.auth_required ? 'inline-flex' : 'none';
+            } catch (e) { /* ignore */ }
+        }
+
+        async function logout() {
+            try { await apiFetch('/api/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+            window.location.href = '/login';
+        }
+
+        function connectEvents() {
+            if (!window.EventSource) return;
+            try {
+                const es = new EventSource('/api/events');
+                es.onopen = () => { sseConnected = true; };
+                es.onerror = () => { sseConnected = false; };
+                es.addEventListener('alert', e => {
+                    try {
+                        const a = JSON.parse(e.data);
+                        if (document.getElementById('view-detections').classList.contains('active')) loadDetections();
+                        const badge = document.getElementById('navDetCount');
+                        if (badge && a && a.severity) {
+                            const n = parseInt(badge.textContent || '0', 10) + 1;
+                            badge.textContent = String(n);
+                        }
+                    } catch (err) { /* ignore */ }
+                });
+                es.addEventListener('alert_update', () => {
+                    if (document.getElementById('view-detections').classList.contains('active')) loadDetections();
+                });
+                es.addEventListener('capture', e => {
+                    try { setPausedUI(!!JSON.parse(e.data).paused); } catch (err) { /* ignore */ }
+                });
+            } catch (e) { /* polling fallback stays active */ }
+        }
+
+        function setPausedUI(value) {
+            paused = !!value;
+            const btn = document.getElementById('pauseBtn');
+            if (!btn) return;
+            btn.textContent = paused ? 'Resume' : 'Pause';
+            btn.classList.toggle('primary', paused);
+        }
 
         // Rolling live telemetry history for the SVG throughput chart
         const MAX_POINTS = 40;
@@ -1391,13 +1684,25 @@
             const [t, s] = VIEW_META[name] || ['NetMon', ''];
             document.getElementById('viewTitle').textContent = t;
             document.getElementById('viewSub').textContent = s;
+            if (name === 'detections') loadDetections();
+            if (name === 'ai') loadAIStatus();
+            if (name === 'settings') loadSettings();
+            if (name === 'tokens') loadTokens();
         }
 
-        function togglePause() {
-            paused = !paused;
-            const btn = document.getElementById('pauseBtn');
-            btn.textContent = paused ? 'Resume' : 'Pause';
-            btn.classList.toggle('primary', paused);
+        async function togglePause() {
+            const target = !paused;
+            try {
+                const r = await apiFetch(target ? '/api/capture/pause' : '/api/capture/resume', { method: 'POST' });
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+                setPausedUI(!!j.paused);
+                if (!paused) fetchStats();
+            } catch (e) {
+                const btn = document.getElementById('pauseBtn');
+                btn.textContent = 'Error';
+                setTimeout(() => setPausedUI(paused), 1200);
+            }
         }
 
         function toggleAI() {
@@ -1549,15 +1854,22 @@
         function renderAlerts(alerts) {
             const filtered = [...alerts].reverse().filter(a => severityFilter === 'all' || a.severity === severityFilter);
             document.getElementById('alertBadge').textContent = alerts.length;
-            document.getElementById('alertsContainer').innerHTML = filtered.length ? filtered.map(a => `
-                <div class="alert-card alert-${a.severity}">
+            const navDet = document.getElementById('navDetCount');
+            if (navDet) navDet.textContent = String(alerts.filter(a => (a.status || 'new') === 'new').length);
+            document.getElementById('alertsContainer').innerHTML = filtered.length ? filtered.map(a => {
+                const title = escapeHtml(a.title || a.type || 'Alert');
+                const sev = escapeHtml(String(a.severity || 'medium').toLowerCase());
+                const mitre = (a.mitre || []).map(m => `<span class="mitre-chip">${escapeHtml(m.id || m)}</span>`).join('');
+                return `
+                <div class="alert-card alert-${sev}">
                     <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:3px;">
-                        <strong style="font-size:12px;">${a.type}</strong>
-                        <span class="mono" style="font-size:10px;color:var(--text-3);">${new Date(a.timestamp).toLocaleTimeString()}</span>
+                        <strong style="font-size:12px;">${title}</strong>
+                        <span class="mono" style="font-size:10px;color:var(--text-3);">${a.timestamp ? new Date(a.timestamp).toLocaleTimeString() : ''}</span>
                     </div>
-                    <div style="font-size:11.5px;color:var(--text-2);word-break:break-word;">${a.message}</div>
-                </div>
-            `).join('') : '<div class="empty-state">No alerts matching this filter.</div>';
+                    <div style="font-size:11.5px;color:var(--text-2);word-break:break-word;">${escapeHtml(a.message || '')}</div>
+                    ${(a.rule_id || mitre) ? `<div style="margin-top:5px;font-size:10px;color:var(--text-3);">${a.rule_id ? `<span class="mono" style="margin-right:6px;">${escapeHtml(a.rule_id)}</span>` : ''}${mitre}</div>` : ''}
+                </div>`;
+            }).join('') : '<div class="empty-state">No alerts matching this filter.</div>';
         }
 
         function renderActivityRows(items) {
@@ -1750,6 +2062,7 @@
             }</div>` : '<div class="empty-state">No port data yet.</div>';
 
             // Packets
+            if (!packetSearchActive) {
             const pkts = [...(data.packets || [])].reverse().filter(p =>
                 matchesFilter(`${p.id} ${p.protocol} ${p.src_ip} ${p.dst_ip} ${p.details?.sni} ${p.details?.query}`)
             ).slice(0, 100);
@@ -1777,6 +2090,7 @@
                     </div>
                 `;
             }).join('') : '<div class="empty-state">No packets matching filter.</div>';
+            }
 
             // Sites & DNS
             const sites = (data.visited_sites || []).filter(s => matchesFilter(`${s.domain} ${s.type}`));
@@ -1830,9 +2144,8 @@
         }
 
         async function fetchStats() {
-            if (paused) return;
             try {
-                const response = await fetch(`${API_URL}?since=${lastPacketId}&t=${Date.now()}`, { cache: 'no-store' });
+                const response = await apiFetch(`${API_URL}?since=${lastPacketId}&t=${Date.now()}`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = deepEscape(await response.json());
 
@@ -1864,10 +2177,14 @@
                 prevSampleTime = nowMs;
 
                 updateDashboard(data);
+                if (typeof data.paused === 'boolean' && data.paused !== paused) setPausedUI(data.paused);
 
                 const pill = document.getElementById('captureStatusPill');
                 const statusEl = document.getElementById('captureStatus');
-                if (data.stats.total_packets > 0) {
+                if (data.paused) {
+                    pill.className = 'pill pill-warn';
+                    statusEl.textContent = `Paused · ${data.stats.total_packets.toLocaleString()} pkts`;
+                } else if (data.stats.total_packets > 0) {
                     pill.className = 'pill pill-live';
                     statusEl.textContent = `Live · ${data.stats.total_packets.toLocaleString()} pkts`;
                 } else {
@@ -1882,7 +2199,7 @@
 
         async function fetchAIAnalysis() {
             try {
-                const r = await fetch(AI_API_URL, { cache: 'no-store' });
+                const r = await apiFetch(AI_API_URL, { cache: 'no-store' });
                 if (!r.ok) return;
                 const d = await r.json();
                 document.getElementById('aiSummary').textContent = d.summary || 'No summary available.';
@@ -1935,7 +2252,7 @@
             const status = document.getElementById('pcapStatus');
             status.textContent = 'Snapshotting live capture...';
             try {
-                const r = await fetch('/api/export/report', { method: 'POST' });
+                const r = await apiFetch('/api/export/report', { method: 'POST' });
                 const j = await r.json();
                 if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
                 await followJob(j.id);
@@ -1952,6 +2269,7 @@
             return new Promise((resolve, reject) => {
                 const x = new XMLHttpRequest();
                 x.open('POST', '/api/pcap/analyze');
+                if (csrfToken) x.setRequestHeader('X-CSRF-Token', csrfToken);
                 x.upload.onprogress = e => { if (e.lengthComputable) setProgress(Math.round(100 * e.loaded / e.total), `Uploading ${Math.round(100 * e.loaded / e.total)}%`); };
                 x.onload = () => {
                     let j = {};
@@ -1966,7 +2284,7 @@
         async function followJob(id) {
             const status = document.getElementById('pcapStatus');
             while (true) {
-                const r = await fetch(`/api/pcap/jobs/${id}`);
+                const r = await apiFetch(`/api/pcap/jobs/${id}`);
                 const j = await r.json();
                 if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
                 if (j.status === 'error') { setProgress(null); throw new Error(j.error); }
@@ -1981,7 +2299,7 @@
         }
 
         async function openReport(id) {
-            const r = await fetch(`/api/pcap/preview/${id}`);
+            const r = await apiFetch(`/api/pcap/preview/${id}`);
             const j = await r.json();
             if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
             currentReportId = id;
@@ -1996,7 +2314,7 @@
             box.style.display = 'block';
             box.textContent = 'Requesting AI assessment (credentials are redacted)...';
             try {
-                const r = await fetch(`/api/pcap/ai/${currentReportId}`, { method: 'POST' });
+                const r = await apiFetch(`/api/pcap/ai/${currentReportId}`, { method: 'POST' });
                 const j = await r.json();
                 box.textContent = j.error ? 'AI: ' + j.error : `AI assessment (${j.model}):\n\n${j.analysis}`;
             } catch (e) { box.textContent = 'AI request failed: ' + e.message; }
@@ -2004,7 +2322,7 @@
 
         async function loadJobs() {
             try {
-                const r = await fetch('/api/pcap/jobs');
+                const r = await apiFetch('/api/pcap/jobs');
                 const jobs = (await r.json()).filter(j => j.status === 'done').slice(0, 10);
                 document.getElementById('pcapJobs').innerHTML = jobs.length ? 'Recent reports: ' + jobs.map(j =>
                     `<a onclick="openReport('${escapeHtml(j.id)}')">${escapeHtml(j.name)} (${formatBytes(j.size)})</a>`
@@ -2017,7 +2335,7 @@
             const q = document.getElementById('histQuery').value.trim();
             const st = document.getElementById('histStatus');
             try {
-                const r = await fetch(`/api/history?type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}&limit=500`);
+                const r = await apiFetch(`/api/history?type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}&limit=500`);
                 const rows = await r.json();
                 if (!r.ok) throw new Error(rows.error || `HTTP ${r.status}`);
                 st.textContent = `${rows.length} rows`;
@@ -2047,12 +2365,514 @@
             pre.scrollTop = document.getElementById('pcapHit').offsetTop - pre.offsetTop - 100;
         }
 
+        // ---- v3: packet search ----
+        let packetSearchActive = false;
+
+        function packetCardHtml(pkt) {
+            const pc = getProtoColor(pkt.protocol);
+            const bits = [];
+            if (pkt.details?.service) bits.push(pkt.details.service);
+            if (pkt.details?.sni) bits.push(`SNI: ${pkt.details.sni}`);
+            if (pkt.details?.query) bits.push(`DNS: ${pkt.details.query}`);
+            if (pkt.details?.tls?.ja3) bits.push(`JA3: ${pkt.details.tls.ja3}`);
+            if (pkt.http_info?.type === 'request') bits.push(`${pkt.http_info.method} ${pkt.http_info.host}${pkt.http_info.path}`);
+            return `
+                <div class="packet-card" style="border-left-color:${pc}" onclick="window.open('/packet/${pkt.id}', '_blank')">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <span class="mono" style="color:#fbbf24;font-weight:700;">#${escapeHtml(pkt.id)}</span>
+                        <span class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(pkt.timestamp || '')}</span>
+                        <span class="chip" style="color:${pc};border:1px solid ${pc}55;background:${pc}18;">${escapeHtml(pkt.protocol || '')}</span>
+                        <span class="chip">${escapeHtml((pkt.direction || 'unknown').toUpperCase())}</span>
+                        <span class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(pkt.size ?? '')} B</span>
+                        <span style="margin-left:auto;font-size:11px;color:var(--sky);">Inspect →</span>
+                    </div>
+                    <div class="mono" style="font-size:11.5px;color:var(--text-2);margin-top:4px;">
+                        ${escapeHtml(pkt.src_ip || 'N/A')}:${escapeHtml(pkt.details?.sport ?? '?')} → ${escapeHtml(pkt.dst_ip || 'N/A')}:${escapeHtml(pkt.details?.dport ?? '?')}
+                        ${bits.length ? ` · <span style="color:var(--text-1);">${escapeHtml(bits.join(' · '))}</span>` : ''}
+                    </div>
+                </div>`;
+        }
+
+        async function searchPackets() {
+            const params = new URLSearchParams();
+            const q = document.getElementById('pktQ').value.trim();
+            const proto = document.getElementById('pktProto').value;
+            const src = document.getElementById('pktSrc').value.trim();
+            const dst = document.getElementById('pktDst').value.trim();
+            const port = document.getElementById('pktPort').value.trim();
+            if (q) params.set('q', q);
+            if (proto) params.set('protocol', proto);
+            if (src) params.set('src', src);
+            if (dst) params.set('dst', dst);
+            if (port) params.set('port', port);
+            params.set('limit', '200');
+            const badge = document.getElementById('pktSearchBadge');
+            try {
+                const r = await apiFetch('/api/packets/search?' + params.toString());
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                packetSearchActive = true;
+                badge.textContent = `${d.total} match${d.total === 1 ? '' : 'es'} / ${d.buffer_size} buffered`;
+                document.getElementById('packetsContainer').innerHTML = d.packets.length
+                    ? d.packets.map(packetCardHtml).join('')
+                    : '<div class="empty-state">No packets match this search.</div>';
+            } catch (e) {
+                badge.textContent = 'Search error: ' + e.message;
+            }
+        }
+
+        function clearPacketSearch() {
+            ['pktQ', 'pktSrc', 'pktDst', 'pktPort'].forEach(id => { document.getElementById(id).value = ''; });
+            document.getElementById('pktProto').value = '';
+            packetSearchActive = false;
+            document.getElementById('pktSearchBadge').textContent = 'Live buffer';
+            if (lastData) updateDashboard(lastData);
+        }
+
+        // ---- v3: detections & alert lifecycle ----
+        let detAlertsCache = [];
+
+        function sevClass(sev) { return 'sev-' + String(sev || 'medium').toLowerCase(); }
+        function statusBadge(status) {
+            const s = String(status || 'new');
+            const cls = s === 'resolved' ? 'badge-emerald' : s === 'acked' ? 'badge-sky' : 'badge-rose';
+            return `<span class="badge ${cls}">${escapeHtml(s)}</span>`;
+        }
+
+        async function loadDetections() {
+            const params = new URLSearchParams();
+            const st = document.getElementById('detStatus').value;
+            const sev = document.getElementById('detSeverity').value;
+            const q = document.getElementById('detQ').value.trim();
+            if (st) params.set('status', st);
+            if (sev) params.set('severity', sev);
+            if (q) params.set('q', q);
+            params.set('limit', '300');
+            try {
+                const [ra, rs] = await Promise.all([
+                    apiFetch('/api/alerts?' + params.toString()),
+                    apiFetch('/api/suppressions')
+                ]);
+                const d = await ra.json();
+                const sups = rs.ok ? await rs.json() : [];
+                detAlertsCache = d.alerts || [];
+                const counts = d.counts || {};
+                document.getElementById('detTotalBadge').textContent = String(detAlertsCache.length);
+                document.getElementById('detCounts').textContent = `new ${counts.new || 0} · acked ${counts.acked || 0} · resolved ${counts.resolved || 0}`;
+                const navDet = document.getElementById('navDetCount');
+                if (navDet) navDet.textContent = String(counts.new || 0);
+                document.getElementById('detAlertsContainer').innerHTML = detAlertsCache.length ? detAlertsCache.map(a => {
+                    const uid = escapeHtml(a.uid || '');
+                    const sevName = String(a.severity || 'medium').toLowerCase();
+                    const mitre = (a.mitre || []).map(m => `<span class="mitre-chip" title="${escapeHtml(m.technique || '')} (${escapeHtml(m.tactic || '')})">${escapeHtml(m.id || m)}</span>`).join('');
+                    const flow = [a.src, a.dst].filter(Boolean).join(' → ');
+                    const evidence = a.evidence ? `<details style="margin-top:6px;"><summary style="cursor:pointer;color:var(--text-3);font-size:11px;">Evidence</summary><pre style="white-space:pre-wrap;font-size:10.5px;color:var(--text-2);margin-top:4px;">${escapeHtml(JSON.stringify(a.evidence, null, 2))}</pre></details>` : '';
+                    const rem = a.remediation ? `<div style="margin-top:6px;font-size:11.5px;color:#a7f3d0;">Remediation: ${escapeHtml(a.remediation)}</div>` : '';
+                    const note = a.note ? `<div style="margin-top:5px;font-size:11.5px;color:var(--text-1);"><strong>Note:</strong> ${escapeHtml(a.note)}</div>` : '';
+                    return `
+                    <div class="det-alert ${sevClass(sevName)}">
+                        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">
+                            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                                <span class="badge badge-${sevName === 'critical' || sevName === 'high' ? 'rose' : sevName === 'medium' ? 'amber' : 'sky'}">${escapeHtml(sevName.toUpperCase())}</span>
+                                ${statusBadge(a.status)}
+                                ${a.rule_id ? `<span class="mono" style="font-size:11px;color:var(--text-3);">${escapeHtml(a.rule_id)}</span>` : ''}
+                                <strong style="font-size:12.5px;">${escapeHtml(a.title || a.type || 'Alert')}</strong>
+                            </div>
+                            <span class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(a.timestamp || '')}</span>
+                        </div>
+                        <div style="font-size:12px;color:var(--text-2);margin-top:5px;word-break:break-word;">${escapeHtml(a.message || '')}</div>
+                        ${flow ? `<div class="mono" style="font-size:11px;color:var(--text-3);margin-top:5px;">${escapeHtml(flow)}</div>` : ''}
+                        ${mitre ? `<div style="margin-top:6px;">${mitre}</div>` : ''}
+                        ${rem}${note}${evidence}
+                        <div class="det-actions">
+                            ${(a.status || 'new') !== 'acked' ? `<button onclick="updateAlertStatus('${uid}','acked')">Acknowledge</button>` : ''}
+                            ${(a.status || 'new') !== 'resolved' ? `<button onclick="updateAlertStatus('${uid}','resolved')">Resolve</button>` : ''}
+                            ${(a.status || 'new') !== 'new' ? `<button onclick="updateAlertStatus('${uid}','new')">Reopen</button>` : ''}
+                            <button onclick="noteAlert('${uid}')">Add note</button>
+                            <button onclick="suppressAlert('${uid}')">Suppress rule</button>
+                        </div>
+                    </div>`;
+                }).join('') : '<div class="empty-state">No alerts match these filters.</div>';
+                renderSuppressions(sups);
+            } catch (e) {
+                document.getElementById('detAlertsContainer').innerHTML = `<div class="empty-state">Could not load alerts: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        function renderSuppressions(sups) {
+            document.getElementById('supBadge').textContent = String((sups || []).length);
+            document.getElementById('supContainer').innerHTML = (sups || []).length ? `
+                <table><thead><tr><th>Rule</th><th>Source</th><th>Destination</th><th>Expires</th><th>Note</th><th></th></tr></thead>
+                <tbody>${sups.map(s => `<tr>
+                    <td class="mono">${escapeHtml(s.rule_id || '*')}</td>
+                    <td class="mono">${escapeHtml(s.src || '*')}</td>
+                    <td class="mono">${escapeHtml(s.dst || '*')}</td>
+                    <td class="mono">${escapeHtml(s.expires_at || s.expires || '')}</td>
+                    <td>${escapeHtml(s.note || '')}</td>
+                    <td><button class="icon-btn" onclick="removeSuppression('${escapeHtml(s.id)}')">Remove</button></td>
+                </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No active suppressions.</div>';
+        }
+
+        async function updateAlertStatus(uid, status) {
+            try {
+                const r = await apiFetch(`/api/alerts/${encodeURIComponent(uid)}`, {
+                    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                loadDetections();
+                fetchStats();
+            } catch (e) { alert('Could not update alert: ' + e.message); }
+        }
+
+        async function noteAlert(uid) {
+            const note = prompt('Note for this alert:');
+            if (note === null) return;
+            try {
+                const r = await apiFetch(`/api/alerts/${encodeURIComponent(uid)}`, {
+                    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ note })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                loadDetections();
+            } catch (e) { alert('Could not save note: ' + e.message); }
+        }
+
+        async function suppressAlert(uid) {
+            const minutesRaw = prompt('Suppress matching alerts for how many minutes?', '60');
+            if (minutesRaw === null) return;
+            const minutes = parseInt(minutesRaw, 10);
+            if (!Number.isFinite(minutes) || minutes <= 0) { alert('Enter a positive number of minutes.'); return; }
+            try {
+                const r = await apiFetch(`/api/alerts/${encodeURIComponent(uid)}/suppress`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ minutes })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                loadDetections();
+            } catch (e) { alert('Could not suppress: ' + e.message); }
+        }
+
+        async function removeSuppression(id) {
+            try {
+                const r = await apiFetch(`/api/suppressions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadDetections();
+            } catch (e) { alert('Could not remove suppression: ' + e.message); }
+        }
+
+        async function refreshRules() {
+            try {
+                const r = await apiFetch('/api/rules/reload', { method: 'POST' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                const msg = `${d.enabled} of ${d.total} rules enabled${d.errors && d.errors.length ? ` (${d.errors.length} errors)` : ''}`;
+                const st = document.getElementById('settingsStatus');
+                if (st) st.textContent = 'Rules reloaded: ' + msg;
+                const badge = document.getElementById('rulesBadge');
+                if (badge) badge.textContent = msg;
+                if (document.getElementById('view-settings').classList.contains('active')) loadRules();
+            } catch (e) { alert('Could not reload rules: ' + e.message); }
+        }
+
+        // ---- v3: settings & rules ----
+        function kvCard(k, v) {
+            return `<div class="kv-card"><div class="k">${escapeHtml(k)}</div><div class="v">${v}</div></div>`;
+        }
+
+        async function loadSettings() {
+            try {
+                const r = await apiFetch('/api/config');
+                const c = await r.json();
+                if (!r.ok) throw new Error(c.error || `HTTP ${r.status}`);
+                document.getElementById('settingsVersion').textContent = 'v' + (c.version || '3');
+                const llm = c.llm || {};
+                const notify = c.notify || {};
+                document.getElementById('configGrid').innerHTML = [
+                    kvCard('Version', escapeHtml(c.version || '')),
+                    kvCard('Listen', `<span class="mono">${escapeHtml(c.host || '')}:${escapeHtml(c.port ?? '')}</span> · ${c.tls ? 'HTTPS (TLS)' : 'HTTP'}`),
+                    kvCard('Capture', `${escapeHtml(c.interface || 'default interface')}<br><span class="mono" style="font-size:11px;color:var(--text-2);">BPF: ${escapeHtml(c.bpf || 'none')}</span>`),
+                    kvCard('Detection engine', `${c.detections ? 'Enabled' : 'Disabled'} · ${escapeHtml(c.rules_loaded)} rules loaded`),
+                    kvCard('Persistence', `${c.persist ? 'SQLite' : 'Disabled'} · ${escapeHtml(c.data_dir || '')}`),
+                    kvCard('AI provider', `<span class="mono">${escapeHtml(llm.provider || '')}</span> · ${escapeHtml(llm.model || '')}<br><span style="color:${llm.available ? '#34d399' : '#fb7185'};font-size:11.5px;">${llm.available ? 'available' : escapeHtml(llm.error || 'not configured')}</span>`),
+                    kvCard('Notifications', `${(notify.channels || []).length ? escapeHtml((notify.channels || []).join(', ')) : 'No channels configured'}<br><span style="font-size:11px;color:var(--text-2);">min severity: ${escapeHtml(notify.min_severity || '')}</span>`),
+                    kvCard('Auth', `${escapeHtml((c.auth || {}).mode || 'open')}${(c.auth || {}).hashed_password ? ' · hashed password' : ''}`),
+                    kvCard('Thresholds', `<span class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(JSON.stringify(c.thresholds || {}, null, 1))}</span>`),
+                    kvCard('Prometheus metrics', c.metrics_public ? '/metrics (public)' : '/metrics (authenticated)')
+                ].join('');
+                loadRules();
+            } catch (e) {
+                document.getElementById('configGrid').innerHTML = `<div class="empty-state">Could not load configuration: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function loadRules() {
+            try {
+                const r = await apiFetch('/api/rules');
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                document.getElementById('rulesBadge').textContent = `${d.enabled} enabled / ${d.total} total`;
+                document.getElementById('rulesSources').textContent = (d.sources || []).join(', ');
+                const rules = d.rules || [];
+                document.getElementById('rulesContainer').innerHTML = rules.length ? `
+                    <table><thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>MITRE</th><th>Tags</th><th>Source</th><th>Enabled</th></tr></thead>
+                    <tbody>${rules.map(rule => `<tr>
+                        <td class="mono">${escapeHtml(rule.id)}</td>
+                        <td>${escapeHtml(rule.title || '')}<div style="font-size:11px;color:var(--text-3);">${escapeHtml(rule.description || '')}</div></td>
+                        <td><span class="badge badge-${rule.severity === 'critical' || rule.severity === 'high' ? 'rose' : rule.severity === 'medium' ? 'amber' : 'sky'}">${escapeHtml(rule.severity || '')}</span></td>
+                        <td>${(rule.mitre || []).map(m => `<span class="mitre-chip">${escapeHtml(m.id || m)}</span>`).join('')}</td>
+                        <td>${(rule.tags || []).map(t => `<span class="chip">${escapeHtml(t)}</span>`).join(' ')}</td>
+                        <td class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(rule.source || '')}</td>
+                        <td>${rule.enabled === false ? 'no' : 'yes'}</td>
+                    </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No rules loaded.</div>';
+                if (d.errors && d.errors.length) {
+                    document.getElementById('ruleEditorStatus').textContent = `${d.errors.length} rule file error(s): ${d.errors[0]}`;
+                }
+            } catch (e) {
+                document.getElementById('rulesContainer').innerHTML = `<div class="empty-state">Could not load rules: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function validateRuleEditor() {
+            const st = document.getElementById('ruleEditorStatus');
+            st.textContent = 'Validating...';
+            try {
+                const r = await apiFetch('/api/rules/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: document.getElementById('ruleEditor').value });
+                const d = await r.json();
+                st.textContent = d.valid ? `Valid rule: ${(d.rules || []).map(x => x.id).join(', ')}` : 'Invalid: ' + (d.errors || [d.error]).join('; ');
+            } catch (e) { st.textContent = 'Validation error: ' + e.message; }
+        }
+
+        async function saveRuleEditor() {
+            const st = document.getElementById('ruleEditorStatus');
+            st.textContent = 'Saving...';
+            try {
+                const r = await apiFetch('/api/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: document.getElementById('ruleEditor').value });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                st.textContent = `Saved ${d.rule.id} · ${d.reloaded} rules loaded`;
+                loadRules();
+            } catch (e) { st.textContent = 'Save failed: ' + e.message; }
+        }
+
+        async function testNotify() {
+            const st = document.getElementById('settingsStatus');
+            st.textContent = 'Sending test notification...';
+            try {
+                const r = await apiFetch('/api/notify/test', { method: 'POST' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                st.textContent = 'Notification results: ' + JSON.stringify(d.results);
+            } catch (e) { st.textContent = 'Notification test failed: ' + e.message; }
+        }
+
+        // ---- v3: AI analyst chat ----
+        let chatHistory = [];
+        let chatBusy = false;
+
+        async function loadAIStatus() {
+            try {
+                const r = await apiFetch('/api/ai/status');
+                const d = await r.json();
+                if (!r.ok) return;
+                const badge = document.getElementById('aiProviderBadge');
+                badge.textContent = `${d.provider || '?'} · ${d.model || '?'}`;
+                badge.className = 'badge ' + (d.available ? 'badge-emerald' : 'badge-amber');
+                document.getElementById('aiStatusLine').innerHTML =
+                    `Provider <strong>${escapeHtml(d.provider || '')}</strong> · model <span class="mono">${escapeHtml(d.model || '')}</span> · ` +
+                    (d.available ? '<span style="color:#34d399;">available</span>' : `<span style="color:#fb7185;">unavailable${d.error ? ': ' + escapeHtml(d.error) : ''}</span>`) +
+                    (d.last_analysis ? ` · last auto analysis ${escapeHtml(new Date(d.last_analysis).toLocaleTimeString())}` : '');
+            } catch (e) { /* ignore */ }
+        }
+
+        function appendChatMsg(role, text) {
+            const log = document.getElementById('chatLog');
+            const div = document.createElement('div');
+            div.className = 'chat-msg ' + role;
+            div.textContent = text;
+            log.appendChild(div);
+            log.scrollTop = log.scrollHeight;
+            return div;
+        }
+
+        function clearChat() {
+            chatHistory = [];
+            document.getElementById('chatLog').innerHTML = '<div class="chat-msg assistant">Conversation cleared. Ask me anything about the live capture.</div>';
+            document.getElementById('chatStatus').textContent = '';
+        }
+
+        async function sendChat() {
+            if (chatBusy) return;
+            const input = document.getElementById('chatInput');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+            chatBusy = true;
+            document.getElementById('chatSendBtn').disabled = true;
+            appendChatMsg('user', text);
+            chatHistory.push({ role: 'user', content: text });
+            const out = appendChatMsg('assistant', '…');
+            const status = document.getElementById('chatStatus');
+            status.textContent = 'Thinking...';
+            let full = '';
+            try {
+                const r = await apiFetch('/api/chat', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ messages: chatHistory.slice(-20), stream: true })
+                });
+                if (!r.ok) {
+                    let msg = `HTTP ${r.status}`;
+                    try { const j = await r.json(); msg = j.error || msg; } catch (e) { /* ignore */ }
+                    throw new Error(msg);
+                }
+                const reader = r.body.getReader();
+                const dec = new TextDecoder();
+                let buf = '';
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buf += dec.decode(value, { stream: true });
+                    let idx;
+                    while ((idx = buf.indexOf('\n\n')) >= 0) {
+                        const frame = buf.slice(0, idx);
+                        buf = buf.slice(idx + 2);
+                        for (const line of frame.split('\n')) {
+                            if (!line.startsWith('data:')) continue;
+                            let obj;
+                            try { obj = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+                            if (obj.delta) { full += obj.delta; out.textContent = full; document.getElementById('chatLog').scrollTop = 1e9; }
+                            if (obj.error) throw new Error(obj.error);
+                            if (obj.done) status.textContent = `${obj.provider || ''} · ${obj.model || ''}`;
+                        }
+                    }
+                }
+                if (full) chatHistory.push({ role: 'assistant', content: full });
+                else { out.textContent = '(empty response)'; out.className = 'chat-msg error'; }
+            } catch (e) {
+                out.textContent = 'Error: ' + e.message;
+                out.className = 'chat-msg error';
+                status.textContent = '';
+            } finally {
+                chatBusy = false;
+                document.getElementById('chatSendBtn').disabled = false;
+            }
+        }
+
+        // ---- v3: incident reports ----
+        async function generateIncident(fmt, preview) {
+            const st = document.getElementById('reportStatus');
+            const pre = document.getElementById('reportPreview');
+            const frame = document.getElementById('reportFrame');
+            st.textContent = 'Generating report...';
+            try {
+                const useAi = document.getElementById('reportAi').checked;
+                const r = await apiFetch('/api/incident', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ format: fmt, ai: useAi, download: false })
+                });
+                const text = await r.text();
+                if (!r.ok) throw new Error(text.slice(0, 200) || `HTTP ${r.status}`);
+                if (fmt === 'html') {
+                    pre.style.display = 'none';
+                    frame.style.display = 'block';
+                    frame.srcdoc = text;
+                } else {
+                    frame.style.display = 'none';
+                    pre.style.display = 'block';
+                    pre.textContent = text;
+                }
+                st.textContent = `Report generated (${fmt.toUpperCase()}${useAi ? ' + AI assessment' : ''}) at ${new Date().toLocaleTimeString()}`;
+            } catch (e) {
+                st.textContent = 'Report failed: ' + e.message;
+            }
+        }
+
+        async function downloadIncident(fmt) {
+            const st = document.getElementById('reportStatus');
+            st.textContent = 'Preparing download...';
+            try {
+                const useAi = document.getElementById('reportAi').checked;
+                const r = await apiFetch('/api/incident?download=1', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ format: fmt, ai: useAi, download: true })
+                });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                const blob = await r.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const cd = r.headers.get('Content-Disposition') || '';
+                const m = cd.match(/filename="?([^";]+)"?/);
+                a.href = url;
+                a.download = m ? m[1] : `netmon_incident.${fmt === 'markdown' ? 'md' : fmt}`;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                st.textContent = 'Download started.';
+            } catch (e) { st.textContent = 'Download failed: ' + e.message; }
+        }
+
+        // ---- v3: API tokens ----
+        async function loadTokens() {
+            try {
+                const r = await apiFetch('/api/tokens');
+                const rows = await r.json();
+                if (!r.ok) throw new Error(rows.error || `HTTP ${r.status}`);
+                document.getElementById('tokensContainer').innerHTML = rows.length ? `
+                    <table><thead><tr><th>ID</th><th>Label</th><th>Role</th><th>Created</th><th>Last Used</th><th>Status</th><th></th></tr></thead>
+                    <tbody>${rows.map(t => `<tr>
+                        <td class="mono">${escapeHtml(t.id)}</td>
+                        <td>${escapeHtml(t.label || '')}</td>
+                        <td>${escapeHtml(t.role || '')}</td>
+                        <td class="mono" style="font-size:11px;">${escapeHtml(t.created || '')}</td>
+                        <td class="mono" style="font-size:11px;">${escapeHtml(t.last_used || 'never')}</td>
+                        <td>${t.revoked ? '<span class="badge">revoked</span>' : '<span class="badge badge-emerald">active</span>'}</td>
+                        <td>${t.revoked ? '' : `<button class="icon-btn" onclick="revokeToken(${Number(t.id)})">Revoke</button>`}</td>
+                    </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No API tokens yet.</div>';
+            } catch (e) {
+                document.getElementById('tokensContainer').innerHTML = `<div class="empty-state">Could not load tokens: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function createToken() {
+            const label = document.getElementById('tokenLabel').value.trim() || 'token';
+            try {
+                const r = await apiFetch('/api/tokens', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ label })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                document.getElementById('newTokenBox').innerHTML = `
+                    <div class="token-box">
+                        <strong>New token “${escapeHtml(d.label)}” (shown once):</strong><br>
+                        <span id="newTokenValue">${escapeHtml(d.token)}</span>
+                        <button class="icon-btn" style="margin-left:8px;" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('newTokenValue').textContent)">Copy</button>
+                    </div>`;
+                document.getElementById('tokenLabel').value = '';
+                loadTokens();
+            } catch (e) { alert('Could not create token: ' + e.message); }
+        }
+
+        async function revokeToken(id) {
+            if (!confirm('Revoke this API token? Clients using it will immediately lose access.')) return;
+            try {
+                const r = await apiFetch(`/api/tokens/${id}`, { method: 'DELETE' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadTokens();
+            } catch (e) { alert('Could not revoke token: ' + e.message); }
+        }
+
         // Keyboard shortcut '/' to focus search
         document.addEventListener('keydown', e => {
             if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
                 e.preventDefault();
                 document.getElementById('globalFilter').focus();
             }
+        });
+        document.getElementById('chatInput').addEventListener('keydown', e => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendChat(); }
         });
 
         (function setupDrop() {
@@ -2062,11 +2882,18 @@
             drop.addEventListener('drop', e => { if (e.dataTransfer.files[0]) analyzePcap(e.dataTransfer.files[0]); });
         })();
 
-        fetchStats();
-        fetchAIAnalysis();
-        loadJobs();
-        setInterval(fetchStats, REFRESH_INTERVAL);
-        setInterval(fetchAIAnalysis, AI_REFRESH_INTERVAL);
+        (async function initDashboard() {
+            await loadSession();
+            connectEvents();
+            fetchStats();
+            fetchAIAnalysis();
+            loadJobs();
+            setInterval(fetchStats, REFRESH_INTERVAL);
+            setInterval(fetchAIAnalysis, AI_REFRESH_INTERVAL);
+            setInterval(() => {
+                if (document.getElementById('view-detections').classList.contains('active')) loadDetections();
+            }, 10000);
+        })();
     </script>
 </body>
 

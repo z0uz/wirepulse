@@ -7,11 +7,33 @@ import traceback
 from scapy.all import sniff, PcapReader, IPv6, IP, TCP, UDP, DNS, DNSQR, DNSRR, Raw, Ether, ARP, ICMP, srp, RadioTap, Dot11, Dot11Beacon, Dot11ProbeReq, Dot11ProbeResp, Dot11AssoReq, Dot11AssoResp, Dot11Elt
 import socket
 import threading
+import uuid
 
 from netmon.config import ALERT_COOLDOWN, MAX_CONNECTIONS, MAX_DNS_PER_IP, SCAN_PORT_THRESHOLD, SCAN_WINDOW
 from netmon.state import monitor_data
+from netmon import config
 
 log = logging.getLogger('netmon.capture')
+
+# Global capture control shared by the CLI, dashboard API and replay mode
+capture_state = {'paused': False, 'monitor': None}
+
+
+def is_paused():
+    return bool(capture_state['paused'])
+
+
+def set_paused(value):
+    capture_state['paused'] = bool(value)
+    return capture_state['paused']
+
+
+def get_active_monitor():
+    return capture_state.get('monitor')
+
+
+DNS_QTYPES = {1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 10: 'NULL', 12: 'PTR', 15: 'MX', 16: 'TXT',
+              28: 'AAAA', 33: 'SRV', 255: 'ANY'}
 
 
 def record_error(packet, exc):
@@ -34,7 +56,8 @@ def record_error(packet, exc):
         log.warning('%d packet processing errors so far; latest: %s at %s', n, entry['error'], where)
 from netmon.services import ActivityAnalyzer, ServiceMapper
 from netmon.rdns import reverse_dns
-from netmon import enrich, store
+from netmon import enrich, store, events
+from netmon.detections import DetectionEngine, set_active_engine
 from netmon.secrets_audit import scan_packet_for_leaks
 from netmon.streams import HTTP_START, StreamAssembler
 
@@ -106,7 +129,7 @@ class ARPScanner:
         self.running = False
 
 class AdvancedPacketMonitor:
-    def __init__(self, interface=None):
+    def __init__(self, interface=None, bpf=None, rule_paths=None):
         self.syn_tracker = defaultdict(dict)
         self.alert_last = {}
         self.arp_table = {}
@@ -114,8 +137,14 @@ class AdvancedPacketMonitor:
         self.replay = False
         self.streams = StreamAssembler()
         self.interface = interface
+        self.bpf = bpf if bpf is not None else config.BPF
         self.packet_count = 0
         self.my_ip = self.get_my_ip()
+        # Stateful behavioral detectors + YAML rules (see netmon/detections.py)
+        self.engine = DetectionEngine(rule_paths=rule_paths) if config.DETECTIONS else None
+        if self.engine is not None:
+            set_active_engine(self.engine)
+        capture_state['monitor'] = self
     
     @staticmethod
     def get_my_ip_static():
@@ -297,6 +326,8 @@ class AdvancedPacketMonitor:
     def process_packet(self, packet):
         """Process each packet with detailed analysis"""
         try:
+            if capture_state['paused']:
+                return
             self.packet_count += 1
             timestamp = datetime.fromtimestamp(float(packet.time)) if self.replay else datetime.now()
             with monitor_data['lock']:
@@ -556,6 +587,11 @@ class AdvancedPacketMonitor:
                     http_heads, sni = self.streams.feed(
                         (packet_info['src_ip'], tcp.sport, packet_info['dst_ip'], tcp.dport),
                         tcp.seq, bytes(payload), str(tcp.flags))
+                    tls_info = self.streams.last_tls
+                    if tls_info:
+                        packet_info['details']['tls'] = tls_info
+                        if not sni:
+                            sni = tls_info.get('sni') or ''
 
                     # HTTP analysis - capture FULL details (any port)
                     for head in http_heads:
@@ -760,6 +796,7 @@ class AdvancedPacketMonitor:
                         query = packet[DNSQR].qname.decode('utf-8', errors='ignore').rstrip('.')
                         packet_info['details']['query'] = query
                         packet_info['details']['type'] = 'Query'
+                        packet_info['details']['qtype'] = DNS_QTYPES.get(int(packet[DNSQR].qtype), str(packet[DNSQR].qtype))
                         packet_info['content_type'] = 'DNS Query'
                         
                         with monitor_data['lock']:
@@ -819,6 +856,10 @@ class AdvancedPacketMonitor:
                                 })
                     else:  # Response
                         packet_info['details']['type'] = 'Response'
+                        packet_info['details']['rcode'] = int(dns.rcode)
+                        packet_info['details']['rcode_name'] = 'NXDOMAIN' if int(dns.rcode) == 3 else ''
+                        if packet.haslayer(DNSQR) and getattr(packet[DNSQR], 'qname', None):
+                            packet_info['details']['query'] = packet[DNSQR].qname.decode('utf-8', errors='ignore').rstrip('.')
                         packet_info['content_type'] = 'DNS Response'
                         
                         # Extract answers
@@ -847,6 +888,8 @@ class AdvancedPacketMonitor:
                     'type': packet[ICMP].type,
                     'code': packet[ICMP].code
                 }
+                if packet.haslayer(Raw):
+                    packet_info['payload_size'] = len(packet[Raw].load)
                 
                 with monitor_data['lock']:
                     monitor_data['stats']['icmp'] += 1
@@ -897,12 +940,13 @@ class AdvancedPacketMonitor:
                         conn['flags'].append(packet_info['details']['flags'])
                         del conn['flags'][:-100]
                 
-                # Security alerts
-                alerts = self.detect_suspicious_activity(packet_info)
+                # Security alerts (legacy fallback when the detection engine is disabled)
+                alerts = [] if self.engine is not None else self.detect_suspicious_activity(packet_info)
 
                 # Defensive cleartext secret / credential leak audit (strictly redacted)
                 raw_payload = bytes(packet[Raw].load) if packet.haslayer(Raw) else None
                 now = time.time()
+                new_leaks = []
                 for leak in scan_packet_for_leaks(packet_info, raw_payload):
                     dedupe = ('secret', leak['kind'], leak['src_ip'], leak['dst_ip'], leak['location'])
                     if self._alert_once(dedupe, now):
@@ -910,20 +954,48 @@ class AdvancedPacketMonitor:
                         leak['packet_id'] = packet_info['id']
                         monitor_data['secret_leaks'].append(leak)
                         monitor_data['stats']['secret_leaks'] += 1
-                        target = leak['host'] or f"{leak['dst_ip']}:{leak['dst_port']}"
-                        alerts.append({
-                            'type': 'Cleartext Secret Exposure',
-                            'severity': leak['severity'],
-                            'message': (
-                                f"{leak['kind']} from {leak['src_ip']} to {target} "
-                                f"({leak['location']}: {leak['redacted_detail']})"
-                            ),
-                        })
+                        new_leaks.append(leak)
+                        if self.engine is None:
+                            target = leak['host'] or f"{leak['dst_ip']}:{leak['dst_port']}"
+                            alerts.append({
+                                'type': 'Cleartext Secret Exposure',
+                                'severity': leak['severity'],
+                                'message': (
+                                    f"{leak['kind']} from {leak['src_ip']} to {target} "
+                                    f"({leak['location']}: {leak['redacted_detail']})"
+                                ),
+                            })
 
+            # Behavioral detection engine + YAML rules (outside the state lock: notifications never block capture)
+            if self.engine is not None:
+                extra_events = []
+                for leak in new_leaks:
+                    target = leak['host'] or f"{leak['dst_ip']}:{leak['dst_port']}"
+                    extra_events.append({
+                        'type': 'credential_exposure', 'src': leak['src_ip'], 'dst': leak['dst_ip'],
+                        'dport': leak.get('dst_port', ''), 'kind': leak['kind'], 'severity': leak['severity'],
+                        'location': leak['location'], 'redacted_detail': leak['redacted_detail'],
+                        'remediation': leak.get('remediation', ''), 'target': target,
+                    })
+                try:
+                    rule_alerts = self.engine.evaluate(packet_info, raw_payload, now=now, extra_events=extra_events)
+                except Exception:
+                    log.exception('detection engine failed')
+                    rule_alerts = []
+                alerts.extend(rule_alerts)
+
+            if alerts:
+                with monitor_data['lock']:
+                    for alert in alerts:
+                        alert.setdefault('uid', uuid.uuid4().hex[:16])
+                        alert.setdefault('status', 'new')
+                        alert.setdefault('timestamp', timestamp.isoformat())
+                        monitor_data['alerts'].append(alert)
+                        store.enqueue('alert', alert)
                 for alert in alerts:
-                    alert['timestamp'] = timestamp.isoformat()
-                    monitor_data['alerts'].append(alert)
-                    store.enqueue('alert', alert)
+                    events.bus.publish('alert', alert)
+            for leak in new_leaks:
+                events.bus.publish('secret_leak', leak)
         
         except Exception as e:
             # Keep capturing, but record the failure so decoding bugs are visible
@@ -934,11 +1006,10 @@ class AdvancedPacketMonitor:
         print(f"[+] Starting advanced packet capture on {self.interface or 'default interface'}...")
         print(f"[+] Local IP: {self.my_ip}")
         try:
-            sniff(
-                iface=self.interface,
-                prn=self.process_packet,
-                store=False
-            )
+            kwargs = {'iface': self.interface, 'prn': self.process_packet, 'store': False}
+            if self.bpf:
+                kwargs['filter'] = self.bpf
+            sniff(**kwargs)
         except Exception as e:
             print(f"[!] Error: {e}")
 

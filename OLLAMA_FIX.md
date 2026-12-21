@@ -1,91 +1,41 @@
-# 🤖 Ollama Timeout Fix
+# Ollama Troubleshooting
 
-## Problem
+Older versions of NetMon timed out after 15 seconds with:
+
 ```
 AI analysis error: HTTPConnectionPool(host='localhost', port=11434): Read timed out. (read timeout=15)
 ```
 
-## ✅ Fixed!
+This is fixed in the current release:
 
-I've made these improvements:
+- **Timeout** is now `NETMON_LLM_TIMEOUT` (default **120 seconds**), configurable per deployment.
+- **Prompts are compact** (metadata summary, `NETMON_LLM_MAX_TOKENS` default 800) so small local
+  models respond faster.
+- **Errors are reported cleanly** — `/api/chat` returns `503` with the provider error instead of
+  hanging, and `GET /api/ai/status` shows `available`, `error` and call statistics.
+- **Model fallback**: the default is `qwen2.5-coder:3b`; set `OLLAMA_MODEL` (or
+  `NETMON_LLM_MODEL`) to any model you have pulled.
 
-### 1. **Increased Timeout**
-- Changed from 15 seconds to 60 seconds
-- Gives the AI more time to respond
+## If the model is still slow
 
-### 2. **Simplified Prompt**
-- Reduced prompt complexity
-- Faster AI processing
-- Limited response to 200 tokens
-
-### 3. **Better Error Messages**
-- Now shows helpful messages instead of errors
-- Suggests using faster models
-
----
-
-## 🚀 Recommended: Use a Faster Model
-
-Your current model `qwen3-coder:480b-cloud` is very large and slow.
-
-### **Switch to a faster model:**
+Large models such as `qwen3-coder:480b-cloud` are not suitable for real-time summaries. Pull a
+smaller model:
 
 ```bash
-# Pull a faster model
-ollama pull llama2:7b
-
-# Or even faster
-ollama pull tinyllama
+ollama pull qwen2.5-coder:3b     # default recommendation
+ollama pull llama3.2:3b          # alternative
+ollama pull qwen2.5:0.5b         # fastest, for low-RAM machines
 ```
 
-### **Update the monitor to use it:**
+Then set `OLLAMA_MODEL` (or `llm.model` in `netmon.yaml`) and restart NetMon.
 
-Edit `advanced_packet_monitor.py` line 67:
-```python
-self.model = 'llama2:7b'  # Change from 'qwen3-coder:480b-cloud'
-```
+## Check Ollama is reachable
 
-Then restart:
 ```bash
-sudo pkill -f advanced_packet
-sudo ./start_complete_monitor.sh
+curl -s http://localhost:11434/api/tags
 ```
 
----
+If Ollama runs on another host or port, set `OLLAMA_URL=http://host:11434` or
+`NETMON_LLM_BASE_URL=http://host:11434`.
 
-## 📊 Model Comparison
-
-| Model | Size | Speed | Quality |
-|-------|------|-------|---------|
-| `tinyllama` | 637MB | ⚡⚡⚡ Very Fast | ⭐⭐ Basic |
-| `llama2:7b` | 3.8GB | ⚡⚡ Fast | ⭐⭐⭐ Good |
-| `mistral` | 4.1GB | ⚡⚡ Fast | ⭐⭐⭐⭐ Great |
-| `qwen3-coder:480b-cloud` | 480GB | 🐌 Very Slow | ⭐⭐⭐⭐⭐ Excellent |
-
-**Recommendation:** Use `llama2:7b` for best balance of speed and quality.
-
----
-
-## 🔧 Alternative: Disable AI Analysis
-
-If you don't want AI analysis, just ignore the timeout message. The rest of the monitor works perfectly without it!
-
-The AI corner will show:
-```
-⏱️ AI analysis timed out. Model is slow. 
-Try a faster model like "llama2:7b"
-```
-
-Everything else continues to work normally.
-
----
-
-## ✅ Current Status
-
-With the fixes:
-- ✅ Timeout increased to 60 seconds
-- ✅ Prompt simplified for faster response
-- ✅ Better error messages
-- ✅ Response limited to 200 tokens (faster)
-
-The AI should work now, but if it still times out, switch to a faster model!
+For full AI setup (Ollama, OpenAI-compatible, Anthropic, Gemini) see [AI_SETUP.md](AI_SETUP.md).

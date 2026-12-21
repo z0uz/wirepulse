@@ -76,13 +76,17 @@ This network monitoring tool is designed for **legitimate network administration
    ```bash
    # Review the code before running with sudo
    # Only run on trusted networks
-   sudo python3 network_monitor.py
+   sudo python3 advanced_packet_monitor.py -i eth0
    ```
 
 2. **Web Dashboard Security**
    - By default, the dashboard binds to 127.0.0.1 (this machine only)
-   - With `--host 0.0.0.0` it requires a password (`--password` / `NETMON_PASSWORD`, or a random one printed at startup)
-   - Don't expose it to the internet; Basic auth is not encrypted, so use a VPN or an HTTPS reverse proxy for remote access
+   - With `--host 0.0.0.0` it requires a password (`--password` / `NETMON_PASSWORD` / `NETMON_PASSWORD_HASH`, or a random one printed at startup)
+   - Prefer hashed passwords: `NETMON_PASSWORD_HASH` (PBKDF2, see `docs/DEPLOYMENT.md`) so the plaintext is not kept in the environment
+   - Don't expose it to the internet without TLS: use `--tls-cert`/`--tls-key` or an HTTPS reverse proxy (see `docs/DEPLOYMENT.md`), since HTTP Basic auth is not encrypted on its own
+   - Use the login page (signed session cookie + CSRF token) for browser access and scoped **API tokens** (`nm_…`, stored as SHA-256 hashes, revocable) for automation instead of sharing the admin password
+   - Failed logins are rate-limited per IP (default 8 failures / 5 minutes, then HTTP 429). Tune with `NETMON_LOGIN_MAX_FAILURES`
+   - Set `NETMON_SECRET_KEY` explicitly so sessions survive restarts and are not tied to `DATA_DIR/session.key`
 
 3. **Network Isolation**
    - Run on a dedicated monitoring machine if possible
@@ -195,15 +199,72 @@ If you discover suspicious activity:
 
 ### Secure Configuration
 
-Settings come from environment variables (see `netmon/config.py`):
+Settings come from environment variables or a YAML/JSON config file (`--config FILE` / `NETMON_CONFIG`,
+see `netmon.example.yaml` and `docs/DEPLOYMENT.md`):
 
 ```bash
 export NETMON_HOST=127.0.0.1          # local-only dashboard (default)
 export NETMON_PASSWORD='long-random'  # required if you bind to the network
+export NETMON_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export NETMON_REPORT_TTL_HOURS=4      # delete uploaded-PCAP reports sooner
 export NETMON_PERSIST=0               # don't keep history on disk
 export MONITOR_KEEP_PACKETS=2000      # fewer packets kept in memory
 ```
+
+#### Dashboard & API authentication (v3)
+
+| Mechanism | Use case | Notes |
+|---|---|---|
+| Login page (`/login`) | Humans in a browser | Signed HMAC session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS), CSRF token required on mutations |
+| HTTP Basic auth | Legacy scripts / existing integrations | Still supported for backward compatibility; password is hashed in memory for login verification |
+| API tokens (`Authorization: Bearer nm_…` or `X-API-Key`) | Automation, CI, scripts | Only the SHA-256 hash is stored in SQLite; shown once at creation; revoke at any time from the dashboard or `DELETE /api/tokens/<id>` |
+| `--no-auth` / `NETMON_NO_AUTH=1` | Local-only debugging | Only answers to `localhost`/`127.0.0.1`; remote requests get 403 |
+
+Additional protections:
+
+- Cross-origin state-changing requests are rejected even in no-password mode.
+- Login failures are throttled per IP; repeated failures return `429` with `Retry-After`.
+- Security headers on every response: `Content-Security-Policy`, `X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- `GET /healthz` is unauthenticated (status only, no sensitive data). `GET /metrics` requires
+  authentication unless `NETMON_METRICS_PUBLIC=1`.
+- The `/login` `next` redirect only accepts same-site absolute paths (no open redirects).
+
+#### Data at rest
+
+- `$NETMON_DATA_DIR` (`~/.local/share/netmon`) holds `netmon.db`, uploaded-PCAP reports, the
+  session signing key (`session.key`, mode 0600) and downloaded blocklists/GeoIP databases.
+- Custom rules in `$NETMON_DATA_DIR/rules/` and the config file may contain notification webhook
+  URLs, SMTP credentials or LLM API keys. Restrict permissions (`chmod 600 netmon.yaml`).
+
+#### AI & notifications privacy
+
+- Only metadata summaries are sent to LLM providers (statistics, alert titles/messages, top
+  domains/connections). Raw payloads and credential values are never included; leak findings are
+  redacted before leaving the host.
+- For maximum privacy use a local Ollama model; cloud providers (OpenAI, Anthropic, Gemini)
+  receive the summary over HTTPS and are opt-in via configuration.
+- Notification payloads include alert titles, messages, IPs and rule metadata. Treat webhook URLs
+  as secrets.
+
+### Reporting a Vulnerability
+
+Please **do not** open a public issue for security vulnerabilities.
+
+- Preferred: use GitHub's [private vulnerability reporting](https://github.com/z0uz/advanced-packet-monitor/security/advisories/new)
+  for this repository.
+- Include: affected version/commit, reproduction steps or proof of concept, impact assessment and
+  any suggested fix.
+- Do not attach real packet captures or credentials; use `samples/demo.pcap` or synthetic data.
+- You can expect an initial response within a few days. Please allow time for a fix and release
+  before public disclosure. Credit will be given in the release notes unless you prefer otherwise.
+
+### Supported Versions
+
+| Version | Supported |
+|---|---|
+| 3.x | ✅ security fixes |
+| 2.x and older | ❌ upgrade to 3.x |
 
 ## Compliance Considerations
 

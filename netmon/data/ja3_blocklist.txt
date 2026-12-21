@@ -1,0 +1,7 @@
+# JA3 fingerprint blocklist for live TLS detection (NETMON-014).
+# Format: <32-char md5 ja3>,<label>      comments start with '#'
+# Find fingerprints with the PCAP Lab TLS section or https://ja3er.com
+# The entries below are widely published example fingerprints; validate them against your
+# own threat intelligence before relying on them in production.
+72a589da586844d7f0818ce684948eea,Cobalt Strike default profile (example)
+a0e9f5d64349fb13191bc781f81f42e1,Metasploit Meterpreter reverse_https (example)

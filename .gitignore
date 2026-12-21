@@ -14,3 +14,21 @@ reports/
 extracted/
 network_monitor_backup_*.tgz
 !samples/demo.pcap
+
+# Local configuration may contain passwords, webhook URLs and API keys
+netmon.yaml
+netmon.yml
+netmon.local.yaml
+*.env
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
+node_modules/

@@ -1,13 +1,28 @@
 """Command line entry point"""
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
 from threading import Thread
 
-from netmon import pcap_analyzer
-from netmon.capture import ARPScanner, AdvancedPacketMonitor
-from netmon import config, store
-from netmon.web import app, configure_auth
+
+def _preload_config():
+    """Pick up --config FILE from argv before netmon.config computes its constants."""
+    args = sys.argv[1:]
+    for i, arg in enumerate(args):
+        if arg == '--config' and i + 1 < len(args):
+            os.environ['NETMON_CONFIG'] = args[i + 1]
+            break
+        if arg.startswith('--config='):
+            os.environ['NETMON_CONFIG'] = arg.split('=', 1)[1]
+            break
+
+
+_preload_config()
+
+from netmon import __version__, config, pcap_analyzer, store  # noqa: E402
+from netmon.capture import ARPScanner, AdvancedPacketMonitor  # noqa: E402
+from netmon.web import AUTH, app, configure_auth  # noqa: E402
 
 
 def setup_logging(level='INFO'):
@@ -22,17 +37,17 @@ def setup_logging(level='INFO'):
     logging.getLogger('werkzeug').setLevel(logging.WARNING)
 
 
-def start_monitor(interface=None, replay=None, write=None):
+def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None):
     """Start packet monitor and ARP scanner in background"""
     store.start()
-    monitor = AdvancedPacketMonitor(interface=interface)
+    monitor = AdvancedPacketMonitor(interface=interface, bpf=bpf, rule_paths=rules)
     if write:
         from scapy.utils import PcapWriter
         monitor.packet_writer = PcapWriter(write, append=True, sync=True)
         print(f"[+] Saving captured packets to {write}")
     if replay:
         Thread(target=monitor.replay_file, args=(replay,), daemon=True).start()
-        return
+        return monitor
 
     # Start ARP Scanner
     scanner = ARPScanner(interface)
@@ -41,10 +56,40 @@ def start_monitor(interface=None, replay=None, write=None):
     # Start Packet Monitor
     capture_thread = Thread(target=monitor.start, daemon=True)
     capture_thread.start()
+    return monitor
+
+
+def serve(host, port, tls_cert='', tls_key='', server='auto'):
+    """Run the dashboard using Waitress (production), or Werkzeug when TLS is enabled."""
+    if tls_cert and tls_key:
+        from werkzeug.serving import make_server
+        print(f"[+] Serving with TLS (certificate: {tls_cert})")
+        srv = make_server(host, port, app, threaded=True, ssl_context=(tls_cert, tls_key))
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        return
+    mode = (server or config.SERVER or 'auto').lower()
+    if mode in ('auto', 'waitress'):
+        try:
+            from waitress import serve as waitress_serve
+        except ImportError:
+            if mode == 'waitress':
+                raise SystemExit('waitress is not installed (pip install waitress)')
+            waitress_serve = None
+        if waitress_serve is not None:
+            waitress_serve(app, host=host, port=port, threads=config.THREADS)
+            return
+    app.run(host=host, port=port, debug=False, threaded=True)
+
 
 def main():
     import argparse
-    import sys
+
+    if '--version' in sys.argv[1:] or '-V' in sys.argv[1:]:
+        print(f"Advanced Packet Monitor {__version__}")
+        return
 
     # Offline mode: full raw-text analysis of a capture file, no dashboard, no root needed
     if '--pcap' in sys.argv or any(a.startswith('--pcap=') for a in sys.argv):
@@ -55,47 +100,76 @@ def main():
         pcap_analyzer.run_cli(args, args.pcap)
         return
 
-    parser = argparse.ArgumentParser(description='Advanced Packet Monitor')
-    parser.add_argument('--interface', '-i', help='Network interface')
+    parser = argparse.ArgumentParser(description='Advanced Packet Monitor - live network security console')
+    parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
+    parser.add_argument('--config', metavar='FILE', help='YAML/JSON config file (also NETMON_CONFIG env var)')
+    parser.add_argument('--interface', '-i', default=config.INTERFACE or None, help='Network interface')
     parser.add_argument('--port', '-p', type=int, default=config.PORT, help=f'Web server port (default {config.PORT})')
     parser.add_argument('--host', default=config.HOST,
                         help=f'Web server bind address (default {config.HOST}; use 0.0.0.0 for remote access, which enables a password)')
-    parser.add_argument('--password', help='Dashboard password (or NETMON_PASSWORD); auto-generated for non-local binds')
+    parser.add_argument('--password', help='Dashboard password (or NETMON_PASSWORD / NETMON_PASSWORD_HASH); auto-generated for non-local binds')
     parser.add_argument('--no-auth', action='store_true', help='Disable the dashboard password (not recommended)')
     parser.add_argument('--pcap', metavar='FILE',
                         help='Analyze a pcap/pcapng file and print EVERYTHING as raw text (see --pcap --help)')
     parser.add_argument('--replay', metavar='FILE', help='Load a pcap/pcapng into the live dashboard instead of sniffing')
     parser.add_argument('--update-intel', action='store_true',
                         help='Download free threat blocklists and GeoIP/ASN databases, then exit')
-    parser.add_argument('--log-level', default='INFO', help='Logging level (DEBUG, INFO, WARNING)')
+    parser.add_argument('--log-level', default=config.LOG_LEVEL, help='Logging level (DEBUG, INFO, WARNING)')
     parser.add_argument('--write', '-w', metavar='FILE', help='Also save every captured packet to this pcap file')
+    parser.add_argument('--bpf', metavar='FILTER', default=config.BPF or None,
+                        help='Capture filter in tcpdump/BPF syntax (e.g. "tcp port 80 or udp port 53")')
+    parser.add_argument('--rules', action='append', metavar='PATH',
+                        help='Additional YAML rule file or directory (repeatable); custom rules may also live in DATA_DIR/rules')
+    parser.add_argument('--no-detections', action='store_true', help='Disable the behavioral/YAML detection engine')
+    parser.add_argument('--tls-cert', metavar='FILE', default=config.TLS_CERT or None, help='TLS certificate (PEM) to serve HTTPS')
+    parser.add_argument('--tls-key', metavar='FILE', default=config.TLS_KEY or None, help='TLS private key (PEM)')
+    parser.add_argument('--server', choices=('auto', 'waitress', 'werkzeug'), default=config.SERVER,
+                        help='WSGI server: auto (Waitress when installed, Werkzeug fallback), waitress or werkzeug')
 
     args = parser.parse_args()
+    if bool(args.tls_cert) != bool(args.tls_key):
+        parser.error('--tls-cert and --tls-key must be provided together')
+    if args.no_detections:
+        config.DETECTIONS = False
+    if args.bpf:
+        config.BPF = args.bpf
+    if args.tls_cert:
+        config.TLS_CERT, config.TLS_KEY = args.tls_cert, args.tls_key
+    if args.interface:
+        config.INTERFACE = args.interface
+    config.HOST, config.PORT = args.host, args.port
+    config.LOG_LEVEL = args.log_level
+
     setup_logging(args.log_level)
     if args.update_intel:
         from netmon import enrich
         enrich.update()
         return
 
-    print("\n" + "="*80)
-    print("Advanced Packet Monitor - Complete Network Analysis")
-    print("="*80)
+    print("\n" + "=" * 80)
+    print(f"Advanced Packet Monitor v{__version__} - Complete Network Analysis & Detection")
+    print("=" * 80)
 
-    start_monitor(interface=args.interface, replay=args.replay, write=args.write)
+    start_monitor(interface=args.interface, replay=args.replay, write=args.write, bpf=args.bpf, rules=args.rules)
 
     password = configure_auth(args.host, args.password, args.no_auth)
+    scheme = 'https' if (args.tls_cert and args.tls_key) else 'http'
     shown = 'localhost' if args.host in ('127.0.0.1', 'localhost', '::1') else args.host
-    print(f"[+] Web dashboard: http://{shown}:{args.port}")
+    print(f"[+] Web dashboard: {scheme}://{shown}:{args.port}")
     if password:
-        src = 'given' if (args.password or config.PASSWORD) else 'generated'
-        print(f"[+] Dashboard login: user '{config.USERNAME}', password ({src}): {password}")
+        if AUTH.get('hashed'):
+            print(f"[+] Dashboard login: user '{AUTH['user']}', password from NETMON_PASSWORD_HASH")
+        else:
+            src = 'given' if (args.password or config.PASSWORD) else 'generated'
+            print(f"[+] Dashboard login: user '{AUTH['user']}', password ({src}): {password}")
     elif args.host not in ('127.0.0.1', 'localhost', '::1'):
         print("[!] WARNING: dashboard is reachable from the network WITHOUT a password")
-    print("[+] PCAP analysis: open the PCAP tab in the dashboard, or run with --pcap FILE")
+    print("[+] PCAP analysis: open the PCAP Lab tab in the dashboard, or run with --pcap FILE")
     print("[+] Press Ctrl+C to stop")
-    print("="*80 + "\n")
+    print("=" * 80 + "\n")
 
-    app.run(host=args.host, port=args.port, debug=False, threaded=True)
+    serve(args.host, args.port, tls_cert=args.tls_cert or '', tls_key=args.tls_key or '', server=args.server)
 
-if __name__ == "__main__":
+
+if __name__ == '__main__':
     main()

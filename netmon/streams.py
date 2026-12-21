@@ -1,9 +1,16 @@
 """Lightweight live TCP reassembly: rebuilds HTTP headers and TLS ClientHellos that span several packets"""
+import hashlib
 import re
 import struct
 from collections import OrderedDict
 
 from netmon import config
+
+TLS_VERSION_NAMES = {0x0300: 'SSL3.0', 0x0301: 'TLS1.0', 0x0302: 'TLS1.1', 0x0303: 'TLS1.2', 0x0304: 'TLS1.3'}
+
+
+def _is_grease(value):
+    return (value & 0x0F0F) == 0x0A0A
 
 HTTP_START = re.compile(rb'^(GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH|CONNECT|TRACE|PROPFIND) [^ ]+ HTTP/1\.[01]\r?\n|^HTTP/1\.[01] \d{3}')
 CL_RE = re.compile(rb'\r\ncontent-length:\s*(\d+)', re.I)
@@ -29,13 +36,17 @@ class StreamAssembler:
         self.max_streams = max_streams or config.MAX_STREAMS
         self.max_buffer = max_buffer or config.MAX_STREAM_BUFFER
         self.dirs = OrderedDict()
+        self.last_tls = None   # parsed ClientHello dict from the most recent feed() call (if any)
 
     def __len__(self):
         return len(self.dirs)
 
     def feed(self, key, seq, payload, flags=''):
         """Add a TCP segment for direction `key` = (src, sport, dst, dport).
-        Returns (http_header_blocks, sni) newly completed by this segment."""
+        Returns (http_header_blocks, sni) newly completed by this segment.
+        When a TLS ClientHello completes, ``self.last_tls`` holds the parsed hello dict
+        (sni, version, ja3, alpn, cipher_count)."""
+        self.last_tls = None
         if 'R' in flags or 'F' in flags:
             d = self.dirs.pop(key, None)
             if d is None or not payload:
@@ -164,7 +175,75 @@ class StreamAssembler:
         rec = bytes(d.buf[:5 + rec_len])
         d.done = True
         d.buf = bytearray()
-        return sni_from_client_hello(rec)
+        hello = parse_client_hello(rec)
+        self.last_tls = hello
+        return hello.get('sni') if hello else None
+
+
+def parse_client_hello(rec):
+    """Parse a TLS record containing a ClientHello into SNI, version, JA3, ALPN and cipher count."""
+    try:
+        if len(rec) < 9 or rec[0] != 0x16 or rec[5] != 0x01:
+            return None
+        body_len = struct.unpack('!I', b'\x00' + rec[6:9])[0]
+        body = rec[9:9 + body_len]
+        p = 0
+        legacy_version = struct.unpack('!H', body[p:p + 2])[0]
+        p += 2 + 32                                   # version + random
+        sid_len = body[p]
+        p += 1 + sid_len
+        cs_len = struct.unpack('!H', body[p:p + 2])[0]
+        p += 2
+        ciphers = [struct.unpack('!H', body[i:i + 2])[0] for i in range(p, p + cs_len - 1, 2)]
+        p += cs_len
+        comp_len = body[p]
+        p += 1 + comp_len
+        extensions, groups, point_formats, alpn, supported, sni = [], [], [], [], [], ''
+        if p + 2 <= len(body):
+            ext_len = struct.unpack('!H', body[p:p + 2])[0]
+            p += 2
+            end = min(p + ext_len, len(body))
+            while p + 4 <= end:
+                et, ln = struct.unpack('!HH', body[p:p + 4])
+                ed = body[p + 4:p + 4 + ln]
+                extensions.append(et)
+                if et == 0 and len(ed) > 5:
+                    nl = struct.unpack('!H', ed[3:5])[0]
+                    sni = ed[5:5 + nl].decode('utf-8', errors='replace')
+                elif et == 10 and len(ed) >= 2:
+                    gl = struct.unpack('!H', ed[:2])[0]
+                    groups = [struct.unpack('!H', ed[i:i + 2])[0] for i in range(2, 2 + gl, 2)]
+                elif et == 11 and ed:
+                    point_formats = list(ed[1:1 + ed[0]])
+                elif et == 16 and len(ed) >= 2:
+                    q = 2
+                    while q < len(ed):
+                        alpn.append(ed[q + 1:q + 1 + ed[q]].decode('latin-1'))
+                        q += 1 + ed[q]
+                elif et == 43 and ed:
+                    supported = [struct.unpack('!H', ed[i:i + 2])[0] for i in range(1, 1 + ed[0], 2)]
+                p += 4 + ln
+    except (IndexError, struct.error, UnicodeError):
+        return None
+
+    def dash(values):
+        return '-'.join(str(x) for x in values if not _is_grease(x))
+
+    ja3_string = f"{legacy_version},{dash(ciphers)},{dash(extensions)},{dash(groups)},{dash(point_formats)}"
+    versions = [v for v in supported if not _is_grease(v)] or [legacy_version]
+    effective = max(versions)
+    return {
+        'type': 'ClientHello',
+        'sni': sni,
+        'version': TLS_VERSION_NAMES.get(effective, hex(effective)),
+        'legacy_version': TLS_VERSION_NAMES.get(legacy_version, hex(legacy_version)),
+        'ja3': hashlib.md5(ja3_string.encode()).hexdigest(),
+        'ja3_string': ja3_string,
+        'alpn': ','.join(alpn),
+        'cipher_count': len(ciphers),
+        'supported_versions': [TLS_VERSION_NAMES.get(v, hex(v)) for v in versions],
+    }
+
 
 def sni_from_client_hello(rec):
     """SNI from a full TLS record containing a ClientHello (None if absent/not a ClientHello)"""

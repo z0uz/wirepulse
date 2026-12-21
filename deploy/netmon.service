@@ -1,0 +1,42 @@
+[Unit]
+Description=Advanced Packet Monitor (NetMon) network security console
+Documentation=https://github.com/z0uz/advanced-packet-monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=netmon
+Group=netmon
+# Creates /var/lib/netmon owned by netmon (used as NETMON_DATA_DIR).
+StateDirectory=netmon
+StateDirectoryMode=0750
+
+# Adjust paths to your installation:
+#   /opt/netmon/app  = git clone of this repository
+#   /opt/netmon/venv = virtualenv with requirements.txt installed
+WorkingDirectory=/opt/netmon/app
+Environment=NETMON_DATA_DIR=/var/lib/netmon
+Environment=NETMON_HOST=127.0.0.1
+Environment=NETMON_PORT=9000
+# Put secrets (NETMON_PASSWORD, NETMON_SECRET_KEY, webhook URLs, LLM keys) here, mode 0600:
+EnvironmentFile=-/etc/netmon/netmon.env
+# Optional YAML config (also readable via NETMON_CONFIG in netmon.env):
+#   --config /etc/netmon/netmon.yaml
+ExecStart=/opt/netmon/venv/bin/python /opt/netmon/app/advanced_packet_monitor.py --config /etc/netmon/netmon.yaml -i eth0
+
+# Raw sockets for live capture without running as root.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/netmon
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
