@@ -3223,7 +3223,7 @@
         function wsHighlightBytes(off, len, el) {
             document.querySelectorAll('#wsTreePane .ws-tree-node.active').forEach(n => n.classList.remove('active'));
             if (el && el.classList) el.classList.add('active');
-            const cached = wsTreeCache[wsSelectedId];
+            const cached = wsTreeCache[`${wsActiveSession || 'live'}:${wsSelectedId}`];
             if (cached && cached.raw_hex) wsRenderHex(cached.raw_hex, off, len);
         }
 
