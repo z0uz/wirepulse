@@ -190,6 +190,8 @@ def _decode_chunked_stream(data, start):
             chunk_len = int(size_line, 16)
         except ValueError:
             break
+        if chunk_len < 0:
+            break
         pos = nl + 2
         if chunk_len == 0:
             # Skip optional trailer headers up to terminating CRLF
@@ -199,8 +201,13 @@ def _decode_chunked_stream(data, start):
             elif data[pos:pos + 2] == b'\r\n':
                 pos += 2
             break
-        out.extend(data[pos:pos + chunk_len])
-        pos += chunk_len
+        end_chunk = pos + chunk_len
+        if end_chunk > len(data):
+            out.extend(data[pos:])
+            pos = len(data)
+            break
+        out.extend(data[pos:end_chunk])
+        pos = end_chunk
         if data[pos:pos + 2] == b'\r\n':
             pos += 2
     return bytes(out), pos
