@@ -71,7 +71,7 @@ omit = ["netmon/cli.py", "netmon/pcap_analyzer.py"]
 
 [tool.ruff]
 line-length = 140
-target-version = "py39"
+target-version = "py310"
 exclude = [".git", "build", "dist", ".venv", "venv"]
 
 [tool.ruff.lint]
