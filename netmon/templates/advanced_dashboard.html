@@ -3480,6 +3480,29 @@
             } catch (_) {}
         }
 
+        function wsResetInspector() {
+            wsSelectedId = null;
+            wsCurrentRawBytes = [];
+            ['wsFollowBtn', 'wsOpenPktBtn', 'wsExplainBtn'].forEach(id => {
+                const b = document.getElementById(id);
+                if (b) b.disabled = true;
+            });
+            const expBox = document.getElementById('wsExplainBox');
+            if (expBox) expBox.style.display = 'none';
+            const drawer = document.getElementById('wsStreamDrawer');
+            if (drawer) drawer.style.display = 'none';
+            const tt = document.getElementById('wsTreeTitle');
+            if (tt) tt.textContent = 'Protocol Tree';
+            const ht = document.getElementById('wsHexTitle');
+            if (ht) ht.textContent = 'Frame Hex / ASCII';
+            const hr = document.getElementById('wsHexRange');
+            if (hr) hr.textContent = '';
+            const tp = document.getElementById('wsTreePane');
+            if (tp) tp.innerHTML = '<div class="empty-state">Select a packet above to inspect its protocol layers.</div>';
+            const hp = document.getElementById('wsHexPane');
+            if (hp) hp.innerHTML = '<div class="empty-state">Click any protocol layer or field to highlight its exact bytes.</div>';
+        }
+
         async function wsUploadWorkbenchPcap(input) {
             const f = input?.files?.[0];
             if (!f) return;
@@ -3493,6 +3516,7 @@
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
                 wsActiveSession = d.session.id;
                 wsTreeCache = {};
+                wsResetInspector();
                 await wsRefreshSessions();
                 await searchPackets();
             } catch (e) {
@@ -3504,8 +3528,8 @@
 
         function wsSwitchSession(sid) {
             wsActiveSession = sid || '';
-            wsSelectedId = null;
             wsTreeCache = {};
+            wsResetInspector();
             if (wsActiveSession) {
                 searchPackets();
             } else {
@@ -3617,8 +3641,8 @@
                 wsActiveSession = '';
                 const sel = document.getElementById('wsSessionSelect');
                 if (sel) sel.value = '';
-                packetSearchActive = false;
-                if (lastData) updateDashboard(lastData);
+                wsResetInspector();
+                clearPacketSearch();
             }
             showView('packets');
             wsSelectPacket(pid);
