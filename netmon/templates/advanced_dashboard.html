@@ -3125,7 +3125,8 @@
             document.getElementById('wsHexTitle').textContent = `Frame Hex / ASCII · Packet #${pid}`;
             document.getElementById('wsHexRange').textContent = '';
 
-            let data = wsTreeCache[pid];
+            const cacheKey = `${wsActiveSession || 'live'}:${pid}`;
+            let data = wsTreeCache[cacheKey];
             if (!data) {
                 document.getElementById('wsTreePane').innerHTML = '<div class="empty-state">Dissecting packet...</div>';
                 try {
@@ -3135,7 +3136,7 @@
                     const r = await apiFetch(treeUrl);
                     data = await r.json();
                     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-                    wsTreeCache[pid] = data;
+                    wsTreeCache[cacheKey] = data;
                 } catch (e) {
                     document.getElementById('wsTreePane').innerHTML = `<div class="empty-state">Dissection error: ${escapeHtml(e.message)}</div>`;
                     return;
