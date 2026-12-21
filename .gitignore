@@ -15,11 +15,31 @@ extracted/
 network_monitor_backup_*.tgz
 !samples/demo.pcap
 
-# Local configuration may contain passwords, webhook URLs and API keys
+# Local configuration and secrets may contain passwords, webhook URLs and API keys
 netmon.yaml
 netmon.yml
 netmon.local.yaml
 *.env
+.env.*
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+*.jks
+*.keystore
+session.key
+id_rsa*
+id_ecdsa*
+id_ed25519*
+.netrc
+.npmrc
+.pypirc
+*.kdbx
+known_devices.json
+*.db
+*.sqlite
+*.sqlite3
 
 # Tooling
 .pytest_cache/
