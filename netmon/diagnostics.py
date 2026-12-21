@@ -437,7 +437,7 @@ def build_io_graph(packets_info, raw_by_id, series_specs=None, bucket_sec=1.0, k
             {'name': 'All Traffic', 'filter': ''},
             {'name': 'HTTP/TLS', 'filter': 'http || tls'},
             {'name': 'DNS', 'filter': 'dns'},
-            {'name': 'TCP SYN/RST', 'filter': 'tcp.flags.syn == 1 || tcp.flags.rst == 1'},
+            {'name': 'TCP SYN/RST', 'filter': 'tcp.flags.syn == 1 || tcp.flags.reset == 1'},
         ]
     if not packets_info:
         return {'bucket_sec': bucket_sec, 'labels': [], 'series': []}

@@ -100,7 +100,7 @@ def test_interactive_pcap_workbench_ai_and_topology_endpoints():
                           base_url='http://localhost')
         assert raf.status_code == 200
         afd = raf.get_json()
-        assert afd['valid'] is True and 'tcp.flags.rst == 1' in afd['filter']
+        assert afd['valid'] is True and 'tcp.flags.reset == 1' in afd['filter']
 
         # AI explain packet (both live and workbench session)
         re1 = client.post('/api/ai/explain-packet', json={'packet_id': 2}, base_url='http://localhost')

@@ -283,7 +283,7 @@ def nl_to_display_filter_heuristic(prompt):
 
     # TCP flags
     if any(w in low for w in ('reset', 'rst')):
-        clauses.append('tcp.flags.rst == 1')
+        clauses.append('tcp.flags.reset == 1')
     if any(w in low for w in ('syn', 'port scan', 'handshake')):
         clauses.append('tcp.flags.syn == 1')
     if 'fin' in low:

@@ -1781,7 +1781,7 @@
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('http')">HTTP</button>
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('dns')">DNS</button>
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('tls')">TLS</button>
-                                    <button class="ws-preset-btn" onclick="wsApplyFilter('tcp.flags.syn == 1 || tcp.flags.rst == 1')">SYN/RST</button>
+                                    <button class="ws-preset-btn" onclick="wsApplyFilter('tcp.flags.syn == 1 || tcp.flags.reset == 1')">SYN/RST</button>
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('http.response.code >= 400 || dns.flags.rcode != 0')">Errors</button>
                                     <button class="ws-preset-btn" onclick="wsApplyFilter('arp')">ARP</button>
                                 </div>
@@ -1882,7 +1882,7 @@
                             <div style="display:flex;gap:6px;align-items:center;">
                                 <input class="input" type="text" id="ioSeries1" value="http || tls" placeholder="Series 2 filter" size="16">
                                 <input class="input" type="text" id="ioSeries2" value="dns" placeholder="Series 3 filter" size="12">
-                                <input class="input" type="text" id="ioSeries3" value="tcp.flags.syn == 1 || tcp.flags.rst == 1" placeholder="Series 4 filter" size="24">
+                                <input class="input" type="text" id="ioSeries3" value="tcp.flags.syn == 1 || tcp.flags.reset == 1" placeholder="Series 4 filter" size="24">
                                 <button class="icon-btn primary" onclick="loadIOGraph()">Plot</button>
                             </div>
                         </div>

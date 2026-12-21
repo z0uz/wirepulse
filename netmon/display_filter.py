@@ -43,7 +43,7 @@ FILTER_FIELDS = [
     {'name': 'tcp.flags.syn', 'type': 'bool', 'description': 'TCP SYN flag (1 or 0)'},
     {'name': 'tcp.flags.ack', 'type': 'bool', 'description': 'TCP ACK flag (1 or 0)'},
     {'name': 'tcp.flags.fin', 'type': 'bool', 'description': 'TCP FIN flag (1 or 0)'},
-    {'name': 'tcp.flags.rst', 'type': 'bool', 'description': 'TCP RST flag (1 or 0)'},
+    {'name': 'tcp.flags.reset', 'type': 'bool', 'description': 'TCP RST flag (1 or 0)'},
     {'name': 'tcp.flags.psh', 'type': 'bool', 'description': 'TCP PSH flag (1 or 0)'},
     {'name': 'tcp.flags.urg', 'type': 'bool', 'description': 'TCP URG flag (1 or 0)'},
     {'name': 'tcp.seq', 'type': 'uint', 'description': 'TCP sequence number'},
@@ -544,16 +544,17 @@ atexit.register(_cleanup_cache)
 
 
 def _cached_pcap_for(packets, raw_by_id):
-    """Write packets to a cached temp PCAP only when the packet ID sequence changes."""
+    """Write packets to a cached temp PCAP only when the packet sequence changes."""
     ordered_ids = tuple(p['id'] for p in packets)
+    cache_id = tuple((pid, id(raw_by_id[pid])) for pid in ordered_ids)
     with _CACHE_LOCK:
-        if _PCAP_CACHE['key'] == ordered_ids and _PCAP_CACHE['path'] and os.path.exists(_PCAP_CACHE['path']):
+        if _PCAP_CACHE['key'] == cache_id and _PCAP_CACHE['path'] and os.path.exists(_PCAP_CACHE['path']):
             return _PCAP_CACHE['path']
         old_path = _PCAP_CACHE.get('path')
         fd, tmp = tempfile.mkstemp(suffix='.pcap')
         os.close(fd)
         wrpcap(tmp, [raw_by_id[pid] for pid in ordered_ids])
-        _PCAP_CACHE['key'] = ordered_ids
+        _PCAP_CACHE['key'] = cache_id
         _PCAP_CACHE['path'] = tmp
         if old_path and old_path != tmp:
             try:
@@ -567,13 +568,22 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
     """Filter packet_info dicts by a Wireshark display filter.
 
     Returns ``(matched_packets, engine)`` where engine is ``'tshark'`` or ``'python'``.
-    Uses a result cache keyed by packet IDs + expression + keylog for <1ms repeated queries.
+    Uses a result cache keyed by packet IDs + expression + keylog + engine for <1ms repeated queries.
     """
     expr = (expr or '').strip()
     if not expr:
         return list(packets), 'none'
 
-    ids_key = (len(packets), packets[0].get('id') if packets else None, packets[-1].get('id') if packets else None)
+    tshark = shutil.which('tshark')
+    can_use_tshark = bool(tshark) and bool(packets) and all(p.get('id') in raw_by_id for p in packets)
+
+    ids_key = (
+        len(packets),
+        packets[0].get('id') if packets else None,
+        packets[-1].get('id') if packets else None,
+        id(packets[0]) if packets else None,
+        can_use_tshark,
+    )
     cache_key = (ids_key, expr, keylog_path or '')
     with _CACHE_LOCK:
         cached = _FILTER_RESULT_CACHE.get(cache_key)
@@ -581,8 +591,6 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
         matched_ids, eng = cached
         return [p for p in packets if p.get('id') in matched_ids], eng
 
-    tshark = shutil.which('tshark')
-    can_use_tshark = bool(tshark) and bool(packets) and all(p.get('id') in raw_by_id for p in packets)
     if can_use_tshark:
         try:
             tmp = _cached_pcap_for(packets, raw_by_id)
