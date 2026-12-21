@@ -576,7 +576,7 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
 
     tshark = shutil.which('tshark')
     raw_pkts = [p for p in packets if p.get('id') in raw_by_id]
-    can_use_tshark = bool(tshark) and bool(raw_pkts)
+    can_use_tshark = bool(tshark) and bool(raw_pkts) and not ('frame.number' in expr and len(raw_pkts) != len(packets))
 
     ids_key = (
         len(packets),
