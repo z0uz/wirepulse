@@ -58,7 +58,8 @@ from netmon.services import ActivityAnalyzer, ServiceMapper
 from netmon.rdns import reverse_dns
 from netmon import enrich, store, events
 from netmon.detections import DetectionEngine, set_active_engine
-from netmon.secrets_audit import scan_packet_for_leaks
+from netmon.secrets_audit import (REDACTED_PAYLOAD_NOTICE, redact_http_headers, redact_path,
+                                  scan_packet_for_leaks)
 from netmon.streams import HTTP_START, StreamAssembler
 
 
@@ -307,10 +308,10 @@ class AdvancedPacketMonitor:
                 return {
                     'type': 'request',
                     'method': first[0],
-                    'path': first[1] if len(first) > 1 else '/',
+                    'path': redact_path(first[1] if len(first) > 1 else '/'),
                     'host': low.get('host', 'unknown'),
                     'user_agent': low.get('user-agent', 'unknown'),
-                    'headers': headers
+                    'headers': redact_http_headers(headers)
                 }
             return {
                 'type': 'response',
@@ -318,7 +319,7 @@ class AdvancedPacketMonitor:
                 'reason': first[2] if len(first) > 2 else '',
                 'content_type': low.get('content-type', 'unknown'),
                 'server': low.get('server', ''),
-                'headers': headers
+                'headers': redact_http_headers(headers)
             }
         except Exception:
             return None
@@ -947,7 +948,13 @@ class AdvancedPacketMonitor:
                 raw_payload = bytes(packet[Raw].load) if packet.haslayer(Raw) else None
                 now = time.time()
                 new_leaks = []
-                for leak in scan_packet_for_leaks(packet_info, raw_payload):
+                packet_leaks = scan_packet_for_leaks(packet_info, raw_payload)
+                if packet_leaks and (packet_info.get('payload') or packet_info.get('hex_dump')):
+                    # Never keep raw cleartext credentials in the in-memory packet buffer / API.
+                    packet_info['payload'] = REDACTED_PAYLOAD_NOTICE
+                    packet_info['hex_dump'] = None
+                    packet_info['payload_redacted'] = True
+                for leak in packet_leaks:
                     dedupe = ('secret', leak['kind'], leak['src_ip'], leak['dst_ip'], leak['location'])
                     if self._alert_once(dedupe, now):
                         leak['timestamp'] = timestamp.isoformat()

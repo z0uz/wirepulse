@@ -10,7 +10,9 @@ metadata (type, source/destination, field/location, and remediation guidance)
 is emitted.
 """
 import re
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+REDACTED_PAYLOAD_NOTICE = '[REDACTED: cleartext credential material withheld — see Secret Audit]'
 
 # High-confidence secret token signatures (checked only on unencrypted payloads)
 SECRET_PATTERNS = [
@@ -102,6 +104,59 @@ BODY_KV_RE = re.compile(
     r'["\']?(?P<val>[^&\s"\',;}{]{3,}))',
     re.I,
 )
+
+def _matches_secret_pattern(value):
+    text = '' if value is None else str(value)
+    if not text:
+        return False
+    return any(pattern.search(text) for _kind, _sev, pattern, _rem in SECRET_PATTERNS)
+
+
+def redact_header_value(name, value):
+    """Return a display/storage-safe header value (raw credentials never kept in memory)."""
+    low = (name or '').lower()
+    text = '' if value is None else str(value)
+    if low in SENSITIVE_HEADERS:
+        if low in ('authorization', 'proxy-authorization') and ' ' in text:
+            scheme = text.split(' ', 1)[0]
+            if scheme:
+                return f'{scheme} [REDACTED]'
+        return '[REDACTED]'
+    if low in ('cookie', 'set-cookie'):
+        return '[REDACTED]'
+    if _matches_secret_pattern(text):
+        return '[REDACTED]'
+    return text
+
+
+def redact_http_headers(headers):
+    """Copy HTTP headers with sensitive values (auth, cookies, API keys, tokens) masked."""
+    if not isinstance(headers, dict):
+        return headers
+    return {name: redact_header_value(name, value) for name, value in headers.items()}
+
+
+def redact_path(path):
+    """Mask sensitive query-parameter values and embedded tokens in an HTTP request path."""
+    text = '' if path is None else str(path)
+    if '?' not in text:
+        return text
+    base, _, query = text.partition('?')
+    fragment = ''
+    if '#' in query:
+        query, fragment = query.split('#', 1)
+        fragment = '#' + fragment
+    parts = []
+    for part in query.split('&'):
+        if not part:
+            continue
+        key, sep, value = part.partition('=')
+        if sep and value and (SENSITIVE_FIELD_RE.match(unquote(key)) or _matches_secret_pattern(unquote(value))):
+            parts.append(f'{key}=[REDACTED]')
+        else:
+            parts.append(part)
+    return f'{base}?{"&".join(parts)}{fragment}'
+
 
 # Cleartext auth headers in HTTP
 SENSITIVE_HEADERS = {
@@ -225,6 +280,62 @@ def _make_finding(packet_info, kind, severity, location, redacted_detail, remedi
     }
 
 
+_RAW_HTTP_HEADER_RE = re.compile(
+    r'(?im)^(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|x-access-token|'
+    r'x-csrf-token|cookie|set-cookie)\s*:\s*(\S.*)$'
+)
+_RAW_HTTP_REQUEST_RE = re.compile(r'(?im)^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)\s+(\S+)')
+_RAW_HTTP_HOST_RE = re.compile(r'(?im)^host\s*:\s*(\S+)')
+
+
+def _header_finding(packet_info, hname, hval, host=''):
+    hlow = hname.lower()
+    if not hval:
+        return None
+    if hlow in SENSITIVE_HEADERS:
+        scheme = hval.split(' ', 1)[0] if hlow in ('authorization', 'proxy-authorization') and ' ' in hval else ''
+        if scheme.lower() == 'basic':
+            return _make_finding(
+                packet_info,
+                'HTTP Basic Auth (Cleartext)',
+                'high',
+                f'Header: {hname}',
+                f'{hname}: Basic [REDACTED]',
+                'Switch this service to HTTPS/TLS immediately and rotate the exposed password.',
+                host=host,
+            )
+        if scheme.lower() in ('bearer', 'token', 'digest'):
+            return _make_finding(
+                packet_info,
+                f'HTTP {scheme.title()} Auth (Cleartext)',
+                'high',
+                f'Header: {hname}',
+                f'{hname}: {scheme} [REDACTED]',
+                'Transmit auth tokens only over HTTPS/TLS and revoke the exposed token.',
+                host=host,
+            )
+        return _make_finding(
+            packet_info,
+            'Cleartext Auth/API Key Header',
+            'high',
+            f'Header: {hname}',
+            f'{hname}: [REDACTED]',
+            'Move this API call to HTTPS/TLS and rotate the exposed credential.',
+            host=host,
+        )
+    if hlow in ('cookie', 'set-cookie'):
+        return _make_finding(
+            packet_info,
+            'Session Cookie Over HTTP',
+            'medium',
+            f'Header: {hname}',
+            f'{hname}: [REDACTED]',
+            'Serve cookies only over HTTPS with the Secure and HttpOnly attributes enabled.',
+            host=host,
+        )
+    return None
+
+
 def _looks_encrypted(packet_info, raw_payload):
     if packet_info.get('protocol') in ENCRYPTED_PROTOCOLS:
         return True
@@ -274,49 +385,9 @@ def scan_packet_for_leaks(packet_info, raw_payload=None):
         host = http_info.get('host', '')
         headers = http_info.get('headers') or {}
         for hname, hval in headers.items():
-            hlow = hname.lower()
-            if hlow in SENSITIVE_HEADERS and hval:
-                scheme = hval.split(' ', 1)[0] if hlow in ('authorization', 'proxy-authorization') and ' ' in hval else ''
-                if scheme.lower() == 'basic':
-                    add(_make_finding(
-                        packet_info,
-                        'HTTP Basic Auth (Cleartext)',
-                        'high',
-                        f'Header: {hname}',
-                        f'{hname}: Basic [REDACTED]',
-                        'Switch this service to HTTPS/TLS immediately and rotate the exposed password.',
-                        host=host,
-                    ))
-                elif scheme.lower() in ('bearer', 'token', 'digest'):
-                    add(_make_finding(
-                        packet_info,
-                        f'HTTP {scheme.title()} Auth (Cleartext)',
-                        'high',
-                        f'Header: {hname}',
-                        f'{hname}: {scheme} [REDACTED]',
-                        'Transmit auth tokens only over HTTPS/TLS and revoke the exposed token.',
-                        host=host,
-                    ))
-                else:
-                    add(_make_finding(
-                        packet_info,
-                        'Cleartext Auth/API Key Header',
-                        'high',
-                        f'Header: {hname}',
-                        f'{hname}: [REDACTED]',
-                        'Move this API call to HTTPS/TLS and rotate the exposed credential.',
-                        host=host,
-                    ))
-            elif hlow in ('cookie', 'set-cookie') and hval:
-                add(_make_finding(
-                    packet_info,
-                    'Session Cookie Over HTTP',
-                    'medium',
-                    f'Header: {hname}',
-                    f'{hname}: [REDACTED]',
-                    'Serve cookies only over HTTPS with the Secure and HttpOnly attributes enabled.',
-                    host=host,
-                ))
+            finding = _header_finding(packet_info, hname, hval, host=host)
+            if finding:
+                add(finding)
 
         # Check URL query parameters for sensitive names
         path = http_info.get('path') or ''
@@ -349,6 +420,32 @@ def scan_packet_for_leaks(packet_info, raw_payload=None):
 
     if not text:
         return findings
+
+    # Raw HTTP header block / request line without parsed http_info (e.g. a split or duplicate
+    # TCP segment) still carries credentials that must be detected and withheld.
+    if http_info is None:
+        raw_host_match = _RAW_HTTP_HOST_RE.search(text)
+        raw_host = raw_host_match.group(1) if raw_host_match else ''
+        for m in _RAW_HTTP_HEADER_RE.finditer(text):
+            finding = _header_finding(packet_info, m.group(1), m.group(2).strip(), host=raw_host)
+            if finding:
+                add(finding)
+        req = _RAW_HTTP_REQUEST_RE.search(text)
+        if req and '?' in req.group(1):
+            try:
+                for param, val in parse_qsl(urlsplit(req.group(1)).query, keep_blank_values=False):
+                    if SENSITIVE_FIELD_RE.match(param) and val:
+                        add(_make_finding(
+                            packet_info,
+                            'Sensitive Parameter in Cleartext URL',
+                            'high',
+                            f'Query param: {param}',
+                            f'?{param}=[REDACTED]',
+                            'Never pass secrets in URLs; use HTTPS and send credentials in encrypted request bodies/headers.',
+                            host=raw_host,
+                        ))
+            except Exception:
+                pass
 
     # Check cleartext legacy protocol auth commands
     if dport in CLEARTEXT_PROTO_AUTH:

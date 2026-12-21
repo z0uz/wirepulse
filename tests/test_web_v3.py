@@ -423,6 +423,21 @@ def test_security_headers_and_cross_origin(client):
     assert r.status_code == 403
 
 
+def test_origin_null_form_post_not_blocked(authed_client):
+    # Browsers send `Origin: null` for form submissions under a strict Referrer-Policy;
+    # this must not be mistaken for a cross-origin attack (regression for the login form).
+    c = authed_client
+    r = c.post('/login', base_url='http://localhost', headers={'Origin': 'null'},
+               data={'username': 'admin', 'password': 'wrong'})
+    assert r.status_code == 401
+    assert 'Invalid username or password' in r.get_data(as_text=True)
+
+
+def test_referrer_policy_is_same_origin(client):
+    r = client.get('/', base_url='http://localhost')
+    assert r.headers['Referrer-Policy'] == 'same-origin'
+
+
 def test_event_bus_and_sse_formatting():
     q = events.bus.subscribe()
     try:

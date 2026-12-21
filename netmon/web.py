@@ -130,10 +130,13 @@ def _csrf_from_request():
 def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
-    # Cross-origin state-changing requests are always blocked (even in no-password mode)
+    # Cross-origin state-changing requests are always blocked (even in no-password mode).
+    # Browsers send `Origin: null` for form submissions under a strict Referrer-Policy
+    # (e.g. no-referrer) or from opaque origins; that carries no cross-origin signal, so it
+    # is allowed through here and is still protected by the CSRF-token check below.
     if request.method not in ('GET', 'HEAD', 'OPTIONS'):
         origin = request.headers.get('Origin')
-        if origin and origin.split('://', 1)[-1] != request.host:
+        if origin and origin != 'null' and origin.split('://', 1)[-1] != request.host:
             return jsonify({'error': 'cross-origin request blocked'}), 403
     path = request.path
     if path in PUBLIC_PATHS:
@@ -163,7 +166,7 @@ def _check_access():
 def _security_headers(resp):
     resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
     resp.headers.setdefault('X-Frame-Options', 'DENY')
-    resp.headers.setdefault('Referrer-Policy', 'no-referrer')
+    resp.headers.setdefault('Referrer-Policy', 'same-origin')
     resp.headers.setdefault('Content-Security-Policy', CSP)
     if resp.mimetype != 'text/event-stream':
         resp.headers.setdefault('Cache-Control', 'no-store')

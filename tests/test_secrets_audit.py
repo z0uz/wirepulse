@@ -4,7 +4,8 @@ from scapy.all import Ether, IP, Raw, TCP
 
 from netmon import web
 from netmon.capture import AdvancedPacketMonitor
-from netmon.secrets_audit import compute_hygiene_posture, scan_packet_for_leaks
+from netmon.secrets_audit import (REDACTED_PAYLOAD_NOTICE, compute_hygiene_posture, redact_http_headers,
+                                  redact_path, scan_packet_for_leaks)
 from netmon.state import monitor_data
 
 
@@ -121,6 +122,89 @@ def test_expanded_patterns_and_protocols_redacted():
     snmp_findings = scan_packet_for_leaks(snmp_pkt, snmp_raw)
     assert any(f['kind'] == 'SNMP v1/v2c Cleartext Community String' for f in snmp_findings)
     assert 'public' not in json.dumps(snmp_findings)
+
+
+def test_raw_http_segment_without_http_info_is_detected_and_redacted():
+    secret_b64 = 'YWxpY2U6U3VwZXJTZWNyZXRQYXNzMTIz'
+    raw = (
+        b'GET /login?api_key=RAW_QUERY_SECRET HTTP/1.1\r\n'
+        b'Host: plain.example.com\r\n'
+        + f'Authorization: Basic {secret_b64}\r\nCookie: sid=RAW_COOKIE_SECRET\r\n\r\n'.encode()
+    )
+    pkt = _base_pkt(protocol='TCP', details={'sport': 55555, 'dport': 80}, payload=raw.decode(), http_info=None)
+    findings = scan_packet_for_leaks(pkt, raw)
+    kinds = {f['kind'] for f in findings}
+    assert 'HTTP Basic Auth (Cleartext)' in kinds
+    assert 'Session Cookie Over HTTP' in kinds
+    assert 'Sensitive Parameter in Cleartext URL' in kinds
+    blob = json.dumps(findings)
+    for secret in (secret_b64, 'RAW_QUERY_SECRET', 'RAW_COOKIE_SECRET'):
+        assert secret not in blob
+
+
+def test_redact_helpers_mask_credentials_but_keep_metadata():
+    headers = redact_http_headers({
+        'Host': 'api.example.com',
+        'User-Agent': 'curl/8',
+        'Authorization': 'Basic YWxpY2U6U3VwZXJTZWNyZXQ=',
+        'Proxy-Authorization': 'Bearer abc.def.ghi',
+        'X-API-Key': 'MY_API_KEY_123',
+        'Cookie': 'session=SECRETCOOKIE',
+        'Set-Cookie': 'sid=SECRETSID; HttpOnly',
+        'X-Custom': 'token ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8',
+    })
+    assert headers['Host'] == 'api.example.com' and headers['User-Agent'] == 'curl/8'
+    assert headers['Authorization'] == 'Basic [REDACTED]'
+    assert headers['Proxy-Authorization'] == 'Bearer [REDACTED]'
+    assert headers['X-API-Key'] == '[REDACTED]'
+    assert headers['Cookie'] == '[REDACTED]' and headers['Set-Cookie'] == '[REDACTED]'
+    assert headers['X-Custom'] == '[REDACTED]'
+    blob = json.dumps(headers)
+    for secret in ('YWxpY2U6', 'abc.def.ghi', 'MY_API_KEY_123', 'SECRETCOOKIE', 'SECRETSID', 'ghp_'):
+        assert secret not in blob
+
+    path = redact_path('/v1/data?api_key=SUPERSECRET&page=2&token=abc123&x=ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8')
+    assert path == '/v1/data?api_key=[REDACTED]&page=2&token=[REDACTED]&x=[REDACTED]'
+    assert redact_path('/plain?page=1') == '/plain?page=1'
+    assert redact_path('/plain') == '/plain'
+
+
+def test_live_pipeline_redacts_http_headers_payload_and_api_responses():
+    secret_b64 = 'YWxpY2U6U3VwZXJTZWNyZXRQYXNzMTIz'
+    mon = AdvancedPacketMonitor()
+    http_req = (
+        b'GET /private?api_key=QUERY_SECRET_999 HTTP/1.1\r\n'
+        b'Host: plain.example.com\r\n'
+        + f'Authorization: Basic {secret_b64}\r\nCookie: sid=COOKIE_SECRET_XYZ\r\n\r\n'.encode()
+    )
+    pkt = Ether() / IP(src='10.0.0.7', dst='10.0.0.11') / TCP(sport=44445, dport=80, flags='PA', seq=1) / Raw(load=http_req)
+    mon.process_packet(pkt)
+
+    with monitor_data['lock']:
+        stored = [p for p in monitor_data['packets'] if p.get('src_ip') == '10.0.0.7'][-1]
+        leaks = [x for x in monitor_data['secret_leaks'] if x.get('src_ip') == '10.0.0.7']
+        http_entries = [x for x in monitor_data['http_requests'] if x.get('src_ip') == '10.0.0.7']
+    assert leaks, 'Expected redacted cleartext findings'
+    kinds = {x['kind'] for x in leaks}
+    assert 'HTTP Basic Auth (Cleartext)' in kinds
+    assert 'Session Cookie Over HTTP' in kinds
+    assert 'Sensitive Parameter in Cleartext URL' in kinds
+
+    info = stored['http_info']
+    assert info['headers']['Authorization'] == 'Basic [REDACTED]'
+    assert info['headers']['Cookie'] == '[REDACTED]'
+    assert info['path'] == '/private?api_key=[REDACTED]'
+    assert stored['payload'] == REDACTED_PAYLOAD_NOTICE
+    assert stored['hex_dump'] is None and stored['payload_redacted'] is True
+    assert http_entries and http_entries[-1]['info']['headers']['Authorization'] == 'Basic [REDACTED]'
+
+    web.AUTH['password'] = None
+    client = web.app.test_client()
+    stats = client.get('/api/full-stats', base_url='http://localhost')
+    detail = client.get(f"/api/packet/{stored['id']}", base_url='http://localhost')
+    for secret in (secret_b64, 'SuperSecretPass123', 'QUERY_SECRET_999', 'COOKIE_SECRET_XYZ'):
+        assert secret not in stats.get_data(as_text=True)
+        assert secret not in detail.get_data(as_text=True)
 
 
 def test_hygiene_posture_and_audit_report_endpoint():
