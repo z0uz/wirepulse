@@ -500,7 +500,7 @@ _KEYLOG_LABELS = ('CLIENT_RANDOM', 'CLIENT_HANDSHAKE_TRAFFIC_SECRET', 'SERVER_HA
 @app.route('/api/tls/keylog', methods=['GET', 'POST', 'DELETE'])
 def api_tls_keylog():
     """Manage SSLKEYLOGFILE for TLS decryption in tshark dissection & display filters."""
-    if request.method == 'GET':
+    if request.method in ('GET', 'HEAD'):
         path = _active_keylog_path()
         entries = 0
         if path:
