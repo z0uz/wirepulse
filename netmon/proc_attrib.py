@@ -166,12 +166,17 @@ class ProcessAttributor:
             sock_map: Dict[Tuple[str, str, int, str, int], str] = {}
             seen_netns: set[str] = set()
 
-            def _load_net_dir(net_dir: str) -> None:
+            def _load_net_dir(net_dir: str, prefer_existing: bool = False) -> None:
                 for table, proto in (('tcp', 'TCP'), ('tcp6', 'TCP'), ('udp', 'UDP'), ('udp6', 'UDP')):
                     path = os.path.join(net_dir, table)
                     try:
                         with open(path, 'r', encoding='utf-8', errors='replace') as fh:
-                            sock_map.update(_parse_proc_net_table(fh, proto))
+                            parsed = _parse_proc_net_table(fh, proto)
+                            if prefer_existing:
+                                for k, v in parsed.items():
+                                    sock_map.setdefault(k, v)
+                            else:
+                                sock_map.update(parsed)
                     except OSError:
                         continue
 
@@ -196,7 +201,7 @@ class ProcessAttributor:
                     continue
                 if ns not in seen_netns:
                     seen_netns.add(ns)
-                    _load_net_dir(os.path.join(self.proc_root, entry, 'net'))
+                    _load_net_dir(os.path.join(self.proc_root, entry, 'net'), prefer_existing=True)
 
             wanted_inodes = set(sock_map.values())
             inode_map: Dict[str, Dict[str, Any]] = {}
@@ -226,6 +231,12 @@ class ProcessAttributor:
                                 inode_map[ino] = meta
 
             local_ips = {'127.0.0.1', '::1'}
+            try:
+                for _fam, _t, _p, _c, sa in socket.getaddrinfo(socket.gethostname(), None):
+                    if sa and sa[0]:
+                        local_ips.add(sa[0])
+            except OSError:
+                pass
             for _proto, lip, _lp, _rip, _rp in sock_map:
                 if lip not in ('*', '0.0.0.0', '::'):
                     local_ips.add(lip)
