@@ -124,3 +124,44 @@ def test_follow_stream_endpoint():
         assert client.get('/api/stream?packet_id=99999', base_url='http://localhost').status_code == 404
     finally:
         _restore_auth(saved)
+
+
+def test_phase1_tree_filter_validation_autocomplete_and_coloring():
+    AdvancedPacketMonitor().replay_file(DEMO)
+    client, saved = _client()
+    try:
+        # Bare protocol presence and `in { ... }` syntax
+        pkt_http = {'id': 1, 'protocol': 'HTTP', 'src_ip': '10.0.0.1', 'dst_ip': '1.2.3.4',
+                    'details': {'sport': 51000, 'dport': 80, 'flags': 'PA'},
+                    'http_info': {'type': 'request', 'method': 'GET', 'host': 'a.com', 'path': '/'},
+                    'layers': [{'name': 'TCP'}]}
+        assert display_filter.match_packet_python(pkt_http, 'http')
+        assert display_filter.match_packet_python(pkt_http, 'tcp && tcp.port in {80 443}')
+        assert not display_filter.match_packet_python(pkt_http, 'dns')
+        assert display_filter.classify_packet_color(pkt_http) == 'http'
+
+        # /api/packet/<id>/tree returns byte-offset tree and redacts secret frames
+        r_tree = client.get('/api/packet/2/tree', base_url='http://localhost')
+        assert r_tree.status_code == 200
+        td = r_tree.get_json()
+        assert td['redacted'] is False and td['raw_hex'] and td['tree']
+        assert any(node['length'] > 0 for node in td['tree'])
+        r_red = client.get('/api/packet/3/tree', base_url='http://localhost').get_json()
+        assert r_red['redacted'] is True and r_red['tree'] == []
+
+        # /api/filter/fields, /api/filter/validate, /api/coloring-rules
+        rf = client.get('/api/filter/fields?q=tcp.flags', base_url='http://localhost').get_json()
+        assert any(f['name'] == 'tcp.flags.syn' for f in rf['fields'])
+        rv_ok = client.get('/api/filter/validate?expr=tcp.port%20%3D%3D%2080', base_url='http://localhost').get_json()
+        assert rv_ok['valid'] is True
+        rv_bad = client.get('/api/filter/validate?expr=nope.bogus%20%3D%3D%201', base_url='http://localhost').get_json()
+        assert rv_bad['valid'] is False and rv_bad['error']
+        rc = client.get('/api/coloring-rules', base_url='http://localhost').get_json()
+        assert any(r['id'] == 'tcp-rst' for r in rc['rules'])
+
+        # Search packets includes color_rule
+        rs = client.get('/api/packets/search?filter=http', base_url='http://localhost').get_json()
+        assert rs['total'] >= 1 and 'color_rule' in rs['packets'][0]
+    finally:
+        _restore_auth(saved)
+

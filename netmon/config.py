@@ -51,7 +51,8 @@ _SIMPLE_KEYS = {
     'host': 'NETMON_HOST', 'port': 'NETMON_PORT', 'username': 'NETMON_USER', 'password': 'NETMON_PASSWORD',
     'password_hash': 'NETMON_PASSWORD_HASH',
     'no_auth': 'NETMON_NO_AUTH', 'data_dir': 'NETMON_DATA_DIR', 'persist': 'NETMON_PERSIST',
-    'keep_packets': 'MONITOR_KEEP_PACKETS', 'pcap_max_upload_mb': 'PCAP_MAX_UPLOAD_MB',
+    'keep_packets': 'MONITOR_KEEP_PACKETS', 'ui_packets': 'NETMON_UI_PACKETS',
+    'pcap_max_upload_mb': 'PCAP_MAX_UPLOAD_MB', 'tls_keylog_file': 'NETMON_TLS_KEYLOG_FILE',
     'report_ttl_hours': 'NETMON_REPORT_TTL_HOURS', 'rules_dir': 'NETMON_RULES_DIR',
     'custom_rules_dir': 'NETMON_CUSTOM_RULES_DIR', 'detections': 'NETMON_DETECTIONS',
     'bpf': 'NETMON_BPF', 'interface': 'NETMON_INTERFACE', 'tls_cert': 'NETMON_TLS_CERT',
@@ -170,6 +171,8 @@ RETENTION_DAYS = _env('NETMON_RETENTION_DAYS', 30, float)  # 0 = keep history fo
 
 # Capture limits
 KEEP_PACKETS = _env('MONITOR_KEEP_PACKETS', 10000, int)
+UI_PACKETS = _env('NETMON_UI_PACKETS', 2000, int)
+TLS_KEYLOG_FILE = os.path.expanduser(_env('NETMON_TLS_KEYLOG_FILE', ''))
 PCAP_MAX_UPLOAD_MB = _env('PCAP_MAX_UPLOAD_MB', 500, int)
 MAX_CONNECTIONS = _env('NETMON_MAX_CONNECTIONS', 10000, int)
 MAX_DNS_PER_IP = 200
