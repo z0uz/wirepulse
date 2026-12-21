@@ -1059,7 +1059,7 @@ class AdvancedPacketMonitor:
 
             # Update global stats
             # Live host process & container attribution (Linux /proc socket map)
-            if not getattr(self, '_replaying', False) and packet_info.get('src_ip') and packet_info.get('dst_ip'):
+            if not getattr(self, 'replay', False) and packet_info.get('src_ip') and packet_info.get('dst_ip'):
                 _det = packet_info.get('details') or {}
                 _sp, _dp = _det.get('sport'), _det.get('dport')
                 if _sp is not None and _dp is not None:

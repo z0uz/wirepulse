@@ -3574,6 +3574,10 @@
         function wsResetInspector() {
             wsSelectedId = null;
             wsCurrentRawBytes = [];
+            wsTimeFrom = null;
+            wsTimeTo = null;
+            const tlLbl = document.getElementById('wsTimelineLabel');
+            if (tlLbl) tlLbl.textContent = 'Full window';
             ['wsFollowBtn', 'wsOpenPageBtn', 'wsExplainBtn'].forEach(id => {
                 const b = document.getElementById(id);
                 if (b) b.disabled = true;
@@ -3609,6 +3613,7 @@
                 wsTreeCache = {};
                 wsResetInspector();
                 await wsRefreshSessions();
+                wsLoadTimeline();
                 await searchPackets();
             } catch (e) {
                 badge.textContent = 'PCAP error: ' + e.message;
@@ -3621,6 +3626,7 @@
             wsActiveSession = sid || '';
             wsTreeCache = {};
             wsResetInspector();
+            wsLoadTimeline();
             if (wsActiveSession) {
                 searchPackets();
             } else {

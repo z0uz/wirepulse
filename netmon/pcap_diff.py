@@ -70,8 +70,9 @@ def _summarize_capture(packets: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
             fl['bytes'] += sz
 
         dns = p.get('dns_info') or {}
-        if dns.get('query'):
-            domains[str(dns['query']).rstrip('.').lower()] += 1
+        dns_q = det.get('query') or dns.get('query')
+        if dns_q:
+            domains[str(dns_q).rstrip('.').lower()] += 1
         http = p.get('http_info') or {}
         if http.get('host'):
             http_hosts[str(http['host']).lower()] += 1
@@ -254,7 +255,8 @@ def build_timeline_buckets(
         flags = str(det.get('flags') or '')
         http = p.get('http_info') or {}
         dns = p.get('dns_info') or {}
-        if 'R' in flags or (http.get('status') and int(http['status']) >= 400) or (dns.get('rcode') and int(dns['rcode']) != 0):
+        dns_rcode = det.get('rcode') if det.get('rcode') is not None else dns.get('rcode')
+        if 'R' in flags or (http.get('status') and int(http['status']) >= 400) or (dns_rcode is not None and int(dns_rcode) != 0):
             b['errors'] += 1
 
     return {

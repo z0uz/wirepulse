@@ -76,11 +76,13 @@ def _parse_proc_net_table(
             continue
         inode = parts[9]
         if inode and inode != '0':
-            out[(proto, lip, lport, rip, rport)] = inode
-            # Also store local-endpoint wildcard for UDP/listening sockets
-            out.setdefault((proto, lip, lport, '*', 0), inode)
-            if lip in ('0.0.0.0', '::'):
-                out.setdefault((proto, '*', lport, '*', 0), inode)
+            is_unconnected = (rip in ('0.0.0.0', '::') and rport == 0)
+            if not is_unconnected:
+                out[(proto, lip, lport, rip, rport)] = inode
+            else:
+                out.setdefault((proto, lip, lport, '*', 0), inode)
+                if lip in ('0.0.0.0', '::'):
+                    out.setdefault((proto, '*', lport, '*', 0), inode)
     return out
 
 
@@ -94,6 +96,7 @@ class ProcessAttributor:
         self._last_refresh = 0.0
         self._sock_to_inode: Dict[Tuple[str, str, int, str, int], str] = {}
         self._inode_to_proc: Dict[str, Dict[str, Any]] = {}
+        self._local_ips: set[str] = {'127.0.0.1', '::1'}
         self._available = os.path.isdir(os.path.join(proc_root, 'net'))
 
     @property
@@ -108,12 +111,15 @@ class ProcessAttributor:
         except OSError:
             return None
 
+        # Only keep executable basename (never retain raw CLI arguments that may carry secrets)
         cmdline = name
         try:
             with open(os.path.join(base, 'cmdline'), 'rb') as fh:
-                raw = fh.read(512)
+                raw = fh.read(256)
             if raw:
-                cmdline = ' '.join(p.decode('utf-8', errors='replace') for p in raw.split(b'\x00') if p)[:200]
+                argv0 = raw.split(b'\x00', 1)[0].decode('utf-8', errors='replace').strip()
+                if argv0:
+                    cmdline = os.path.basename(argv0) or name
         except OSError:
             pass
 
@@ -158,21 +164,43 @@ class ProcessAttributor:
             if not force and (now - self._last_refresh) < self.refresh_interval:
                 return
             sock_map: Dict[Tuple[str, str, int, str, int], str] = {}
-            for table, proto in (('tcp', 'TCP'), ('tcp6', 'TCP'), ('udp', 'UDP'), ('udp6', 'UDP')):
-                path = os.path.join(self.proc_root, 'net', table)
+            seen_netns: set[str] = set()
+
+            def _load_net_dir(net_dir: str) -> None:
+                for table, proto in (('tcp', 'TCP'), ('tcp6', 'TCP'), ('udp', 'UDP'), ('udp6', 'UDP')):
+                    path = os.path.join(net_dir, table)
+                    try:
+                        with open(path, 'r', encoding='utf-8', errors='replace') as fh:
+                            sock_map.update(_parse_proc_net_table(fh, proto))
+                    except OSError:
+                        continue
+
+            _load_net_dir(os.path.join(self.proc_root, 'net'))
+            try:
+                seen_netns.add(os.readlink(os.path.join(self.proc_root, 'self', 'ns', 'net')))
+            except OSError:
+                pass
+
+            try:
+                entries = os.listdir(self.proc_root)
+            except OSError:
+                entries = []
+
+            # Also load socket tables for distinct container/network namespaces
+            for entry in entries:
+                if not entry.isdigit():
+                    continue
                 try:
-                    with open(path, 'r', encoding='utf-8', errors='replace') as fh:
-                        sock_map.update(_parse_proc_net_table(fh, proto))
+                    ns = os.readlink(os.path.join(self.proc_root, entry, 'ns', 'net'))
                 except OSError:
                     continue
+                if ns not in seen_netns:
+                    seen_netns.add(ns)
+                    _load_net_dir(os.path.join(self.proc_root, entry, 'net'))
 
             wanted_inodes = set(sock_map.values())
             inode_map: Dict[str, Dict[str, Any]] = {}
             if wanted_inodes:
-                try:
-                    entries = os.listdir(self.proc_root)
-                except OSError:
-                    entries = []
                 for entry in entries:
                     if not entry.isdigit():
                         continue
@@ -197,8 +225,14 @@ class ProcessAttributor:
                             for ino in matched_inodes:
                                 inode_map[ino] = meta
 
+            local_ips = {'127.0.0.1', '::1'}
+            for _proto, lip, _lp, _rip, _rp in sock_map:
+                if lip not in ('*', '0.0.0.0', '::'):
+                    local_ips.add(lip)
+
             self._sock_to_inode = sock_map
             self._inode_to_proc = inode_map
+            self._local_ips = local_ips
             self._last_refresh = time.monotonic()
 
     def lookup(
@@ -218,17 +252,21 @@ class ProcessAttributor:
         self.refresh()
         sock_map = self._sock_to_inode
         inode_map = self._inode_to_proc
+        local_ips = self._local_ips
         if not sock_map or not inode_map:
             return None
 
-        candidates = (
+        candidates = [
             (pu, src_ip, int(sport), dst_ip, int(dport)),
             (pu, dst_ip, int(dport), src_ip, int(sport)),
             (pu, src_ip, int(sport), '*', 0),
             (pu, dst_ip, int(dport), '*', 0),
-            (pu, '*', int(sport), '*', 0),
-            (pu, '*', int(dport), '*', 0),
-        )
+        ]
+        # Only fall back to 0.0.0.0/:: wildcard listeners when that endpoint IP belongs to this host
+        if src_ip in local_ips:
+            candidates.append((pu, '*', int(sport), '*', 0))
+        if dst_ip in local_ips:
+            candidates.append((pu, '*', int(dport), '*', 0))
         for key in candidates:
             ino = sock_map.get(key)
             if ino and ino in inode_map:
