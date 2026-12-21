@@ -3154,21 +3154,24 @@
 
         function wsRenderTreeNodes(nodes, depth) {
             return (nodes || []).map(n => {
-                const flt = n.filter || '';
-                const fltBtn = flt ? `<button class="ws-tree-flt" title="Apply as Filter" onclick="event.stopPropagation();wsApplyFilter(${JSON.stringify(flt)})">+ Filter</button>` : '';
+                const flt = String(n.filter || '');
+                const val = String(n.value || '');
+                const off = Number(n.offset) || 0;
+                const len = Number(n.length) || 0;
+                const fltBtn = flt ? `<button class="ws-tree-flt" title="Apply as Filter" data-filter="${escapeHtml(flt)}" onclick="event.stopPropagation();wsApplyFilter(this.dataset.filter)">+ Filter</button>` : '';
                 if (n.children && n.children.length && depth === 0) {
                     return `<details class="ws-tree-layer" open>
-                        <summary onclick="wsHighlightBytes(${n.offset || 0}, ${n.length || 0}, this)">
+                        <summary onclick="wsHighlightBytes(${off}, ${len}, this)">
                             <span>${escapeHtml(n.label || n.name)}</span>
-                            <span style="color:var(--text-3);font-weight:400;">@${n.offset || 0}+${n.length || 0}</span>
+                            <span style="color:var(--text-3);font-weight:400;">@${off}+${len}</span>
                         </summary>
                         <div>${wsRenderTreeNodes(n.children, depth + 1)}</div>
                     </details>`;
                 }
                 const nested = (n.children && n.children.length) ? `<div style="padding-left:12px;">${wsRenderTreeNodes(n.children, depth + 1)}</div>` : '';
-                return `<div class="ws-tree-node" data-off="${n.offset || 0}" data-len="${n.length || 0}"
-                             onclick="wsHighlightBytes(${n.offset || 0}, ${n.length || 0}, this)"
-                             oncontextmenu="wsShowFieldCtx(event, ${JSON.stringify(flt)}, ${JSON.stringify(n.value || '')})">
+                return `<div class="ws-tree-node" data-off="${off}" data-len="${len}" data-filter="${escapeHtml(flt)}" data-val="${escapeHtml(val)}"
+                             onclick="wsHighlightBytes(${off}, ${len}, this)"
+                             oncontextmenu="wsShowFieldCtx(event, this.dataset.filter, this.dataset.val)">
                     <span>${escapeHtml(n.label || n.name)}</span>${fltBtn}
                 </div>${nested}`;
             }).join('');
