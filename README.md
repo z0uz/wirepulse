@@ -2,9 +2,9 @@
 
 **A self-hosted network security console: live packet capture, YAML + MITRE ATT&CK detections, alert triage, redacted credential auditing, Wireshark-style inspection, AI analyst, incident reports and PCAP forensics — all in one Python package.**
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%20%E2%80%933.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%20%E2%80%933.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Version 3.0.0](https://img.shields.io/badge/version-3.0.0-ffb000)](CHANGELOG.md)
-[![Tests: 154 passing](https://img.shields.io/badge/tests-154%20passing-00e68a)](#development)
+[![Tests: 165 passing](https://img.shields.io/badge/tests-165%20passing-00e68a)](#development)
 [![License: MIT](https://img.shields.io/badge/license-MIT-00d4ff)](LICENSE)
 [![Docker ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 
@@ -70,7 +70,10 @@ providing continuous monitoring, alerting, redaction and a browser console aroun
 | Area | What you get |
 |---|---|
 | **Detections** | YAML rule engine with 17 operators, 18 built-in rules (`NETMON-001` … `NETMON-018`), stateful detectors, MITRE ATT&CK mapping, custom rules + live editor |
-| **Inspector** | Protocol layer tree, raw frame hex, payload/hex dumps, `tshark -V` Deep Dissect, Follow TCP/UDP Stream, Wireshark display filters (`tshark -Y`) |
+| **Inspector** | 3-pane Wireshark workbench (virtualized packet list, `tshark -T pdml` / Scapy protocol tree, **byte-linked Hex/ASCII**), filter autocomplete + validation, packet coloring rules, Follow TCP/UDP Stream |
+| **Diagnostics** | TLS `SSLKEYLOGFILE` decryption, TCP Expert Info (retransmissions, dup ACKs, zero-window, handshake RTT), HTTP Export Objects with SHA-256, Protocol Hierarchy, multi-filter IO Graphs, Sequence Flow Diagrams |
+| **PCAP & Topology** | Isolated Interactive PCAP Workbench (`.pcap`/`.pcapng`/`.cap` in the 3-pane UI without touching live capture), Alert-to-Packet deep links, interactive SVG Network Topology map, JA4 + HTTP/2 + WebSocket visibility |
+| **Scale** | PCAP byte-offset indexer, rotating on-disk ring buffer, optional wire-speed `dumpcap` backend, cached display-filter engine, virtualized packet grid |
 | **Alerting** | Lifecycle (`new` → `acked` → `resolved`), notes, grouping by fingerprint, allowlists, suppressions, cooldowns, **Slack / Discord / Telegram / ntfy / email / webhooks** |
 | **Security audit** | Redacted cleartext credential & encryption hygiene audit with A+–F grade, Markdown/JSON reports |
 | **AI** | Local Ollama by default; OpenAI-compatible, Anthropic and Gemini supported; streaming chat, live summaries, PCAP and incident assessments |

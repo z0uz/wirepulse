@@ -25,6 +25,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `/api/packets/search?filter=...` (`tshark -Y` with a Python fallback parser).
 - **Bloomberg terminal-style dashboard**: dense amber/cyan monochrome-grid theme, live ticker tape,
   UTC clock, role badge, grouped-alert badges and matching login/packet-detail pages.
+- **3-pane Wireshark workbench & deep diagnostics**: byte-linked protocol tree + Hex/ASCII
+  highlighting, display-filter autocomplete & live validation, packet coloring rules, keyboard
+  navigation, TLS `SSLKEYLOGFILE` decryption, TCP Expert Info + handshake RTT, HTTP Export Objects
+  with SHA-256, Protocol Hierarchy, multi-filter IO Graphs, and Sequence Flow Diagrams.
+- **Interactive PCAP Workbench, AI Filter & Scale**: isolated `.pcap`/`.pcapng`/`.cap` sessions in
+  the 3-pane UI, natural-language AI filter translation & packet explainer, JA4 fingerprinting,
+  HTTP/2 & WebSocket visibility, Alert-to-Packet deep links, live Network Topology map, PCAP
+  byte-offset indexer, rotating ring buffer, optional `dumpcap` backend, cached filter results, and
+  virtualized packet grid.
 
 ### Fixed
 
