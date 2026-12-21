@@ -7,7 +7,7 @@ name = "advanced-packet-monitor"
 version = "3.0.0"
 description = "Live network security monitor with detections, alerting, AI analyst, web dashboard and raw-text PCAP analyzer"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Zaher El Siddik" }]
 keywords = ["network", "security", "monitoring", "pcap", "ids", "scapy", "mitre"]
@@ -19,7 +19,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -72,7 +71,7 @@ omit = ["netmon/cli.py", "netmon/pcap_analyzer.py"]
 
 [tool.ruff]
 line-length = 140
-target-version = "py39"
+target-version = "py310"
 exclude = [".git", "build", "dist", ".venv", "venv"]
 
 [tool.ruff.lint]
