@@ -1441,6 +1441,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                     <span>Diagnostics</span>
                 </div>
+                <div class="nav-item" data-view="topology" onclick="showView('topology');loadTopology()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
+                    <span>Topology</span>
+                </div>
                 <div class="nav-item" data-view="sites" onclick="showView('sites')">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     <span>Sites &amp; DNS</span>
@@ -1737,6 +1741,13 @@
                         <div class="card-header">
                             <div class="card-title">Wireshark Packet Workbench</div>
                             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <select id="wsSessionSelect" onchange="wsSwitchSession(this.value)" style="font-size:11px;padding:3px 6px;">
+                                    <option value="">Live Capture</option>
+                                </select>
+                                <label class="ws-preset-btn" style="cursor:pointer;" title="Open a .pcap/.pcapng directly in this 3-pane workbench">
+                                    Open PCAP
+                                    <input type="file" id="wsOpenPcapInput" accept=".pcap,.pcapng,.cap" style="display:none;" onchange="wsUploadWorkbenchPcap(this)">
+                                </label>
                                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);cursor:pointer;">
                                     <input type="checkbox" id="wsColorToggle" checked onchange="renderWorkbenchList()"> Coloring rules
                                 </label>
@@ -1747,11 +1758,12 @@
                             <div class="controls-row">
                                 <div class="ws-filter-wrap">
                                     <input class="input ws-filter-input" type="text" id="pktFilter" autocomplete="off"
-                                           placeholder='Display filter (press /): tcp.port == 443 && ip.addr == 10.0.0.5  |  http  |  dns.flags.rcode != 0'
+                                           placeholder='Display filter (press /) or natural language + Ask AI: tcp.port == 443 && ip.addr == 10.0.0.5'
                                            oninput="wsOnFilterInput()" onkeydown="wsOnFilterKeydown(event)">
                                     <div class="ws-ac-list" id="wsAcList"></div>
                                 </div>
                                 <button class="icon-btn primary" onclick="searchPackets()">Apply</button>
+                                <button class="icon-btn" onclick="wsAiTranslateFilter()" title="Convert plain English into a Wireshark display filter">Ask AI</button>
                                 <button class="icon-btn" onclick="clearPacketSearch()">Clear</button>
                                 <span class="badge badge-sky" id="wsFilterStatus" title="Filter syntax status">READY</span>
                             </div>
@@ -1789,10 +1801,12 @@
                                 <div class="ws-pane-hdr">
                                     <span id="wsTreeTitle">Protocol Layer Tree</span>
                                     <div style="display:flex;gap:6px;">
+                                        <button class="ws-preset-btn" id="wsExplainBtn" onclick="wsExplainSelected()" disabled>Explain</button>
                                         <button class="ws-preset-btn" id="wsFollowBtn" onclick="wsFollowSelected()" disabled>Follow Stream (f)</button>
                                         <button class="ws-preset-btn" id="wsOpenPageBtn" onclick="wsOpenSelectedPage()" disabled>Full Page</button>
                                     </div>
                                 </div>
+                                <div id="wsExplainBox" style="display:none;padding:8px 10px;border-bottom:1px solid var(--border);background:rgba(0,212,255,0.06);color:#eef4f8;font-size:11.5px;line-height:1.45;"></div>
                                 <div class="ws-pane-body" id="wsTreePane">
                                     <div class="empty-state">Select a packet above (or press j/k) to inspect layers &amp; linked bytes.</div>
                                 </div>
@@ -1884,6 +1898,25 @@
                             </div>
                         </div>
                         <div class="card-body" id="diagFlowContainer" style="overflow-x:auto;"><div class="empty-state">Loading flow diagram...</div></div>
+                    </div>
+                </section>
+
+                <!-- TOPOLOGY VIEW (Phase 3: Interactive Network Map) -->
+                <section id="view-topology" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">Live Network Topology Map</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge" id="topoBadge">—</span>
+                                <button class="icon-btn primary" onclick="loadTopology()">Refresh Map</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;">
+                                Cyan = Internal · Amber = External · Crimson = Alerted host/flow. Click any host or edge to filter packets in the 3-pane workbench.
+                            </div>
+                            <div id="topologyContainer" style="overflow:auto;"><div class="empty-state">Loading topology...</div></div>
+                        </div>
                     </div>
                 </section>
 
@@ -3051,6 +3084,10 @@
             });
             document.getElementById('wsFollowBtn').disabled = false;
             document.getElementById('wsOpenPageBtn').disabled = false;
+            const expBtn = document.getElementById('wsExplainBtn');
+            if (expBtn) expBtn.disabled = false;
+            const expBox = document.getElementById('wsExplainBox');
+            if (expBox) expBox.style.display = 'none';
             document.getElementById('wsTreeTitle').textContent = `Protocol Tree · Packet #${pid}`;
             document.getElementById('wsHexTitle').textContent = `Frame Hex / ASCII · Packet #${pid}`;
             document.getElementById('wsHexRange').textContent = '';
@@ -3059,7 +3096,10 @@
             if (!data) {
                 document.getElementById('wsTreePane').innerHTML = '<div class="empty-state">Dissecting packet...</div>';
                 try {
-                    const r = await apiFetch(`/api/packet/${pid}/tree`);
+                    const treeUrl = wsActiveSession
+                        ? `/api/workbench/${encodeURIComponent(wsActiveSession)}/packet/${pid}/tree`
+                        : `/api/packet/${pid}/tree`;
+                    const r = await apiFetch(treeUrl);
                     data = await r.json();
                     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
                     wsTreeCache[pid] = data;
@@ -3354,7 +3394,10 @@
             params.set('limit', '500');
             const badge = document.getElementById('pktSearchBadge');
             try {
-                const r = await apiFetch('/api/packets/search?' + params.toString());
+                const searchUrl = wsActiveSession
+                    ? `/api/workbench/${encodeURIComponent(wsActiveSession)}/packets?` + params.toString()
+                    : '/api/packets/search?' + params.toString();
+                const r = await apiFetch(searchUrl);
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
                 packetSearchActive = true;
@@ -3373,6 +3416,152 @@
             document.getElementById('pktSearchBadge').textContent = 'Live buffer';
             wsValidateFilterNow('');
             if (lastData) updateDashboard(lastData);
+        }
+
+        let wsActiveSession = '';
+
+        async function wsRefreshSessions() {
+            try {
+                const r = await apiFetch('/api/workbench/sessions');
+                if (!r.ok) return;
+                const d = await r.json();
+                const sel = document.getElementById('wsSessionSelect');
+                if (!sel) return;
+                sel.innerHTML = '<option value="">Live Capture</option>' +
+                    (d.sessions || []).map(s => `<option value="${escapeHtml(s.id)}" ${s.id === wsActiveSession ? 'selected' : ''}>PCAP: ${escapeHtml(s.name)} (${s.packets} pkts)</option>`).join('');
+            } catch (_) {}
+        }
+
+        async function wsUploadWorkbenchPcap(input) {
+            const f = input?.files?.[0];
+            if (!f) return;
+            const fd = new FormData();
+            fd.append('file', f);
+            const badge = document.getElementById('pktSearchBadge');
+            badge.textContent = `Opening ${f.name}...`;
+            try {
+                const r = await apiFetch('/api/workbench/open', { method: 'POST', body: fd });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                wsActiveSession = d.session.id;
+                wsTreeCache = {};
+                await wsRefreshSessions();
+                await searchPackets();
+            } catch (e) {
+                badge.textContent = 'PCAP error: ' + e.message;
+            } finally {
+                input.value = '';
+            }
+        }
+
+        function wsSwitchSession(sid) {
+            wsActiveSession = sid || '';
+            wsSelectedId = null;
+            wsTreeCache = {};
+            if (wsActiveSession) {
+                searchPackets();
+            } else {
+                clearPacketSearch();
+            }
+        }
+
+        async function wsAiTranslateFilter() {
+            const inp = document.getElementById('pktFilter');
+            const prompt = (inp?.value || '').trim();
+            if (!prompt) return;
+            const status = document.getElementById('wsFilterStatus');
+            status.textContent = 'AI...';
+            try {
+                const r = await apiFetch('/api/ai/filter', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prompt }),
+                });
+                const d = await r.json();
+                if (d.filter) {
+                    inp.value = d.filter;
+                    wsValidateFilterNow(d.filter);
+                    searchPackets();
+                } else {
+                    status.textContent = 'NO MATCH';
+                    status.title = d.note || 'Could not translate';
+                }
+            } catch (_) {
+                status.textContent = 'AI ERR';
+            }
+        }
+
+        async function wsExplainSelected() {
+            if (wsSelectedId == null) return;
+            const box = document.getElementById('wsExplainBox');
+            box.style.display = 'block';
+            box.textContent = 'Analyzing packet...';
+            try {
+                const r = await apiFetch('/api/ai/explain-packet', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ packet_id: wsSelectedId, session_id: wsActiveSession }),
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                box.innerHTML = `<strong style="color:#00d4ff;">[${escapeHtml(d.engine)}]</strong> ${escapeHtml(d.explanation)}`;
+            } catch (e) {
+                box.textContent = 'Explain failed: ' + e.message;
+            }
+        }
+
+        function wsFilterAlert(src, dst) {
+            const parts = [];
+            if (src) parts.push(`ip.addr == ${src}`);
+            if (dst && dst !== src) parts.push(`ip.addr == ${dst}`);
+            showView('packets');
+            wsActiveSession = '';
+            const sel = document.getElementById('wsSessionSelect');
+            if (sel) sel.value = '';
+            if (parts.length) wsApplyFilter(parts.join(' && '));
+        }
+
+        async function loadTopology() {
+            try {
+                const r = await apiFetch('/api/topology');
+                const d = await r.json();
+                const nodes = d.nodes || [];
+                const edges = d.edges || [];
+                document.getElementById('topoBadge').textContent = `${nodes.length} hosts · ${edges.length} links`;
+                const el = document.getElementById('topologyContainer');
+                if (!nodes.length) { el.innerHTML = '<div class="empty-state">No hosts discovered yet.</div>'; return; }
+                const W = 820, H = 440, cx = W / 2, cy = H / 2;
+                const internal = nodes.filter(n => n.scope === 'internal');
+                const external = nodes.filter(n => n.scope !== 'internal');
+                const pos = {};
+                internal.forEach((n, i) => {
+                    const a = (i / Math.max(internal.length, 1)) * Math.PI * 2;
+                    const rad = internal.length === 1 ? 0 : 110;
+                    pos[n.id] = { x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad };
+                });
+                external.forEach((n, i) => {
+                    const a = (i / Math.max(external.length, 1)) * Math.PI * 2 + 0.3;
+                    pos[n.id] = { x: cx + Math.cos(a) * 195, y: cy + Math.sin(a) * 185 };
+                });
+                const edgeSvg = edges.map(e => {
+                    const p1 = pos[e.src], p2 = pos[e.dst];
+                    if (!p1 || !p2) return '';
+                    const stroke = e.alerted ? '#ff3355' : '#314b5e';
+                    const w = Math.min(4, 1 + Math.log10(Math.max(e.bytes, 10)) * 0.45);
+                    return `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
+                                  stroke="${stroke}" stroke-width="${w.toFixed(1)}" stroke-opacity="0.75" style="cursor:pointer;"
+                                  onclick="wsFilterAlert('${escapeHtml(e.src)}','${escapeHtml(e.dst)}')"><title>${escapeHtml(e.src)} ↔ ${escapeHtml(e.dst)} (${formatBytes(e.bytes)})</title></line>`;
+                }).join('');
+                const nodeSvg = nodes.map(n => {
+                    const p = pos[n.id];
+                    const fill = n.alerts > 0 ? '#ff3355' : (n.scope === 'internal' ? '#00d4ff' : '#ffb000');
+                    const r = Math.min(18, 7 + Math.log10(Math.max(n.bytes, 10)) * 1.4);
+                    return `<g style="cursor:pointer;" onclick="wsFilterAlert('${escapeHtml(n.id)}','')">
+                        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}33" stroke="${fill}" stroke-width="2"/>
+                        <text x="${p.x.toFixed(1)}" y="${(p.y + r + 12).toFixed(1)}" text-anchor="middle" fill="#eef4f8" font-size="10" font-family="monospace">${escapeHtml(n.id)}</text>
+                        <title>${escapeHtml(n.label)} (${escapeHtml(n.id)}) · ${formatBytes(n.bytes)} · ${n.alerts} alerts</title>
+                    </g>`;
+                }).join('');
+                el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:460px;background:#05090e;border:1px solid var(--border);">${edgeSvg}${nodeSvg}</svg>`;
+            } catch (_) {}
         }
 
         function wsJumpToPacket(pid) {
@@ -3621,7 +3810,8 @@
                             ${(a.status || 'new') !== 'new' ? `<button onclick="updateAlertStatus('${uid}','new')">Reopen</button>` : ''}
                             <button onclick="noteAlert('${uid}')">Add note</button>
                             <button onclick="suppressAlert('${uid}')">Suppress rule</button>
-                        </div>` : '<div class="det-actions"><span class="badge">read-only</span></div>';
+                            ${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}
+                        </div>` : `<div class="det-actions">${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}<span class="badge">read-only</span></div>`;
                     return `
                     <div class="det-alert ${sevClass(sevName)}">
                         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">

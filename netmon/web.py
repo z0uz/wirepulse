@@ -19,7 +19,7 @@ from flask import Flask, Response, g, jsonify, redirect, render_template, reques
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
 from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, diagnostics, dissect, display_filter,
-                    enrich, events, incident, metrics, notify, pcap_analyzer, store)
+                    enrich, events, incident, metrics, notify, pcap_analyzer, store, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -636,6 +636,158 @@ def api_diagnostics_flow_diagram():
         except display_filter.FilterError as exc:
             return jsonify({'error': f'invalid display filter: {exc}'}), 400
     return jsonify(diagnostics.build_flow_diagram(pkts, limit=limit))
+
+
+# ------------------------------------------------------------------ Phase 3: Interactive PCAP Workbench, AI Filter & Topology
+@app.route('/api/workbench/sessions')
+def api_workbench_sessions():
+    return jsonify({'sessions': workbench.workbench_manager.list_sessions()})
+
+
+@app.route('/api/workbench/open', methods=['POST'])
+def api_workbench_open():
+    """Open an uploaded .pcap/.pcapng file as an isolated interactive workbench session."""
+    if 'file' not in request.files:
+        return jsonify({'error': 'missing file upload'}), 400
+    up = request.files['file']
+    name = os.path.basename(up.filename or 'capture.pcap')
+    if not name.lower().endswith(('.pcap', '.pcapng', '.cap')):
+        return jsonify({'error': 'file must be .pcap, .pcapng, or .cap'}), 400
+    os.makedirs(config.REPORT_DIR, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix='wb_', suffix=os.path.splitext(name)[1], dir=config.REPORT_DIR)
+    os.close(fd)
+    try:
+        up.save(tmp_path)
+        sess = workbench.workbench_manager.open_file(name, tmp_path)
+    except Exception as exc:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return jsonify({'error': f'failed to read capture: {exc}'}), 400
+    return jsonify({'session': sess.summary()}), 201
+
+
+@app.route('/api/workbench/<sid>/packets')
+def api_workbench_packets(sid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    flt = (request.args.get('filter') or '').strip()
+    q = (request.args.get('q') or '').strip()
+    limit = _int_value(request.args.get('limit'), 500, minimum=1, maximum=2000)
+    offset = _int_value(request.args.get('offset'), 0, minimum=0)
+    try:
+        data = sess.public_packets(filter_expr=flt, q=q, limit=limit, offset=offset, keylog_path=_active_keylog_path())
+    except display_filter.FilterError as exc:
+        return jsonify({'error': f'invalid display filter: {exc}'}), 400
+    data['session'] = sess.summary()
+    return jsonify(data)
+
+
+@app.route('/api/workbench/<sid>/packet/<int:pid>/tree')
+def api_workbench_packet_tree(sid, pid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    tree = sess.packet_tree(pid, keylog_path=_active_keylog_path())
+    if tree is None:
+        return jsonify({'error': 'Packet not found'}), 404
+    return jsonify(tree)
+
+
+@app.route('/api/workbench/<sid>/expert')
+def api_workbench_expert(sid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    return jsonify(sess.expert_info())
+
+
+@app.route('/api/workbench/<sid>', methods=['DELETE'])
+def api_workbench_delete(sid):
+    if not workbench.workbench_manager.delete(sid):
+        return jsonify({'error': 'Workbench session not found'}), 404
+    return jsonify({'deleted': sid})
+
+
+@app.route('/api/ai/filter', methods=['POST'])
+def api_ai_filter():
+    """Translate a natural-language query into a validated Wireshark display filter."""
+    body = _json_body()
+    prompt = (body.get('prompt') or body.get('q') or '').strip()
+    if not prompt:
+        return jsonify({'error': 'prompt is required'}), 400
+    # Try configured LLM first when available; validate output before returning
+    expr, note, engine = '', '', 'heuristic'
+    try:
+        st = ai_analyzer.llm.status()
+        if st.get('available'):
+            sys_msg = ('Convert the user request into a single valid Wireshark display filter expression. '
+                       'Reply ONLY with the raw display filter expression, no backticks or explanation.')
+            raw = ai_analyzer.llm.chat([
+                {'role': 'system', 'content': sys_msg},
+                {'role': 'user', 'content': prompt},
+            ], temperature=0.0, max_tokens=120).strip().strip('`').splitlines()[0].strip()
+            if raw and display_filter.validate_filter(raw).get('valid'):
+                expr, note, engine = raw, f"Generated by {st.get('provider')}/{st.get('model')}", 'llm'
+    except Exception:
+        pass
+    if not expr:
+        expr, note = workbench.nl_to_display_filter_heuristic(prompt)
+    val = display_filter.validate_filter(expr) if expr else {'valid': False, 'error': note}
+    return jsonify({'filter': expr, 'valid': bool(val.get('valid')), 'note': note, 'engine': engine})
+
+
+@app.route('/api/ai/explain-packet', methods=['POST'])
+def api_ai_explain_packet():
+    """Explain a captured packet (sanitized metadata only — never sends raw secrets to an LLM)."""
+    body = _json_body()
+    pid = _int_value(body.get('packet_id'), 0, minimum=0)
+    sid = (body.get('session_id') or '').strip()
+    pkt_info = None
+    if sid:
+        sess = workbench.workbench_manager.get(sid)
+        if sess and 1 <= pid <= len(sess.packets):
+            pkt_info = sess.packets[pid - 1]
+    else:
+        pkt_info = _find_packet_info(pid)
+    if pkt_info is None:
+        return jsonify({'error': 'Packet not found'}), 404
+
+    explanation = workbench.explain_packet_deterministic(pkt_info)
+    engine = 'builtin'
+    try:
+        st = ai_analyzer.llm.status()
+        if st.get('available'):
+            safe_meta = {
+                'id': pkt_info.get('id'), 'protocol': pkt_info.get('protocol'), 'size': pkt_info.get('size'),
+                'src_ip': pkt_info.get('src_ip'), 'dst_ip': pkt_info.get('dst_ip'),
+                'details': pkt_info.get('details'), 'http_info': {
+                    k: v for k, v in (pkt_info.get('http_info') or {}).items() if k != 'headers'
+                } if pkt_info.get('http_info') else None,
+                'frame_redacted': bool(pkt_info.get('frame_redacted')),
+            }
+            llm_out = ai_analyzer.llm.chat([
+                {'role': 'system', 'content': 'You are a concise network security analyst. Explain what this packet is doing and any security/performance implications in 2-3 sentences.'},
+                {'role': 'user', 'content': json.dumps(safe_meta)},
+            ], temperature=0.2, max_tokens=220).strip()
+            if llm_out:
+                explanation = llm_out
+                engine = f"{st.get('provider')}/{st.get('model')}"
+    except Exception:
+        pass
+    return jsonify({'packet_id': pid, 'explanation': explanation, 'engine': engine})
+
+
+@app.route('/api/topology')
+def api_topology():
+    """Return live Network Topology graph (nodes + edges with alert highlighting)."""
+    with monitor_data['lock']:
+        devices = dict(monitor_data['devices'])
+        conns = dict(monitor_data['connections'])
+        alrts = list(monitor_data['alerts'])
+    return jsonify(workbench.build_topology(devices, conns, alrts))
 
 
 @app.route('/api/stream')

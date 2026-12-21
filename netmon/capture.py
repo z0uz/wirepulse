@@ -716,8 +716,23 @@ class AdvancedPacketMonitor:
                     tls_info = self.streams.last_tls
                     if tls_info:
                         packet_info['details']['tls'] = tls_info
+                        if tls_info.get('ja3'):
+                            packet_info['details']['ja3'] = tls_info['ja3']
+                        if tls_info.get('ja4'):
+                            packet_info['details']['ja4'] = tls_info['ja4']
+                        if tls_info.get('version'):
+                            packet_info['details']['tls_version'] = tls_info['version']
                         if not sni:
                             sni = tls_info.get('sni') or ''
+
+                    # HTTP/2 cleartext preface & WebSocket upgrade tagging
+                    if bytes(payload).startswith(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n'):
+                        packet_info['protocol'] = 'HTTP2'
+                        packet_info['content_type'] = 'HTTP/2 Cleartext (h2c)'
+                        packet_info['details']['service'] = 'HTTP/2'
+                    elif b'upgrade: websocket' in bytes(payload[:512]).lower():
+                        packet_info['details']['service'] = 'WebSocket'
+                        packet_info['content_type'] = 'WebSocket Upgrade'
 
                     # HTTP analysis - capture FULL details (any port)
                     for head in http_heads:
