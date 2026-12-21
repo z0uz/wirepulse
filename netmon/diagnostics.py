@@ -177,24 +177,50 @@ def analyze_expert_info(raw_ids, raw_pkts, packets_info=None):
 _CD_FILENAME_RE = re.compile(r'filename\*?=(?:UTF-8\'\')?"?([^";\r\n]+)"?', re.I)
 
 
-def _decode_chunked(body):
+def _decode_chunked_stream(data, start):
+    """Parse HTTP/1.1 chunked body starting at ``start``. Returns ``(decoded_bytes, end_offset)``."""
     out = bytearray()
-    pos = 0
-    while pos < len(body):
-        nl = body.find(b'\r\n', pos)
+    pos = start
+    while pos < len(data):
+        nl = data.find(b'\r\n', pos)
         if nl == -1:
             break
-        size_line = body[pos:nl].split(b';', 1)[0].strip()
+        size_line = data[pos:nl].split(b';', 1)[0].strip()
         try:
             chunk_len = int(size_line, 16)
         except ValueError:
             break
-        if chunk_len == 0:
-            break
         pos = nl + 2
-        out.extend(body[pos:pos + chunk_len])
-        pos += chunk_len + 2
-    return bytes(out) if out else body
+        if chunk_len == 0:
+            # Skip optional trailer headers up to terminating CRLF
+            end_tr = data.find(b'\r\n\r\n', nl)
+            if end_tr != -1:
+                pos = end_tr + 4
+            elif data[pos:pos + 2] == b'\r\n':
+                pos += 2
+            break
+        out.extend(data[pos:pos + chunk_len])
+        pos += chunk_len
+        if data[pos:pos + 2] == b'\r\n':
+            pos += 2
+    return bytes(out), pos
+
+
+def _scan_body_for_leaks(probe, body):
+    """Scan the entire exported body in overlapping 64 KiB windows so no bytes go unscanned."""
+    if not body:
+        return False
+    step = 65536
+    overlap = 256
+    pos = 0
+    while pos < len(body):
+        chunk = body[pos:pos + step]
+        if scan_packet_for_leaks(probe, chunk):
+            return True
+        if pos + step >= len(body):
+            break
+        pos += step - overlap
+    return False
 
 
 def _parse_http_exchanges(c2s_bytes, s2c_bytes):
@@ -232,26 +258,34 @@ def _parse_http_exchanges(c2s_bytes, s2c_bytes):
             if ':' in line:
                 k, v = line.split(':', 1)
                 headers[k.strip().lower()] = v.strip()
+        req = reqs[idx] if idx < len(reqs) else ('GET', '', f'/object_{idx}')
+        idx += 1
         body_start = hdr_end + 4
-        next_resp = s2c_bytes.find(b'HTTP/1.', body_start)
+        no_body = (req[0].upper() == 'HEAD' or status.startswith('1') or status in ('204', '304'))
+        is_chunked = 'chunked' in headers.get('transfer-encoding', '').lower()
         clen = None
         if 'content-length' in headers:
             try:
                 clen = int(headers['content-length'])
             except ValueError:
                 clen = None
-        if clen is not None and clen >= 0:
+        if no_body:
+            body = b''
+            pos = body_start
+        elif is_chunked:
+            body, pos = _decode_chunked_stream(s2c_bytes, body_start)
+        elif clen is not None and clen >= 0:
             body = s2c_bytes[body_start:body_start + clen]
             pos = body_start + clen
-        elif next_resp != -1:
-            body = s2c_bytes[body_start:next_resp]
-            pos = next_resp
         else:
-            body = s2c_bytes[body_start:]
-            pos = len(s2c_bytes)
+            next_resp = s2c_bytes.find(b'HTTP/1.', body_start)
+            if next_resp != -1:
+                body = s2c_bytes[body_start:next_resp]
+                pos = next_resp
+            else:
+                body = s2c_bytes[body_start:]
+                pos = len(s2c_bytes)
 
-        if 'chunked' in headers.get('transfer-encoding', '').lower():
-            body = _decode_chunked(body)
         enc = headers.get('content-encoding', '').lower()
         if enc == 'gzip' and body:
             try:
@@ -264,8 +298,6 @@ def _parse_http_exchanges(c2s_bytes, s2c_bytes):
             except Exception:
                 pass
 
-        req = reqs[idx] if idx < len(reqs) else ('GET', '', f'/object_{idx}')
-        idx += 1
         ctype = headers.get('content-type', 'application/octet-stream').split(';', 1)[0].strip()
         cd = headers.get('content-disposition', '')
         fn_m = _CD_FILENAME_RE.search(cd)
@@ -337,10 +369,12 @@ def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 102
         if b'HTTP/1.' not in s2c:
             continue
         for obj in _parse_http_exchanges(c2s, s2c):
-            body = obj['body'][:max_object_bytes]
+            full_body = obj['body']
+            truncated = len(full_body) > max_object_bytes
+            body = full_body[:max_object_bytes]
             probe = {'protocol': 'HTTP', 'src_ip': fkey[2], 'dst_ip': fkey[0],
                      'details': {'sport': fkey[3], 'dport': fkey[1]}, 'payload': None, 'content_type': obj['content_type']}
-            if scan_packet_for_leaks(probe, body[:65536]):
+            if _scan_body_for_leaks(probe, body):
                 continue
             sha = hashlib.sha256(body).hexdigest()
             oid = f'obj-{len(metas) + 1}-{sha[:8]}'
@@ -352,6 +386,8 @@ def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 102
                 'filename': obj['filename'],
                 'content_type': obj['content_type'],
                 'size': len(body),
+                'original_size': len(full_body),
+                'truncated': truncated,
                 'sha256': sha,
                 'src': f'{fkey[2]}:{fkey[3]}',
                 'dst': f'{fkey[0]}:{fkey[1]}',
