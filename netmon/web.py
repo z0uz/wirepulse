@@ -19,7 +19,7 @@ from flask import Flask, Response, g, jsonify, redirect, render_template, reques
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
 from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, diagnostics, dissect, display_filter,
-                    enrich, events, incident, metrics, notify, pcap_analyzer, store, workbench)
+                    enrich, events, incident, metrics, notify, pcap_analyzer, pcap_diff, proc_attrib, store, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -694,11 +694,14 @@ def api_workbench_packets(sid):
     src = (request.args.get('src') or '').strip()
     dst = (request.args.get('dst') or '').strip()
     port = request.args.get('port', type=int)
+    ts_from = request.args.get('ts_from', type=float)
+    ts_to = request.args.get('ts_to', type=float)
     limit = _int_value(request.args.get('limit'), 500, minimum=1, maximum=2000)
     offset = _int_value(request.args.get('offset'), 0, minimum=0)
     try:
         data = sess.public_packets(filter_expr=flt, q=q, protocol=proto, src=src, dst=dst, port=port,
-                                   limit=limit, offset=offset, keylog_path=_active_keylog_path())
+                                   ts_from=ts_from, ts_to=ts_to, limit=limit, offset=offset,
+                                   keylog_path=_active_keylog_path())
     except display_filter.FilterError as exc:
         return jsonify({'error': f'invalid display filter: {exc}'}), 400
     data['session'] = sess.summary()
@@ -729,6 +732,61 @@ def api_workbench_delete(sid):
     if not workbench.workbench_manager.delete(sid):
         return jsonify({'error': 'Workbench session not found'}), 404
     return jsonify({'deleted': sid})
+
+
+@app.route('/api/workbench/diff', methods=['POST'])
+def api_workbench_diff():
+    """Compare any two captures: 'live' or an uploaded Workbench session ID."""
+    body = request.get_json(silent=True) or {}
+    left_id = str(body.get('left') or 'live').strip()
+    right_id = str(body.get('right') or '').strip()
+    if not right_id:
+        return jsonify({'error': 'Select both a baseline (left) and comparison (right) capture'}), 400
+
+    def _resolve(ref):
+        if ref == 'live':
+            with monitor_data['lock']:
+                return list(monitor_data['packets']), 'Live Capture'
+        sess = workbench.workbench_manager.get(ref)
+        if sess is None:
+            return None, None
+        return list(sess.packets), sess.name
+
+    left_pkts, left_label = _resolve(left_id)
+    if left_pkts is None:
+        return jsonify({'error': f'Baseline capture not found: {left_id}'}), 404
+    right_pkts, right_label = _resolve(right_id)
+    if right_pkts is None:
+        return jsonify({'error': f'Comparison capture not found: {right_id}'}), 404
+
+    return jsonify(pcap_diff.compare_captures(left_pkts, right_pkts, left_label=left_label, right_label=right_label))
+
+
+@app.route('/api/timeline')
+def api_timeline():
+    """Time-Travel Scrubber buckets for live capture or an uploaded PCAP session."""
+    sid = (request.args.get('session_id') or '').strip()
+    buckets = _int_value(request.args.get('buckets'), 48, minimum=4, maximum=200)
+    if sid:
+        sess = workbench.workbench_manager.get(sid)
+        if sess is None:
+            return jsonify({'error': 'Workbench session not found'}), 404
+        pkts = list(sess.packets)
+    else:
+        with monitor_data['lock']:
+            pkts = list(monitor_data['packets'])
+    return jsonify(pcap_diff.build_timeline_buckets(pkts, buckets=buckets))
+
+
+@app.route('/api/processes')
+def api_processes():
+    """Host process & container network attribution summary (Linux /proc socket map)."""
+    limit = _int_value(request.args.get('limit'), 50, minimum=1, maximum=200)
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    summary = proc_attrib.summarize_processes(pkts, limit=limit)
+    summary['available'] = proc_attrib.default_attributor.available
+    return jsonify(summary)
 
 
 @app.route('/api/ai/filter', methods=['POST'])
@@ -1472,12 +1530,16 @@ def api_packets_search():
     src = (request.args.get('src') or '').strip()
     dst = (request.args.get('dst') or '').strip()
     port = request.args.get('port', type=int)
+    ts_from = request.args.get('ts_from', type=float)
+    ts_to = request.args.get('ts_to', type=float)
     limit = max(1, min(request.args.get('limit', 100, type=int), 2000))
     offset = max(0, request.args.get('offset', 0, type=int))
     filter_expr = (request.args.get('filter') or request.args.get('display_filter') or '').strip()
     with monitor_data['lock']:
         packets = list(monitor_data['packets'])
     buffer_size = len(packets)
+    if ts_from is not None or ts_to is not None:
+        packets = pcap_diff.filter_packets_by_time(packets, ts_from=ts_from, ts_to=ts_to)
     filter_engine = 'none'
     if filter_expr:
         raw_by_id = _raw_packets_by_id({p.get('id') for p in packets})

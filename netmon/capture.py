@@ -471,6 +471,7 @@ class AdvancedPacketMonitor:
             # Basic packet info
             packet_info = {
                 'id': self.packet_count,
+                'ts': round(timestamp.timestamp(), 6),
                 'timestamp': timestamp.strftime('%H:%M:%S.%f')[:-3],
                 'full_timestamp': timestamp.isoformat(),
                 'size': len(packet),
@@ -1057,6 +1058,18 @@ class AdvancedPacketMonitor:
                 self._fill_frame(packet, packet_info)
 
             # Update global stats
+            # Live host process & container attribution (Linux /proc socket map)
+            if not getattr(self, 'replay', False) and packet_info.get('src_ip') and packet_info.get('dst_ip'):
+                _det = packet_info.get('details') or {}
+                _sp, _dp = _det.get('sport'), _det.get('dport')
+                if _sp is not None and _dp is not None:
+                    _tr = 'TCP' if packet.haslayer(TCP) else ('UDP' if packet.haslayer(UDP) else '')
+                    if _tr:
+                        from netmon.proc_attrib import default_attributor
+                        _proc = default_attributor.lookup(_tr, packet_info['src_ip'], _sp, packet_info['dst_ip'], _dp)
+                        if _proc:
+                            packet_info['process'] = _proc
+
             with monitor_data['lock']:
                 monitor_data['packets'].append(packet_info)
                 monitor_data['stats']['total_packets'] += 1
