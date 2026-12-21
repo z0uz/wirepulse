@@ -690,10 +690,15 @@ def api_workbench_packets(sid):
         return jsonify({'error': 'Workbench session not found'}), 404
     flt = (request.args.get('filter') or '').strip()
     q = (request.args.get('q') or '').strip()
+    proto = (request.args.get('protocol') or '').strip()
+    src = (request.args.get('src') or '').strip()
+    dst = (request.args.get('dst') or '').strip()
+    port = request.args.get('port', type=int)
     limit = _int_value(request.args.get('limit'), 500, minimum=1, maximum=2000)
     offset = _int_value(request.args.get('offset'), 0, minimum=0)
     try:
-        data = sess.public_packets(filter_expr=flt, q=q, limit=limit, offset=offset, keylog_path=_active_keylog_path())
+        data = sess.public_packets(filter_expr=flt, q=q, protocol=proto, src=src, dst=dst, port=port,
+                                   limit=limit, offset=offset, keylog_path=_active_keylog_path())
     except display_filter.FilterError as exc:
         return jsonify({'error': f'invalid display filter: {exc}'}), 400
     data['session'] = sess.summary()
@@ -807,15 +812,24 @@ def api_topology():
 
 @app.route('/api/stream')
 def follow_stream():
-    """Follow a TCP/UDP conversation like Wireshark's Follow Stream."""
+    """Follow a TCP/UDP conversation like Wireshark's Follow Stream (live or workbench session)."""
     packet_id = request.args.get('packet_id', type=int)
+    session_id = (request.args.get('session_id') or '').strip()
+    wb_sess = None
+    if session_id:
+        wb_sess = workbench.workbench_manager.get(session_id)
+        if wb_sess is None:
+            return jsonify({'error': 'Workbench session not found'}), 404
     client = (request.args.get('client') or '').strip()
     server = (request.args.get('server') or '').strip()
     cport = _int_value(request.args.get('cport'), 0)
     sport = _int_value(request.args.get('sport'), 0)
     proto = (request.args.get('proto') or '').lower()
     if packet_id is not None:
-        pkt_info = _find_packet_info(packet_id)
+        if wb_sess is not None:
+            pkt_info = wb_sess.packets[packet_id - 1] if 1 <= packet_id <= len(wb_sess.packets) else None
+        else:
+            pkt_info = _find_packet_info(packet_id)
         if pkt_info is None:
             return jsonify({'error': 'Packet not found'}), 404
         details = pkt_info.get('details') or {}
@@ -834,9 +848,13 @@ def follow_stream():
         return jsonify({'error': 'provide packet_id or client/cport/server/sport'}), 400
     if proto not in ('tcp', 'udp'):
         return jsonify({'error': 'proto must be tcp or udp'}), 400
-    with monitor_data['lock']:
-        raw_ids = list(monitor_data['raw_packet_ids'])
-        raw_pkts = list(monitor_data['raw_packets'])
+    if wb_sess is not None:
+        raw_ids = list(wb_sess.raw_ids)
+        raw_pkts = list(wb_sess.raw_pkts)
+    else:
+        with monitor_data['lock']:
+            raw_ids = list(monitor_data['raw_packet_ids'])
+            raw_pkts = list(monitor_data['raw_packets'])
     flow = pcap_analyzer.Flow(0, 'TCP' if proto == 'tcp' else 'UDP',
                               (client, cport), (server, sport), 0.0)
     segments = {'c2s': [], 's2c': []}

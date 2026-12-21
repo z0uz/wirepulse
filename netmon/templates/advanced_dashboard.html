@@ -3374,7 +3374,10 @@
             title.textContent = `Follow Stream · Packet #${pid}`;
             body.innerHTML = '<div class="empty-state">Reassembling stream...</div>';
             try {
-                const r = await apiFetch(`/api/stream?packet_id=${pid}`);
+                const streamUrl = wsActiveSession
+                    ? `/api/stream?packet_id=${pid}&session_id=${encodeURIComponent(wsActiveSession)}`
+                    : `/api/stream?packet_id=${pid}`;
+                const r = await apiFetch(streamUrl);
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
                 title.textContent = `Follow ${d.proto.toUpperCase()} Stream · ${d.client}:${d.cport} ↔ ${d.server}:${d.sport} (${d.packets} pkts)`;
@@ -3390,7 +3393,11 @@
         }
 
         function wsFollowSelected() { if (wsSelectedId != null) wsFollowPacket(wsSelectedId); }
-        function wsOpenSelectedPage() { if (wsSelectedId != null) window.open(`/packet/${wsSelectedId}`, '_blank'); }
+        function wsOpenSelectedPage() {
+            if (wsSelectedId == null) return;
+            if (wsActiveSession) { wsFollowPacket(wsSelectedId); return; }
+            window.open(`/packet/${wsSelectedId}`, '_blank');
+        }
 
         // Keyboard navigation inside the Packets workbench (j/k/arrows, /, f, Esc)
         document.addEventListener('keydown', e => {
@@ -3448,9 +3455,13 @@
         function clearPacketSearch() {
             ['pktQ', 'pktSrc', 'pktDst', 'pktPort', 'pktFilter'].forEach(id => { document.getElementById(id).value = ''; });
             document.getElementById('pktProto').value = '';
+            wsValidateFilterNow('');
+            if (wsActiveSession) {
+                searchPackets();
+                return;
+            }
             packetSearchActive = false;
             document.getElementById('pktSearchBadge').textContent = 'Live buffer';
-            wsValidateFilterNow('');
             if (lastData) updateDashboard(lastData);
         }
 
@@ -3601,6 +3612,13 @@
         }
 
         function wsJumpToPacket(pid) {
+            if (wsActiveSession) {
+                wsActiveSession = '';
+                const sel = document.getElementById('wsSessionSelect');
+                if (sel) sel.value = '';
+                packetSearchActive = false;
+                if (lastData) updateDashboard(lastData);
+            }
             showView('packets');
             wsSelectPacket(pid);
         }

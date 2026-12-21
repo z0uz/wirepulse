@@ -189,11 +189,22 @@ class WorkbenchSession:
             'created': datetime.fromtimestamp(self.created).isoformat(timespec='seconds'),
         }
 
-    def public_packets(self, filter_expr='', q='', limit=500, offset=0, keylog_path=None):
+    def public_packets(self, filter_expr='', q='', protocol='', src='', dst='', port=None,
+                       limit=500, offset=0, keylog_path=None):
         pkts = self.packets
         engine = 'none'
         if filter_expr:
             pkts, engine = display_filter.filter_packets(pkts, self.raw_by_id, filter_expr, keylog_path=keylog_path)
+        if protocol:
+            pu = protocol.upper()
+            pkts = [p for p in pkts if (p.get('protocol') or '').upper() == pu]
+        if src:
+            pkts = [p for p in pkts if src in (p.get('src_ip') or '')]
+        if dst:
+            pkts = [p for p in pkts if dst in (p.get('dst_ip') or '')]
+        if port is not None:
+            pkts = [p for p in pkts if (p.get('details') or {}).get('sport') == port or
+                    (p.get('details') or {}).get('dport') == port]
         if q:
             ql = q.lower()
             pkts = [p for p in pkts if ql in ' '.join(str(x) for x in (
