@@ -575,13 +575,15 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
         return list(packets), 'none'
 
     tshark = shutil.which('tshark')
-    can_use_tshark = bool(tshark) and bool(packets) and all(p.get('id') in raw_by_id for p in packets)
+    raw_pkts = [p for p in packets if p.get('id') in raw_by_id]
+    can_use_tshark = bool(tshark) and bool(raw_pkts)
 
     ids_key = (
         len(packets),
         packets[0].get('id') if packets else None,
         packets[-1].get('id') if packets else None,
         id(packets[0]) if packets else None,
+        len(raw_pkts),
         can_use_tshark,
     )
     cache_key = (ids_key, expr, keylog_path or '')
@@ -593,7 +595,7 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
 
     if can_use_tshark:
         try:
-            tmp = _cached_pcap_for(packets, raw_by_id)
+            tmp = _cached_pcap_for(raw_pkts, raw_by_id)
             cmd = [tshark, '-n', '-r', tmp, '-Y', expr, '-T', 'fields', '-e', 'frame.number']
             if keylog_path and os.path.isfile(keylog_path):
                 cmd.extend(['-o', f'tls.keylog_file:{keylog_path}'])
@@ -601,17 +603,25 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
             if res.returncode != 0:
                 err = (res.stderr or res.stdout or 'invalid display filter').strip().splitlines()
                 raise FilterError(err[0] if err else 'invalid display filter')
-            frames = []
+            frames = set()
             for line in res.stdout.splitlines():
                 for part in line.split(','):
                     part = part.strip()
                     if part.isdigit():
-                        frames.append(int(part))
-            matched = [packets[n - 1] for n in frames if 1 <= n <= len(packets)]
+                        frames.add(int(part))
+            matched_ids = {raw_pkts[n - 1].get('id') for n in frames if 1 <= n <= len(raw_pkts)}
+            for p in packets:
+                if p.get('id') not in raw_by_id:
+                    try:
+                        if match_packet_python(p, expr):
+                            matched_ids.add(p.get('id'))
+                    except FilterError:
+                        pass
+            matched = [p for p in packets if p.get('id') in matched_ids]
             with _CACHE_LOCK:
                 if len(_FILTER_RESULT_CACHE) >= _FILTER_CACHE_MAX:
                     _FILTER_RESULT_CACHE.clear()
-                _FILTER_RESULT_CACHE[cache_key] = ({p.get('id') for p in matched}, 'tshark')
+                _FILTER_RESULT_CACHE[cache_key] = (matched_ids, 'tshark')
             return matched, 'tshark'
         except subprocess.TimeoutExpired as exc:
             raise FilterError('tshark display filter timed out') from exc
