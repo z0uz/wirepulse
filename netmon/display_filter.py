@@ -521,6 +521,14 @@ def validate_filter(expr):
 # ---------------------------------------------------------------- Cached temp PCAP for tshark
 _CACHE_LOCK = threading.Lock()
 _PCAP_CACHE = {'key': None, 'path': None}
+_FILTER_RESULT_CACHE = {}   # (ids_key, expr, keylog) -> (matched_ids_set, engine)
+_FILTER_CACHE_MAX = 64
+
+
+def filter_cache_stats():
+    with _CACHE_LOCK:
+        return {'entries': len(_FILTER_RESULT_CACHE), 'max_entries': _FILTER_CACHE_MAX,
+                'pcap_cached': bool(_PCAP_CACHE.get('path'))}
 
 
 def _cleanup_cache():
@@ -559,10 +567,20 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
     """Filter packet_info dicts by a Wireshark display filter.
 
     Returns ``(matched_packets, engine)`` where engine is ``'tshark'`` or ``'python'``.
+    Uses a result cache keyed by packet IDs + expression + keylog for <1ms repeated queries.
     """
     expr = (expr or '').strip()
     if not expr:
         return list(packets), 'none'
+
+    ids_key = (len(packets), packets[0].get('id') if packets else None, packets[-1].get('id') if packets else None)
+    cache_key = (ids_key, expr, keylog_path or '')
+    with _CACHE_LOCK:
+        cached = _FILTER_RESULT_CACHE.get(cache_key)
+    if cached is not None:
+        matched_ids, eng = cached
+        return [p for p in packets if p.get('id') in matched_ids], eng
+
     tshark = shutil.which('tshark')
     can_use_tshark = bool(tshark) and bool(packets) and all(p.get('id') in raw_by_id for p in packets)
     if can_use_tshark:
@@ -582,9 +600,18 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
                     if part.isdigit():
                         frames.append(int(part))
             matched = [packets[n - 1] for n in frames if 1 <= n <= len(packets)]
+            with _CACHE_LOCK:
+                if len(_FILTER_RESULT_CACHE) >= _FILTER_CACHE_MAX:
+                    _FILTER_RESULT_CACHE.clear()
+                _FILTER_RESULT_CACHE[cache_key] = ({p.get('id') for p in matched}, 'tshark')
             return matched, 'tshark'
         except subprocess.TimeoutExpired as exc:
             raise FilterError('tshark display filter timed out') from exc
         except OSError:
             pass
-    return [p for p in packets if match_packet_python(p, expr)], 'python'
+    matched = [p for p in packets if match_packet_python(p, expr)]
+    with _CACHE_LOCK:
+        if len(_FILTER_RESULT_CACHE) >= _FILTER_CACHE_MAX:
+            _FILTER_RESULT_CACHE.clear()
+        _FILTER_RESULT_CACHE[cache_key] = ({p.get('id') for p in matched}, 'python')
+    return matched, 'python'

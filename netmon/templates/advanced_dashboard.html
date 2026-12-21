@@ -3043,6 +3043,48 @@
             return parts.join(' ') || pkt.content_type || '';
         }
 
+        const WS_ROW_H = 26;
+        let wsVirtualBound = false;
+
+        function wsRenderRowHtml(pkt, useColors) {
+            const cr = useColors && pkt.color_rule ? wsColorRules[pkt.color_rule] : null;
+            const style = cr ? `background:${cr.bg};color:${cr.fg};border-left-color:${cr.border};height:${WS_ROW_H}px;` : `height:${WS_ROW_H}px;`;
+            const sel = pkt.id === wsSelectedId ? ' ws-selected' : '';
+            const pc = getProtoColor(pkt.protocol);
+            return `<tr class="${sel}" data-pid="${pkt.id}" style="${style}" onclick="wsSelectPacket(${pkt.id})" oncontextmenu="wsShowPacketCtx(event, ${pkt.id})">
+                <td style="width:58px;color:#ffb000;font-weight:700;">#${escapeHtml(pkt.id)}</td>
+                <td style="width:82px;color:var(--text-3);">${escapeHtml(pkt.timestamp || '')}</td>
+                <td style="width:140px;">${escapeHtml(pkt.src_ip || 'N/A')}</td>
+                <td style="width:140px;">${escapeHtml(pkt.dst_ip || 'N/A')}</td>
+                <td style="width:74px;color:${pc};font-weight:700;">${escapeHtml(pkt.protocol || '')}</td>
+                <td style="width:58px;text-align:right;">${escapeHtml(pkt.size ?? '')}</td>
+                <td>${escapeHtml(wsPacketInfoText(pkt))}</td>
+            </tr>`;
+        }
+
+        function wsRenderVirtualSlice() {
+            const el = document.getElementById('packetsContainer');
+            const tbody = el && el.querySelector('tbody');
+            if (!el || !tbody || !wsPackets.length) return;
+            const useColors = document.getElementById('wsColorToggle')?.checked !== false;
+            const total = wsPackets.length;
+            if (total <= 180) {
+                tbody.innerHTML = wsPackets.map(p => wsRenderRowHtml(p, useColors)).join('');
+                return;
+            }
+            const scrollTop = el.scrollTop || 0;
+            const viewH = el.clientHeight || 360;
+            const overscan = 12;
+            const start = Math.max(0, Math.floor(scrollTop / WS_ROW_H) - overscan);
+            const end = Math.min(total, Math.ceil((scrollTop + viewH) / WS_ROW_H) + overscan);
+            const topPad = start * WS_ROW_H;
+            const botPad = Math.max(0, (total - end) * WS_ROW_H);
+            let html = topPad ? `<tr style="height:${topPad}px;pointer-events:none;"><td colspan="7"></td></tr>` : '';
+            for (let i = start; i < end; i++) html += wsRenderRowHtml(wsPackets[i], useColors);
+            if (botPad) html += `<tr style="height:${botPad}px;pointer-events:none;"><td colspan="7"></td></tr>`;
+            tbody.innerHTML = html;
+        }
+
         function renderWorkbenchList() {
             const el = document.getElementById('packetsContainer');
             if (!el) return;
@@ -3050,31 +3092,22 @@
                 el.innerHTML = '<div class="empty-state">No packets matching filter.</div>';
                 return;
             }
-            const useColors = document.getElementById('wsColorToggle')?.checked !== false;
-            const rows = wsPackets.map(pkt => {
-                const cr = useColors && pkt.color_rule ? wsColorRules[pkt.color_rule] : null;
-                const style = cr ? `background:${cr.bg};color:${cr.fg};border-left-color:${cr.border};` : '';
-                const sel = pkt.id === wsSelectedId ? ' ws-selected' : '';
-                const pc = getProtoColor(pkt.protocol);
-                return `<tr class="${sel}" data-pid="${pkt.id}" style="${style}" onclick="wsSelectPacket(${pkt.id})" oncontextmenu="wsShowPacketCtx(event, ${pkt.id})">
-                    <td style="width:58px;color:#ffb000;font-weight:700;">#${escapeHtml(pkt.id)}</td>
-                    <td style="width:82px;color:var(--text-3);">${escapeHtml(pkt.timestamp || '')}</td>
-                    <td style="width:140px;">${escapeHtml(pkt.src_ip || 'N/A')}</td>
-                    <td style="width:140px;">${escapeHtml(pkt.dst_ip || 'N/A')}</td>
-                    <td style="width:74px;color:${pc};font-weight:700;">${escapeHtml(pkt.protocol || '')}</td>
-                    <td style="width:58px;text-align:right;">${escapeHtml(pkt.size ?? '')}</td>
-                    <td>${escapeHtml(wsPacketInfoText(pkt))}</td>
-                </tr>`;
-            }).join('');
-            el.innerHTML = `<table class="ws-table">
-                <thead><tr>
-                    <th style="width:58px;">No.</th><th style="width:82px;">Time</th>
-                    <th style="width:140px;">Source</th><th style="width:140px;">Destination</th>
-                    <th style="width:74px;">Proto</th><th style="width:58px;text-align:right;">Len</th>
-                    <th>Info</th>
-                </tr></thead>
-                <tbody>${rows}</tbody>
-            </table>`;
+            if (!el.querySelector('table.ws-table')) {
+                el.innerHTML = `<table class="ws-table">
+                    <thead><tr>
+                        <th style="width:58px;">No.</th><th style="width:82px;">Time</th>
+                        <th style="width:140px;">Source</th><th style="width:140px;">Destination</th>
+                        <th style="width:74px;">Proto</th><th style="width:58px;text-align:right;">Len</th>
+                        <th>Info</th>
+                    </tr></thead>
+                    <tbody></tbody>
+                </table>`;
+            }
+            if (!wsVirtualBound) {
+                wsVirtualBound = true;
+                el.addEventListener('scroll', () => { if (wsPackets.length > 180) wsRenderVirtualSlice(); }, { passive: true });
+            }
+            wsRenderVirtualSlice();
         }
 
         async function wsSelectPacket(pid) {

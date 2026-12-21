@@ -1486,6 +1486,25 @@ def api_capture_status():
     return jsonify({'paused': capture.is_paused(), 'packets': packets})
 
 
+@app.route('/api/capture/engine')
+def api_capture_engine():
+    """Return capture engine capabilities, buffer limits and filter cache stats."""
+    from netmon.ring_capture import DumpcapRunner
+    with monitor_data['lock']:
+        ui_buffered = len(monitor_data['packets'])
+        raw_buffered = len(monitor_data['raw_packets'])
+    return jsonify({
+        'backend': 'scapy',
+        'dumpcap_available': DumpcapRunner.available(),
+        'tshark_available': bool(shutil.which('tshark')),
+        'ui_packets_limit': config.UI_PACKETS,
+        'raw_packets_limit': config.KEEP_PACKETS,
+        'ui_buffered': ui_buffered,
+        'raw_buffered': raw_buffered,
+        'filter_cache': display_filter.filter_cache_stats(),
+    })
+
+
 @app.route('/api/capture/pause', methods=['POST'])
 def api_capture_pause():
     capture.set_paused(True)
