@@ -4,8 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetMon — Network Security Console</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffb000'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%2305090e'%3EN%3C/text%3E%3C/svg%3E">
+    <title>NetMon — Threat &amp; Packet Intelligence Deck</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23ef4444'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%23050507'%3EN%3C/text%3E%3C/svg%3E">
     <style>
         :root {
             --bg-0: #060911;
@@ -947,40 +947,46 @@
         ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
 
         /* ================================================================
-           BLOOMBERG TERMINAL THEME — dense, monochrome data grid with
-           amber/cyan market-terminal accents.
+           OBSIDIAN & CRIMSON TACTICAL DECK — high-density cyber-intel UI
            ================================================================ */
         :root {
-            --bg-0: #030609;
-            --bg-1: #070c12;
-            --bg-2: #0b131b;
-            --bg-3: #111d27;
-            --border: #1a2a37;
-            --border-hover: #314b5e;
-            --text-0: #eef4f8;
-            --text-1: #c3d0da;
-            --text-2: #8ea2b1;
-            --text-3: #5f7482;
-            --sky: #00d4ff;
-            --indigo: #8796ff;
-            --violet: #b388ff;
-            --emerald: #00e68a;
-            --amber: #ffb000;
-            --rose: #ff3355;
-            --radius: 2px;
+            --bg-0: #050507;
+            --bg-1: #090a0e;
+            --bg-2: #0e1016;
+            --bg-3: #14161e;
+            --border: #1b1d26;
+            --border-hover: #2d303e;
+            --text-0: #f3f4f6;
+            --text-1: #d1d5db;
+            --text-2: #8a8f9e;
+            --text-3: #525666;
+            --crimson: #ef4444;
+            --crimson-bright: #ff4545;
+            --crimson-soft: #f87171;
+            --crimson-dim: rgba(239, 68, 68, 0.14);
+            --crimson-glow: rgba(239, 68, 68, 0.35);
+            --sky: #e5e7eb;
+            --indigo: #a1a1aa;
+            --violet: #d4d4d8;
+            --emerald: #22c55e;
+            --amber: #f59e0b;
+            --rose: #ef4444;
+            --radius: 3px;
             --radius-sm: 2px;
-            --sidebar-w: 222px;
-            --font-sans: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-            --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+            --sidebar-w: 206px;
+            --font-sans: 'JetBrains Mono', 'IBM Plex Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            --font-mono: 'JetBrains Mono', 'IBM Plex Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         }
 
         body {
-            background-color: #030609;
+            background-color: #050507;
             background-image:
-                linear-gradient(rgba(255, 176, 0, 0.026) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(0, 212, 255, 0.022) 1px, transparent 1px);
-            background-size: 32px 32px;
+                radial-gradient(900px 420px at 72% 14%, rgba(239, 68, 68, 0.065), transparent 62%),
+                linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px);
+            background-size: 100% 100%, 28px 28px, 28px 28px;
             letter-spacing: 0.01em;
+            color: var(--text-0);
         }
         body::before { display: none; }
         body::after {
@@ -989,367 +995,1241 @@
             inset: 0;
             pointer-events: none;
             z-index: 9999;
-            background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px);
-            opacity: 0.55;
+            background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.01) 0 1px, transparent 1px 3px);
+            opacity: 0.4;
         }
 
-        .shell { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+        .shell {
+            grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+            transition: grid-template-columns 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .shell.sidebar-hidden {
+            grid-template-columns: 0px minmax(0, 1fr);
+        }
+        .shell::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            z-index: 120;
+            pointer-events: none;
+            background: linear-gradient(90deg, #ef4444 0%, rgba(239, 68, 68, 0.55) 28%, rgba(255, 255, 255, 0.08) 65%, transparent 100%);
+        }
         .sidebar {
-            background: #05090e;
+            background: linear-gradient(180deg, #08090d 0%, #050608 100%);
             backdrop-filter: none;
-            border-right: 1px solid #172734;
-            padding: 14px 12px;
+            border-right: 1px solid #181a23;
+            padding: 14px 10px;
+            overflow-x: hidden;
+            transition: opacity 0.18s ease, padding 0.24s ease, border-color 0.2s ease;
         }
-        .brand { border-bottom: 1px solid #172734; padding-bottom: 14px; margin-bottom: 12px; }
-        .brand-mark {
-            width: 32px;
-            height: 32px;
+        .shell.sidebar-hidden .sidebar {
+            opacity: 0;
+            padding-left: 0;
+            padding-right: 0;
+            border-right-color: transparent;
+            pointer-events: none;
+        }
+        .brand {
+            border-bottom: 1px solid #171921;
+            padding: 2px 4px 14px;
+            margin-bottom: 12px;
+            gap: 9px;
+            justify-content: space-between;
+        }
+        .brand-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+        .sidebar-hide-btn {
+            background: #0d0e14;
+            border: 1px solid #222532;
+            color: #84899c;
             border-radius: 2px;
-            background: #ffb000;
-            color: #05090e;
-            box-shadow: 0 0 20px rgba(255, 176, 0, 0.3);
-        }
-        .brand-name {
-            color: #ffb000;
-            text-transform: uppercase;
-            letter-spacing: 0.16em;
-            font-size: 13px;
-            text-shadow: 0 0 12px rgba(255, 176, 0, 0.35);
-        }
-        .brand-tag {
-            color: #5f7482;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            font-size: 9px;
-        }
-        .nav-label {
-            color: #4d6270;
-            font-size: 9px;
-            letter-spacing: 0.18em;
-            padding-bottom: 4px;
-            border-bottom: 1px dashed #15232e;
-            margin-bottom: 5px;
-        }
-        .nav-item {
-            border-radius: 0;
-            border-left: 2px solid transparent;
-            color: #92a5b3;
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.055em;
-            padding: 6px 9px;
-            margin-bottom: 0;
-        }
-        .nav-item svg { width: 14px; height: 14px; }
-        .nav-item:hover { background: #0b1620; color: #eef4f8; border-left-color: #314b5e; }
-        .nav-item.active {
-            background: linear-gradient(90deg, rgba(255, 176, 0, 0.18), rgba(255, 176, 0, 0.015));
-            border-left-color: #ffb000;
-            color: #ffd37a;
-            box-shadow: none;
-            font-weight: 700;
-        }
-        .nav-item.active svg { color: #ffb000; }
-        .nav-badge {
-            border-radius: 1px;
-            border: 1px solid #1d3040;
-            background: #0a141c;
-            color: #00d4ff;
-            font-family: var(--font-mono);
-            font-size: 9.5px;
-            padding: 1px 5px;
-        }
-        .nav-badge.ok { color: #00e68a; border-color: rgba(0, 230, 138, 0.35); background: rgba(0, 230, 138, 0.08); }
-        .nav-badge.danger { color: #ff6b82; border-color: rgba(255, 51, 85, 0.35); background: rgba(255, 51, 85, 0.1); }
-        .posture-mini { background: #070c12; border: 1px solid #1a2a37; border-radius: 2px; }
-        .grade-pill { border-radius: 1px; font-family: var(--font-mono); }
-        .mini-bar { border-radius: 0; height: 4px; }
-        .mini-bar-fill { background: linear-gradient(90deg, #ffb000, #00d4ff); }
-
-        .main-area { min-width: 0; }
-        .ticker-tape {
-            display: flex;
-            align-items: stretch;
-            height: 27px;
-            background: #05090e;
-            border-bottom: 1px solid #172734;
-            font-family: var(--font-mono);
-            font-size: 10px;
-            letter-spacing: 0.055em;
-            overflow: hidden;
-        }
-        .ticker-label {
-            display: flex;
-            align-items: center;
-            padding: 0 11px;
-            background: #ffb000;
-            color: #04070a;
-            font-weight: 800;
-            letter-spacing: 0.12em;
-            white-space: nowrap;
-        }
-        .ticker-track {
-            display: flex;
-            align-items: center;
-            gap: 20px;
-            padding: 0 14px;
-            white-space: nowrap;
-            overflow: hidden;
-            color: #8ea2b1;
-        }
-        .ticker-item b { color: #eef4f8; font-weight: 700; margin-left: 4px; }
-        .ticker-item b.hot { color: #ffb000; }
-        .ticker-item b.up { color: #00e68a; }
-        .ticker-item b.down { color: #ff5c72; }
-
-        .topbar {
-            background: rgba(4, 8, 12, 0.96);
-            backdrop-filter: blur(6px);
-            border-bottom: 1px solid #172734;
-            padding: 9px 18px;
-        }
-        .page-heading h2 {
-            text-transform: uppercase;
-            letter-spacing: 0.11em;
-            font-size: 13px;
-            color: #eef4f8;
-        }
-        .page-heading h2::before { content: '> '; color: #ffb000; }
-        .page-heading p { color: #5f7482; font-size: 10px; letter-spacing: 0.02em; }
-        .term-clock {
-            font-family: var(--font-mono);
-            font-size: 10.5px;
-            color: #ffb000;
-            border: 1px solid #263b4b;
-            background: #05090e;
-            padding: 5px 8px;
-            letter-spacing: 0.08em;
-            white-space: nowrap;
-        }
-        .search-wrap input {
-            background: #05090e;
-            border-radius: 2px;
-            border-color: #1a2a37;
-            font-family: var(--font-mono);
-            font-size: 11px;
-        }
-        .search-wrap input:focus { border-color: #ffb000; box-shadow: 0 0 0 2px rgba(255, 176, 0, 0.12); }
-        .kbd { border-radius: 1px; border-color: #263b4b; color: #8ea2b1; }
-        .pill {
-            border-radius: 2px;
-            background: #070c12;
-            border-color: #1a2a37;
-            text-transform: uppercase;
-            letter-spacing: 0.07em;
-            font-size: 10px;
-            padding: 5px 9px;
-        }
-        .pill-live { background: rgba(0, 230, 138, 0.08); border-color: rgba(0, 230, 138, 0.35); color: #00e68a; }
-        .pill-warn { background: rgba(255, 176, 0, 0.1); border-color: rgba(255, 176, 0, 0.4); color: #ffb000; }
-        .pill-danger { background: rgba(255, 51, 85, 0.12); border-color: rgba(255, 51, 85, 0.4); color: #ff6b82; }
-        .icon-btn {
-            border-radius: 2px;
-            background: #0a131b;
-            border: 1px solid #223646;
-            color: #c3d0da;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            font-size: 10px;
-            padding: 5px 9px;
-            font-family: var(--font-mono);
-        }
-        .icon-btn:hover { background: #141008; border-color: #ffb000; color: #ffd37a; }
-        .icon-btn.primary {
-            background: #ffb000;
-            border-color: #ffb000;
-            color: #05090e;
-            font-weight: 800;
-        }
-        .icon-btn.primary:hover { background: #ffc22f; filter: none; color: #05090e; }
-        .content { padding: 14px 18px 34px; max-width: 1680px; }
-
-        .kpi-row { gap: 10px; margin-bottom: 12px; }
-        .kpi-card {
-            background: linear-gradient(180deg, #0a121a, #060b11);
-            border: 1px solid #1a2a37;
-            border-top: 2px solid #ffb000;
-            border-radius: 2px;
-            padding: 11px 13px;
-            box-shadow: none;
-            transition: border-color 0.15s ease, background 0.15s ease;
-        }
-        .kpi-card:nth-child(2) { border-top-color: #00d4ff; }
-        .kpi-card:nth-child(3) { border-top-color: #00e68a; }
-        .kpi-card:nth-child(4) { border-top-color: #ff3355; }
-        .kpi-card:hover { border-color: #2f4658; transform: none; background: #0c1620; }
-        .kpi-head { margin-bottom: 7px; }
-        .kpi-label { text-transform: uppercase; letter-spacing: 0.12em; font-size: 9.5px; color: #758a99; }
-        .kpi-icon {
             width: 24px;
             height: 24px;
-            border-radius: 2px;
-            background: rgba(255, 176, 0, 0.1);
-            border: 1px solid rgba(255, 176, 0, 0.28);
-            color: #ffb000;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
         }
-        .kpi-icon.emerald { background: rgba(0, 230, 138, 0.08); border-color: rgba(0, 230, 138, 0.3); color: #00e68a; }
-        .kpi-icon.indigo { background: rgba(0, 212, 255, 0.08); border-color: rgba(0, 212, 255, 0.3); color: #00d4ff; }
-        .kpi-icon.rose { background: rgba(255, 51, 85, 0.1); border-color: rgba(255, 51, 85, 0.32); color: #ff5c72; }
-        .kpi-val {
-            font-family: var(--font-mono);
-            font-size: 23px;
-            color: #f3f8fb;
-            letter-spacing: -0.02em;
-            text-shadow: 0 0 16px rgba(255, 176, 0, 0.12);
-        }
-        .kpi-sub { font-size: 10px; color: #6f8492; font-family: var(--font-mono); }
-
-        .bento-charts, .bento-ops { gap: 12px; margin-bottom: 12px; }
-        .card {
-            background: linear-gradient(180deg, rgba(9, 15, 22, 0.97), rgba(5, 9, 14, 0.97));
-            border: 1px solid #1a2a37;
-            border-radius: 2px;
-            box-shadow: none;
-        }
-        .card + .card { margin-top: 12px; }
-        .card-header {
-            padding: 8px 12px;
-            border-bottom: 1px solid #162532;
-            background: rgba(11, 18, 26, 0.9);
-        }
-        .card-title {
-            font-size: 10.5px;
-            text-transform: uppercase;
-            letter-spacing: 0.1em;
-            color: #c3d0da;
-            font-weight: 700;
-        }
-        .card-title::before { content: '// '; color: #ffb000; }
-        .card-body { padding: 12px 13px; }
-        .link-btn { color: #00d4ff; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
-        .chart-wrap { height: 200px; }
-        .chart-legend { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
-        .donut-center strong { font-family: var(--font-mono); color: #ffb000; }
-        .donut-row { font-size: 11px; }
-        .empty-state { color: #5f7482; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
-
-        .badge, .chip, .mitre-chip {
-            border-radius: 1px;
-            text-transform: uppercase;
-            letter-spacing: 0.055em;
-            font-size: 9.5px;
-            font-family: var(--font-mono);
-        }
-        .badge { background: #0a141c; border: 1px solid #223646; color: #8ea2b1; }
-        .badge-emerald { background: rgba(0, 230, 138, 0.08); color: #00e68a; border-color: rgba(0, 230, 138, 0.35); }
-        .badge-amber { background: rgba(255, 176, 0, 0.1); color: #ffb000; border-color: rgba(255, 176, 0, 0.38); }
-        .badge-rose { background: rgba(255, 51, 85, 0.11); color: #ff5c72; border-color: rgba(255, 51, 85, 0.38); }
-        .badge-sky { background: rgba(0, 212, 255, 0.08); color: #4fe3ff; border-color: rgba(0, 212, 255, 0.35); }
-        .chip { background: rgba(142, 162, 177, 0.08); border: 1px solid #1d3040; color: #a9bac7; border-radius: 1px; }
-        .mitre-chip { background: rgba(0, 212, 255, 0.07); border-color: rgba(0, 212, 255, 0.25); color: #7ee6ff; }
-
-        .activity-item, .alert-card, .det-alert, .item-card, .kv-card, .packet-card {
-            background: #070c12;
-            border: 1px solid #162532;
-            border-radius: 2px;
-        }
-        .activity-item:hover, .item-card:hover, .packet-card:hover { background: #0b1620; border-color: #2a4152; }
-        .det-alert { border-left-width: 2px; }
-        .det-alert.sev-critical { background: rgba(255, 51, 85, 0.09); }
-        .det-alert.sev-high { background: rgba(255, 51, 85, 0.05); }
-        .det-alert.sev-medium { background: rgba(255, 176, 0, 0.05); }
-        .det-actions button, .sev-btn {
-            border-radius: 1px;
-            background: #0a141c;
-            border: 1px solid #223646;
-            color: #a9bac7;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            font-family: var(--font-mono);
-            font-size: 9.5px;
-        }
-        .det-actions button:hover, .sev-btn:hover { border-color: #ffb000; color: #ffd37a; }
-        .sev-btn.active { background: rgba(255, 176, 0, 0.14); border-color: #ffb000; color: #ffd37a; }
-        .controls-row { gap: 6px; margin-bottom: 10px; }
-        .input, select, textarea, .chat-input-row textarea, textarea.code-input {
-            border-radius: 2px;
-            background: #05090e;
-            border: 1px solid #1a2a37;
-            color: #e6eef5;
-            font-family: var(--font-mono);
-            font-size: 11px;
-        }
-        .input:focus, select:focus, textarea:focus { border-color: #ffb000; box-shadow: 0 0 0 2px rgba(255, 176, 0, 0.1); }
-        .term-check {
+        .sidebar-hide-btn:hover { border-color: var(--crimson); color: #fca5a5; background: rgba(239, 68, 68, 0.1); }
+        .menu-toggle-btn {
             display: inline-flex;
             align-items: center;
+            gap: 6px;
+            background: #0c0d13;
+            border: 1px solid #232634;
+            color: #cbd5e1;
+            border-radius: 2px;
+            padding: 4px 8px;
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .menu-toggle-btn:hover { border-color: var(--crimson); color: #fff; background: rgba(239, 68, 68, 0.12); }
+        .shell.sidebar-hidden .menu-toggle-btn {
+            border-color: rgba(239, 68, 68, 0.5);
+            color: #fca5a5;
+            background: rgba(239, 68, 68, 0.1);
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.16);
+        }
+        .brand-mark {
+            width: 26px;
+            height: 26px;
+            border-radius: 3px;
+            background: var(--crimson);
+            color: #050507;
+            box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
+        }
+        .brand-mark svg { width: 15px; height: 15px; }
+        .brand-name {
+            color: #f3f4f6;
+            text-transform: uppercase;
+            letter-spacing: 0.14em;
+            font-size: 12.5px;
+            font-weight: 800;
+        }
+        .brand-tag {
+            color: #787d8f;
+            text-transform: uppercase;
+            letter-spacing: 0.09em;
+            font-size: 8.5px;
+        }
+        .nav-group { margin-bottom: 12px; }
+        .nav-label {
+            color: #6e7385;
+            font-size: 8.5px;
+            letter-spacing: 0.16em;
+            padding: 0 8px 4px;
+            border-bottom: 1px solid #14161e;
+            margin-bottom: 4px;
+        }
+        .nav-item {
+            border-radius: 2px;
+            border-left: 2px solid transparent;
+            color: #7c8191;
+            font-size: 10.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            padding: 5.5px 8px;
+            margin-bottom: 1px;
+            gap: 8px;
+        }
+        .nav-item svg { width: 13px; height: 13px; opacity: 0.72; }
+        .nav-item:hover { background: #0e1017; color: #f3f4f6; border-left-color: #2f3342; }
+        .nav-item.active {
+            background: linear-gradient(90deg, rgba(239, 68, 68, 0.15), rgba(239, 68, 68, 0.01));
+            border-left-color: var(--crimson);
+            color: #fff;
+            font-weight: 700;
+        }
+        .nav-item.active svg { color: var(--crimson); opacity: 1; }
+        .nav-badge {
+            margin-left: auto;
+            border-radius: 2px;
+            border: 1px solid #222531;
+            background: #0c0d13;
+            color: #9ca3af;
+            font-family: var(--font-mono);
+            font-size: 9px;
+            padding: 1px 5px;
+        }
+        .nav-badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.3); background: rgba(34, 197, 94, 0.08); }
+        .nav-badge.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+        .posture-mini { background: #0b0c11; border: 1px solid #1b1d26; border-radius: 3px; padding: 10px; }
+        .grade-pill { border-radius: 2px; font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; }
+        .grade-pill.danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+        .grade-pill.warn { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+        .mini-bar { border-radius: 1px; height: 3px; background: #181a22; margin-top: 7px; }
+        .mini-bar-fill { background: linear-gradient(90deg, #ef4444, #f87171); }
+
+        .main-area { min-width: 0; }
+
+        /* Unified Compact SOC Command Header (single crisp strip) */
+        .deck-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 7px 14px;
+            background: rgba(7, 8, 12, 0.98);
+            border-bottom: 1px solid #181a24;
+            min-height: 46px;
+        }
+        .deck-left { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .deck-title-block { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
+        .deck-headline {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            line-height: 1.05;
+            color: #f3f4f6;
+            white-space: nowrap;
+        }
+        .deck-sq {
+            width: 8px;
+            height: 8px;
+            border-radius: 2px;
+            background: var(--crimson);
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.8);
+            flex-shrink: 0;
+        }
+        .deck-headline .accent { color: var(--crimson); text-shadow: 0 0 18px rgba(239, 68, 68, 0.4); }
+        .deck-sub {
+            font-size: 8px;
+            color: #787d8f;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+        }
+        .deck-kpis {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            flex-wrap: nowrap;
+            flex-shrink: 0;
+        }
+        .deck-kpi {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+        .deck-kpi-lbl {
+            font-size: 7px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #787d8f;
+        }
+        .deck-kpi-row {
+            display: flex;
+            align-items: flex-end;
+            gap: 4px;
+        }
+        .deck-kpi-val {
+            font-size: 12px;
+            font-weight: 800;
+            color: #f3f4f6;
+            font-variant-numeric: tabular-nums;
+            line-height: 1;
+            white-space: nowrap;
+        }
+        .deck-kpi-val.hot { color: var(--crimson-soft); text-shadow: 0 0 14px rgba(239, 68, 68, 0.35); }
+        .mini-spark {
+            display: inline-flex;
+            align-items: flex-end;
+            gap: 1px;
+            height: 11px;
+            padding-bottom: 1px;
+        }
+        @media (max-width: 1460px) { .mini-spark { display: none; } }
+        .mini-spark i {
+            display: block;
+            width: 2px;
+            background: #343846;
+            border-radius: 0.5px;
+            transition: height 0.25s ease;
+        }
+        .mini-spark.hot i { background: var(--crimson); }
+        .mini-spark.hot i:nth-child(odd) { background: rgba(239, 68, 68, 0.55); }
+
+        /* Compact Control Strip integrated cleanly */
+        .topbar { display: none; }
+        .deck-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: nowrap;
+        }
+        .page-heading { display: none; }
+        .term-clock {
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            color: #9ca3af;
+            border: 1px solid #1e202a;
+            background: #090a0e;
+            padding: 3.5px 7px;
+            letter-spacing: 0.06em;
+            white-space: nowrap;
+            border-radius: 2px;
+        }
+        .search-wrap { position: relative; }
+        .search-wrap input {
+            background: #090a0e;
+            border-radius: 2px;
+            border: 1px solid #1e202a;
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            padding: 3.5px 24px 3.5px 22px;
+            width: 132px;
+            color: var(--text-0);
+            transition: width 0.18s ease, border-color 0.15s ease;
+        }
+        .search-wrap input:focus { border-color: var(--crimson); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.14); width: 180px; }
+        .kbd { border-radius: 2px; border: 1px solid #262936; color: #6b7280; background: #0d0f14; font-size: 9px; padding: 0 4px; }
+        .pill {
+            border-radius: 2px;
+            background: #0a0b10;
+            border: 1px solid #1e202a;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            font-size: 9px;
+            padding: 3.5px 7px;
+            white-space: nowrap;
+        }
+        .pill-live { background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.3); color: #86efac; }
+        .pill-warn { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+        .pill-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+        .icon-btn {
+            border-radius: 2px;
+            background: #0c0d12;
+            border: 1px solid #232632;
+            color: #cbd5e1;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-size: 9px;
+            padding: 3.5px 7.5px;
+            font-family: var(--font-mono);
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+        .icon-btn:hover { background: #161014; border-color: var(--crimson); color: #fca5a5; }
+        .icon-btn.primary {
+            background: var(--crimson);
+            border-color: var(--crimson);
+            color: #fff;
+            font-weight: 700;
+        }
+        .icon-btn.primary:hover { background: #dc2626; border-color: #dc2626; color: #fff; filter: none; }
+
+        .content { padding: 8px 10px 10px; max-width: 100%; margin: 0 auto; }
+        .main-area { min-width: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        .main-area > .content { flex: 1; min-height: 0; overflow-y: auto; }
+        .main-area.soc-lock > .content { overflow: hidden; display: flex; flex-direction: column; }
+
+        /* Unified Tactical Card System */
+        .card {
+            background: linear-gradient(180deg, #0c0d13 0%, #08090d 100%);
+            border: 1px solid #1b1d26;
+            border-radius: 3px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 6px 22px rgba(0, 0, 0, 0.35);
+            overflow: hidden;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .card:hover {
+            border-color: #282b39;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 10px 30px rgba(0, 0, 0, 0.48);
+        }
+        .orb-card {
+            border-color: rgba(239, 68, 68, 0.22);
+            box-shadow: inset 0 1px 0 rgba(239, 68, 68, 0.14), 0 10px 36px rgba(0, 0, 0, 0.55);
+        }
+        .orb-card:hover {
+            border-color: rgba(239, 68, 68, 0.4);
+        }
+        .card + .card { margin-top: 10px; }
+        .card-header {
+            padding: 5px 9px;
+            border-bottom: 1px solid #161822;
+            background: linear-gradient(180deg, rgba(16, 18, 25, 0.92), rgba(11, 12, 17, 0.88));
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .card-title {
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.11em;
+            color: #d4d8e2;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+        .card-title::before { content: none; }
+        .panel-idx {
+            color: var(--crimson);
+            font-weight: 800;
+            font-size: 9.5px;
+            letter-spacing: 0.05em;
+            text-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+        }
+        .panel-meta {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 8.5px;
+            color: #787d8f;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+        @keyframes eqPulse {
+            0%, 100% { transform: scaleY(0.45); opacity: 0.65; }
+            50% { transform: scaleY(1); opacity: 1; }
+        }
+        .eq-bars {
+            display: inline-flex;
+            align-items: flex-end;
+            gap: 1.5px;
+            height: 9px;
+        }
+        .eq-bars i {
+            display: block;
+            width: 2px;
+            background: #4d5162;
+            border-radius: 0.5px;
+            transform-origin: bottom;
+        }
+        .eq-bars i:nth-child(1) { height: 4px; }
+        .eq-bars i:nth-child(2) { height: 8px; }
+        .eq-bars i:nth-child(3) { height: 5px; }
+        .eq-bars i:nth-child(4) { height: 9px; }
+        .eq-bars.hot i {
+            background: var(--crimson);
+            animation: eqPulse 1.8s ease-in-out infinite;
+        }
+        .eq-bars.hot i:nth-child(1) { animation-delay: 0s; }
+        .eq-bars.hot i:nth-child(2) { animation-delay: 0.35s; }
+        .eq-bars.hot i:nth-child(3) { animation-delay: 0.7s; }
+        .eq-bars.hot i:nth-child(4) { animation-delay: 1.05s; }
+
+        .card-body { padding: 7px 9px; }
+        .link-btn { color: var(--crimson-soft); text-transform: uppercase; letter-spacing: 0.06em; font-size: 8.5px; background: none; border: none; cursor: pointer; font-family: var(--font-mono); }
+        .link-btn:hover { color: #fff; }
+        .empty-state { color: #525666; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; padding: 14px 10px; }
+
+        /* ---- ZERO-SCROLL SOC WALLBOARD GRID (100vh, all 14 panels visible) ---- */
+        #view-overview.active {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            grid-template-rows: minmax(0, 1.48fr) minmax(0, 1.05fr) 92px;
+            gap: 7px;
+        }
+        .soc-row-1 {
+            display: grid;
+            grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.12fr) minmax(0, 1.06fr);
+            gap: 7px;
+            min-height: 0;
+        }
+        .soc-row-2 {
+            display: grid;
+            grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 0.85fr);
+            gap: 7px;
+            min-height: 0;
+        }
+        .soc-row-3 { min-height: 0; display: flex; flex-direction: column; }
+        .soc-col-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            min-height: 0;
+            min-width: 0;
+        }
+        .soc-col-stack > .card, .soc-row-1 > .card, .soc-row-2 > .card, .soc-row-3 > .card {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            margin-top: 0 !important;
+        }
+        .soc-col-stack > .card > .card-body, .soc-row-2 > .card > .card-body, .soc-row-3 > .card > .card-body {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .deck-mini-pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+            flex-shrink: 0;
+        }
+        .deck-mini-pair > .card { display: flex; flex-direction: column; min-height: 0; margin-top: 0 !important; }
+        @media (max-width: 1080px) {
+            .main-area { height: auto; overflow: visible; }
+            .main-area.soc-lock > .content { overflow: visible; }
+            #view-overview.active { display: flex; flex-direction: column; }
+            .soc-row-1, .soc-row-2 { grid-template-columns: 1fr; }
+        }
+
+        /* 01 PROTOCOLS (Tick-bar Matrix) */
+        .proto-matrix { display: flex; flex-direction: column; gap: 2px; }
+        .proto-row {
+            display: grid;
+            grid-template-columns: 62px 58px 1fr 38px;
+            align-items: center;
+            gap: 6px;
+            padding: 2px 3px;
+            border-radius: 2px;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+        .proto-row:hover { background: rgba(255, 255, 255, 0.03); }
+        .proto-name {
+            display: flex;
+            align-items: center;
             gap: 5px;
-            color: #8ea2b1;
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #e5e7eb;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .proto-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+        .proto-sub { font-size: 8.5px; color: #787d8f; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .tick-meter {
+            display: flex;
+            align-items: center;
+            gap: 1.5px;
+            height: 10px;
+            overflow: hidden;
+        }
+        .tick-meter i {
+            display: block;
+            width: 2px;
+            border-radius: 0.5px;
+            background: #1c1e28;
+            height: 5px;
+        }
+        .tick-meter i.on-red { background: var(--crimson); box-shadow: 0 0 4px rgba(239, 68, 68, 0.45); }
+        .tick-meter i.on-warn { background: #f59e0b; }
+        .tick-meter i.on-ok { background: #9ca3af; }
+        .proto-tag {
+            font-size: 7.5px;
+            font-weight: 700;
+            text-align: center;
+            padding: 1px 3px;
+            border-radius: 2px;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            border: 1px solid #262936;
+            color: #9ca3af;
+            background: #0d0f15;
+        }
+        .proto-tag.hit { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+        .proto-tag.watch { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+        .proto-tag.ok { background: rgba(255, 255, 255, 0.04); border-color: #2b2f3d; color: #d1d5db; }
+
+        /* 02 TIMELINE */
+        .timeline-track {
+            position: relative;
+            padding: 2px 4px;
+        }
+        .timeline-nodes {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 4px;
+            position: relative;
+        }
+        .timeline-nodes::before {
+            content: '';
+            position: absolute;
+            left: 4px;
+            right: 4px;
+            top: 19px;
+            height: 1.5px;
+            background: linear-gradient(90deg, #ef4444 0%, rgba(239, 68, 68, 0.45) 55%, #262936 100%);
+            z-index: 0;
+        }
+        .tl-node {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+        .tl-date { font-size: 7.5px; color: #7c8194; letter-spacing: 0.07em; text-transform: uppercase; }
+        .tl-label { font-size: 9px; color: #e5e7eb; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .tl-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #272a36;
+            border: 1.5px solid #6b7280;
+            margin: 4px 0;
+        }
+        .tl-dot.hot { background: var(--crimson); border-color: #fca5a5; box-shadow: 0 0 10px rgba(239, 68, 68, 0.85); }
+        .tl-dot.mid { background: #f3f4f6; border-color: #fff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.5); }
+
+        /* 03 HYGIENE DOT MATRIX */
+        .dot-matrix-wrap {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            cursor: pointer;
+        }
+        .dot-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 6px);
+            gap: 3.5px;
+        }
+        .dot-cell {
+            width: 5.5px;
+            height: 5.5px;
+            border-radius: 50%;
+            background: #1b1d26;
+        }
+        .dot-cell.lit { background: #e5e7eb; box-shadow: 0 0 5px rgba(255, 255, 255, 0.35); }
+        .dot-cell.bad { background: var(--crimson); box-shadow: 0 0 6px rgba(239, 68, 68, 0.7); }
+        .dot-metric { text-align: right; }
+        .dot-metric-big { font-size: 18px; font-weight: 800; line-height: 1; color: #f3f4f6; }
+        .dot-metric-sub { font-size: 8px; color: #84899c; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+
+        /* 04 AUDIT CARDS (like 04 PAPERS) */
+        .audit-cards {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 4px;
+        }
+        .audit-mini-doc {
+            background: #0d0e14;
+            border: 1px solid #1e202b;
+            border-radius: 2px;
+            padding: 4px 4px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 44px;
+            cursor: pointer;
+            transition: border-color 0.15s ease;
+        }
+        .audit-mini-doc:hover { border-color: #34384a; }
+        .audit-mini-doc.hot { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+        .audit-mini-doc .doc-lines { display: flex; flex-direction: column; gap: 2px; margin-bottom: 3px; }
+        .audit-mini-doc .doc-lines span { display: block; height: 1.5px; background: #262936; border-radius: 1px; }
+        .audit-mini-doc.hot .doc-lines span { background: rgba(239, 68, 68, 0.45); }
+        .audit-mini-doc .doc-val { font-size: 12px; font-weight: 800; color: #f3f4f6; line-height: 1; }
+        .audit-mini-doc.hot .doc-val { color: #fca5a5; }
+        .audit-mini-doc .doc-lbl { font-size: 7px; color: #84899c; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 1px; }
+
+        /* 05 TOPOLOGY RADAR ORB (Hero Canvas) */
+        .orb-card { display: flex; flex-direction: column; min-height: 0; }
+        .orb-stage {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            background: radial-gradient(circle at 50% 50%, rgba(239, 68, 68, 0.11) 0%, rgba(10, 11, 15, 0.96) 66%);
+            overflow: hidden;
+        }
+        #topologyCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .orb-footer {
+            position: absolute;
+            left: 12px;
+            right: 12px;
+            bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 9.5px;
+            color: #6b7280;
+            pointer-events: none;
+            letter-spacing: 0.06em;
+        }
+        .orb-footer .flagged { color: var(--crimson-soft); font-weight: 700; }
+        .orb-tooltip {
+            position: absolute;
+            z-index: 25;
+            pointer-events: none;
+            display: none;
+            min-width: 190px;
+            max-width: 260px;
+            background: rgba(8, 9, 13, 0.96);
+            border: 1px solid rgba(239, 68, 68, 0.55);
+            border-radius: 3px;
+            padding: 8px 10px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.8), 0 0 18px rgba(239, 68, 68, 0.18);
+            font-family: var(--font-mono);
             font-size: 10px;
+            line-height: 1.45;
+            color: #e5e7eb;
+        }
+        .orb-tooltip.clean { border-color: rgba(255, 255, 255, 0.28); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.8); }
+        .orb-tt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+        .orb-tt-ip { font-size: 11px; font-weight: 800; color: #fff; }
+        .orb-tt-row { color: #9ca3af; font-size: 9.5px; }
+        .orb-tt-row b { color: #e5e7eb; font-weight: 600; }
+        .orb-tt-alert { margin-top: 5px; padding-top: 4px; border-top: 1px solid #1e202b; color: #fca5a5; font-size: 9px; }
+
+        /* Slide-over Packet Inspector Drawer (from right) */
+        .pkt-drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 4, 7, 0.62);
+            backdrop-filter: blur(3px);
+            z-index: 900;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+        .pkt-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+        .pkt-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: min(680px, 94vw);
+            background: #07080c;
+            border-left: 1px solid #242736;
+            box-shadow: -18px 0 54px rgba(0, 0, 0, 0.85);
+            z-index: 910;
+            display: flex;
+            flex-direction: column;
+            transform: translateX(100%);
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+            font-family: var(--font-mono);
+        }
+        .pkt-drawer.open { transform: translateX(0); }
+        .pkt-drawer-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 12px 16px;
+            background: #0b0c12;
+            border-bottom: 1px solid #1c1e28;
+            border-top: 2px solid var(--crimson);
+        }
+        .pkt-drawer-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #f3f4f6;
+        }
+        .pkt-drawer-title::before { content: '■'; color: var(--crimson); }
+        .pkt-drawer-actions { display: flex; align-items: center; gap: 7px; }
+        .pkt-drawer-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 14px 16px 28px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .pkt-sec {
+            flex-shrink: 0;
+            background: #0a0b10;
+            border: 1px solid #1b1d26;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .pkt-sec-h {
+            padding: 7px 11px;
+            background: #0e1017;
+            border-bottom: 1px solid #171922;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .pkt-sec-h::before { content: '//'; color: var(--crimson); }
+        .pkt-sec-h .chip { margin-left: auto; }
+        .pkt-sec-b { padding: 10px 12px; }
+        .pkt-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 7px; }
+        .pkt-kv { background: #07080c; border: 1px solid #171922; border-radius: 2px; padding: 7px 9px; }
+        .pkt-kv-k { font-size: 8.5px; color: #7c8194; text-transform: uppercase; letter-spacing: 0.09em; margin-bottom: 2px; }
+        .pkt-kv-v { font-size: 11px; color: #f3f4f6; word-break: break-all; }
+        .pkt-kv-v.hot { color: #fca5a5; }
+        .pkt-layer { border: 1px solid #1b1d26; border-radius: 2px; margin-bottom: 6px; background: #07080c; }
+        .pkt-layer summary { cursor: pointer; padding: 7px 10px; font-size: 10.5px; font-weight: 700; color: #e5e7eb; list-style: none; display: flex; align-items: center; gap: 6px; }
+        .pkt-layer summary span:last-child { margin-left: auto; }
+        .pkt-layer summary::-webkit-details-marker { display: none; }
+        .pkt-layer summary::before { content: '▸ '; color: var(--crimson); }
+        .pkt-layer[open] summary::before { content: '▾ '; }
+        .pkt-lf { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 10px; padding: 3px 10px; font-size: 10.5px; border-top: 1px solid #12141c; }
+        .pkt-lf-k { color: #84899c; }
+        .pkt-lf-v { color: #f3f4f6; word-break: break-all; }
+        .pkt-code {
+            background: #050508;
+            border: 1px solid #171922;
+            border-radius: 2px;
+            padding: 10px;
+            max-height: 280px;
+            overflow: auto;
+            font-size: 10.5px;
+            line-height: 1.5;
+            color: #d1d5db;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .pkt-hex-line { display: flex; gap: 12px; white-space: pre; font-size: 10px; }
+        .pkt-hex-off { color: #676c7e; }
+        .pkt-hex-b { color: #fca5a5; }
+        .pkt-hex-a { color: #9ca3af; }
+
+        /* 06 FLOWS & RISK MATRIX (like 04 WHAT RUNS ON IT) */
+        .risk-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+        .risk-table th {
+            background: transparent;
+            color: #6b7280;
+            font-size: 7.5px;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            padding: 2px 4px 4px;
+            border-bottom: 1px solid #161820;
+        }
+        .risk-table td {
+            padding: 4px 4px;
+            border-bottom: 1px solid #12141b;
+            color: #d1d5db;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .risk-table tr:last-child td { border-bottom: none; }
+        .risk-table tbody tr:hover { background: rgba(239, 68, 68, 0.045); }
+        .risk-pill {
+            display: inline-block;
+            font-size: 7.5px;
+            font-weight: 700;
+            padding: 1.5px 5px;
+            border-radius: 2px;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             white-space: nowrap;
         }
-        .term-check input { accent-color: #ffb000; }
+        .risk-pill.crit { background: var(--crimson); color: #fff; }
+        .risk-pill.warn { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; }
+        .risk-pill.ok { background: #14161e; border: 1px solid #262936; color: #9ca3af; }
+        .seg-meter { display: inline-flex; gap: 2px; align-items: center; }
+        .seg-meter i { display: block; width: 4.5px; height: 7px; border-radius: 1px; background: #1a1c25; }
+        .seg-meter i.on-red { background: var(--crimson); }
+        .seg-meter i.on-soft { background: #f87171; }
+        .seg-meter i.on-ok { background: #6b7280; }
+
+        /* 07 LIVE THROUGHPUT (like 07 BTC / USD) */
+        .tp-hero {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+            flex-wrap: nowrap;
+        }
+        .tp-main { display: flex; align-items: center; gap: 7px; }
+        .tp-val { font-size: 16px; font-weight: 800; color: #f3f4f6; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+        .tp-delta {
+            font-size: 8.5px;
+            font-weight: 700;
+            padding: 1.5px 5px;
+            border-radius: 2px;
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            color: #fca5a5;
+        }
+        .tp-sub { font-size: 8.5px; color: #787d8f; }
+        .chart-wrap { height: calc(100% - 26px); min-height: 76px; }
+
+        /* 08 FLEET NODES (like 08 SIGNED) */
+        .fleet-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+        }
+        .fleet-cell {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            padding: 4px 6px;
+            background: #0c0d12;
+            border: 1px solid #1b1d26;
+            border-radius: 2px;
+            cursor: pointer;
+            transition: border-color 0.15s ease;
+            min-width: 0;
+        }
+        .fleet-cell:hover { border-color: #2f3344; }
+        .fleet-cell.flagged {
+            border-color: rgba(239, 68, 68, 0.55);
+            background: rgba(239, 68, 68, 0.08);
+        }
+        .fleet-cell-name { font-size: 9px; font-weight: 700; color: #e5e7eb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fleet-cell-sub { font-size: 7.5px; color: #787d8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fleet-status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            font-size: 7.5px;
+            flex-shrink: 0;
+            border: 1px solid #2b2e3c;
+            color: #9ca3af;
+            background: #12141c;
+        }
+        .fleet-cell.flagged .fleet-status-dot {
+            border-color: var(--crimson);
+            color: #fff;
+            background: var(--crimson);
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+        }
+
+        /* 09 THREAT BRIEF (like 09 NSA SAYS) */
+        .brief-box { display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
+        .brief-quote-mark { display: none; }
+        .brief-text {
+            font-size: 9.5px;
+            line-height: 1.38;
+            color: #e5e7eb;
+            font-weight: 500;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .brief-attr { font-size: 8px; color: #7c8194; letter-spacing: 0.08em; text-transform: uppercase; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .brief-foot {
+            border-top: 1px solid #161820;
+            padding-top: 4px;
+            font-size: 8.5px;
+            color: var(--crimson-soft);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .brief-foot::before {
+            content: '';
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--crimson);
+            box-shadow: 0 0 7px var(--crimson);
+            flex-shrink: 0;
+        }
+
+        /* 10 ATTACK SURFACE HEATMAP (Interactive + Rich Hover) */
+        .hm-wrap { position: relative; height: 100%; display: flex; flex-direction: column; }
+        .hm-col-heads {
+            display: grid;
+            grid-template-columns: 32px repeat(10, 1fr);
+            gap: 3px;
+            margin-bottom: 3px;
+            padding-left: 0;
+        }
+        .hm-col-heads span {
+            font-size: 6.5px;
+            color: #6b7082;
+            text-align: center;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .heatmap-grid { display: flex; flex-direction: column; justify-content: space-between; gap: 3px; flex: 1; min-height: 0; }
+        .hm-row { display: grid; grid-template-columns: 32px 1fr; gap: 5px; align-items: center; flex: 1; }
+        .hm-lbl { font-size: 8px; color: #84899c; text-transform: uppercase; letter-spacing: 0.07em; transition: color 0.15s ease; }
+        .hm-row:hover .hm-lbl { color: #f3f4f6; font-weight: 700; }
+        .hm-cells { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: 100%; align-items: stretch; }
+        .hm-cell {
+            min-height: 13px;
+            border-radius: 1.5px;
+            background: #12141c;
+            border: 1px solid rgba(255, 255, 255, 0.025);
+            cursor: pointer;
+            transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+        }
+        .hm-cell:hover {
+            transform: scale(1.16);
+            z-index: 5;
+            border-color: #ffffff;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+        }
+        .hm-cell.l1 { background: #1e202b; }
+        .hm-cell.l2 { background: #383b4a; }
+        .hm-cell.l3 { background: rgba(239, 68, 68, 0.38); border-color: rgba(239, 68, 68, 0.32); }
+        .hm-cell.l4 { background: rgba(239, 68, 68, 0.72); border-color: rgba(239, 68, 68, 0.58); }
+        .hm-cell.l5 { background: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.6); }
+        .hm-tooltip {
+            position: fixed;
+            z-index: 950;
+            pointer-events: none;
+            display: none;
+            width: 242px;
+            background: rgba(8, 9, 14, 0.97);
+            border: 1px solid rgba(239, 68, 68, 0.55);
+            border-radius: 3px;
+            padding: 8px 10px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.85), 0 0 18px rgba(239, 68, 68, 0.16);
+            font-family: var(--font-mono);
+            font-size: 9.5px;
+            line-height: 1.45;
+            color: #e5e7eb;
+        }
+        .hm-tooltip.low { border-color: rgba(255, 255, 255, 0.24); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.85); }
+        .hm-tt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+        .hm-tt-title { font-size: 10.5px; font-weight: 800; color: #fff; letter-spacing: 0.05em; }
+        .hm-tt-desc { color: #9ca3af; font-size: 9px; margin-bottom: 5px; }
+        .hm-tt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; padding-top: 4px; border-top: 1px solid #1b1d28; }
+        .hm-tt-kv { color: #7c8194; font-size: 8.5px; }
+        .hm-tt-kv b { color: #f3f4f6; font-weight: 700; }
+        .hm-tt-foot { margin-top: 5px; font-size: 8px; color: #fca5a5; text-transform: uppercase; letter-spacing: 0.06em; }
+
+        /* 11 LIVE LOG (Terminal Feed) */
+        .term-log {
+            height: 100%;
+            overflow-y: auto;
+            font-size: 9.5px;
+            line-height: 1.42;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .log-line {
+            display: grid;
+            grid-template-columns: 52px 74px 1fr;
+            gap: 6px;
+            padding: 2px 5px;
+            border-radius: 2px;
+            border-left: 2px solid transparent;
+            color: #9ca3af;
+            align-items: baseline;
+        }
+        .log-line:hover { background: rgba(255, 255, 255, 0.03); }
+        .log-line.is-alert {
+            background: rgba(239, 68, 68, 0.14);
+            border-left-color: var(--crimson);
+            color: #f3f4f6;
+        }
+        .log-line.is-warn {
+            background: rgba(245, 158, 11, 0.08);
+            border-left-color: #f59e0b;
+            color: #e5e7eb;
+        }
+        .log-ts { color: #787d8f; font-size: 8.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .log-tag { font-weight: 700; text-transform: uppercase; font-size: 8.5px; letter-spacing: 0.04em; color: #9ca3af; white-space: nowrap; }
+        .log-line.is-alert .log-tag { color: var(--crimson-soft); }
+        .log-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .log-msg b { color: #f3f4f6; font-weight: 600; }
+
+        /* 12 POSTURE RINGS (2x2 compact) */
+        .rings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px 6px;
+            height: 100%;
+            align-content: center;
+        }
+        .ring-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+        .ring-svg-wrap { position: relative; width: 44px; height: 44px; }
+        .ring-svg-wrap svg { width: 44px; height: 44px; }
+        .ring-val {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #f3f4f6;
+        }
+        .ring-lbl { font-size: 7px; color: #84899c; text-transform: uppercase; letter-spacing: 0.06em; text-align: center; white-space: nowrap; }
+
+        /* 13 ENGINE RING (compact horizontal SOC gauge) */
+        .engine-ring-wrap {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            height: 100%;
+            padding: 0 4px;
+        }
+        .big-ring-wrap { position: relative; width: 62px; height: 62px; flex-shrink: 0; }
+        .big-ring-wrap svg { width: 62px; height: 62px; }
+        .big-ring-center {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+        .big-ring-num { font-size: 13px; font-weight: 800; color: #f3f4f6; line-height: 1; }
+        .big-ring-unit { font-size: 6.5px; color: #84899c; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 2px; }
+        .big-ring-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .big-ring-clock { font-size: 11px; font-weight: 700; color: var(--crimson-soft); font-variant-numeric: tabular-nums; }
+        .engine-foot { font-size: 8px; color: #84899c; text-transform: uppercase; letter-spacing: 0.06em; }
+
+        /* 14 LIVE HANDSHAKES STRIP */
+        .handshake-tracks { display: flex; flex-direction: column; gap: 3px; margin-bottom: 3px; }
+        .hs-track { display: grid; grid-template-columns: 68px 1fr; gap: 8px; align-items: center; }
+        .hs-lbl { font-size: 7.5px; color: #84899c; text-transform: uppercase; letter-spacing: 0.07em; }
+        .hs-lane {
+            position: relative;
+            height: 9px;
+            background: rgba(255, 255, 255, 0.02);
+            border-bottom: 1px dashed #191b24;
+            overflow: hidden;
+        }
+        .hs-pill {
+            position: absolute;
+            top: 2px;
+            height: 4px;
+            border-radius: 99px;
+            background: #9ca3af;
+            opacity: 0.78;
+        }
+        .hs-pill.hot { background: var(--crimson); box-shadow: 0 0 8px rgba(239, 68, 68, 0.8); opacity: 0.95; }
+        .hs-pill.tls { background: #e5e7eb; box-shadow: 0 0 6px rgba(255, 255, 255, 0.45); }
+        .hs-wave { width: 100%; height: 18px; display: block; }
+
+        /* Secondary Views & Shared Components */
+        .badge, .chip, .mitre-chip {
+            border-radius: 2px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            font-size: 9px;
+            font-family: var(--font-mono);
+        }
+        .badge { background: #0e1017; border: 1px solid #232633; color: #9ca3af; }
+        .badge-emerald { background: rgba(34, 197, 94, 0.09); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+        .badge-amber { background: rgba(245, 158, 11, 0.11); color: #fcd34d; border-color: rgba(245, 158, 11, 0.38); }
+        .badge-rose { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+        .badge-sky { background: rgba(255, 255, 255, 0.06); color: #e5e7eb; border-color: #2f3344; }
+        .chip { background: rgba(255, 255, 255, 0.04); border: 1px solid #222531; color: #b4b9c8; border-radius: 2px; }
+        .mitre-chip { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
+
+        .activity-item, .alert-card, .det-alert, .item-card, .kv-card, .packet-card {
+            background: #0a0b10;
+            border: 1px solid #1a1c25;
+            border-radius: 2px;
+        }
+        .activity-item:hover, .item-card:hover, .packet-card:hover { background: #10121a; border-color: #2c3040; }
+        .activity-url { color: #fca5a5; background: rgba(239, 68, 68, 0.07); border-color: rgba(239, 68, 68, 0.25); border-radius: 2px; }
+        .det-alert { border-left-width: 2px; }
+        .det-alert.sev-critical { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.11); }
+        .det-alert.sev-high { border-left-color: #f87171; background: rgba(239, 68, 68, 0.06); }
+        .det-alert.sev-medium { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.05); }
+        .det-actions button, .sev-btn {
+            border-radius: 2px;
+            background: #0d0f15;
+            border: 1px solid #232633;
+            color: #9ca3af;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-family: var(--font-mono);
+            font-size: 9px;
+            padding: 2.5px 7px;
+            cursor: pointer;
+        }
+        .det-actions button:hover, .sev-btn:hover { border-color: var(--crimson); color: #fca5a5; }
+        .sev-btn.active { background: rgba(239, 68, 68, 0.16); border-color: var(--crimson); color: #fff; }
+        .controls-row { gap: 6px; margin-bottom: 10px; }
+        .input, select, textarea, .chat-input-row textarea, textarea.code-input {
+            border-radius: 2px;
+            background: #07080c;
+            border: 1px solid #1e202b;
+            color: #f3f4f6;
+            font-family: var(--font-mono);
+            font-size: 11px;
+        }
+        .input:focus, select:focus, textarea:focus { border-color: var(--crimson); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.12); }
+        .term-check {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: #8a8f9e;
+            font-size: 9.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            white-space: nowrap;
+        }
+        .term-check input { accent-color: var(--crimson); }
 
         table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 10.5px; }
         th {
-            background: #0b131b;
-            color: #8ea2b1;
+            background: #0c0d13;
+            color: #6b7280;
             text-transform: uppercase;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.09em;
             font-size: 9px;
-            border-bottom: 1px solid #223646;
+            border-bottom: 1px solid #1d202b;
             padding: 6px 8px;
         }
-        td { border-bottom: 1px solid #111d27; padding: 5px 8px; color: #c3d0da; }
-        tbody tr:hover { background: rgba(255, 176, 0, 0.055); }
+        td { border-bottom: 1px solid #13151d; padding: 5.5px 8px; color: #d1d5db; }
+        tbody tr:hover { background: rgba(239, 68, 68, 0.045); }
 
-        .audit-hero { background: #070c12; border: 1px solid #1a2a37; border-radius: 2px; }
+        .bar-track { background: #14161e; border-radius: 1px; height: 7px; }
+        .bar-fill { background: linear-gradient(90deg, #ef4444, #f87171); border-radius: 1px; }
+        .audit-hero { background: #0a0b10; border: 1px solid #1b1d26; border-radius: 3px; }
+        .audit-hero.has-leaks { background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), #0a0b10 60%); border-color: rgba(239, 68, 68, 0.4); }
         .gauge-center .gauge-grade { font-family: var(--font-mono); }
-        .chat-log { background: #04080c; border-radius: 2px; }
+        .chat-log { background: #06070a; border-radius: 2px; border-color: #1a1c25; }
         .chat-msg { border-radius: 2px; font-size: 11.5px; }
-        .chat-msg.user { background: rgba(255, 176, 0, 0.1); border-color: rgba(255, 176, 0, 0.35); color: #ffe0a6; }
-        .chat-msg.assistant { background: rgba(0, 212, 255, 0.06); border-color: rgba(0, 212, 255, 0.25); color: #d7f3fb; }
-        .token-box { border-radius: 2px; background: rgba(0, 230, 138, 0.07); border-color: rgba(0, 230, 138, 0.35); }
-        #pcapReport, #reportPreview { background: #04080c; border-radius: 2px; border-color: #1a2a37; }
-        .pcap-drop { background: #070c12; border-radius: 2px; border-color: #2a4152; color: #8ea2b1; text-transform: uppercase; letter-spacing: 0.05em; font-size: 10px; }
-        .pcap-drop.over { border-color: #ffb000; background: rgba(255, 176, 0, 0.06); color: #ffd37a; }
-        .pcap-progress { border-radius: 0; background: #05090e; }
-        .pcap-progress div { background: linear-gradient(90deg, #ffb000, #00d4ff); }
-        .ai-corner { border-radius: 2px; background: rgba(5, 10, 15, 0.97); border-color: #263b4b; box-shadow: 0 0 30px rgba(0, 0, 0, 0.65); }
-        .ai-header { background: #0b131b; border-bottom-color: #223646; }
-        .ai-title { color: #ffb000; text-transform: uppercase; letter-spacing: 0.07em; font-size: 10px; }
+        .chat-msg.user { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); color: #fee2e2; }
+        .chat-msg.assistant { background: #0e1017; border-color: #242736; color: #e5e7eb; }
+        .token-box { border-radius: 2px; background: rgba(34, 197, 94, 0.07); border-color: rgba(34, 197, 94, 0.35); }
+        #pcapReport, #reportPreview { background: #06070a; border-radius: 2px; border-color: #1a1c25; }
+        .pcap-drop { background: #090a0f; border-radius: 2px; border-color: #262936; color: #8a8f9e; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
+        .pcap-drop.over { border-color: var(--crimson); background: rgba(239, 68, 68, 0.07); color: #fca5a5; }
+        .pcap-progress { border-radius: 1px; background: #06070a; }
+        .pcap-progress div { background: linear-gradient(90deg, #ef4444, #f87171); }
+        .ai-corner { border-radius: 3px; background: rgba(9, 10, 14, 0.97); border-color: #262936; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8); bottom: 14px; right: 16px; }
+        .ai-corner.minimized { display: none; }
+        .ai-header { background: #0e1017; border-bottom-color: #1d202b; }
+        .ai-title { color: var(--crimson-soft); text-transform: uppercase; letter-spacing: 0.09em; font-size: 10px; }
         .ai-item { font-size: 10.5px; }
 
-        ::-webkit-scrollbar { width: 7px; height: 7px; }
-        ::-webkit-scrollbar-track { background: #05090e; }
-        ::-webkit-scrollbar-thumb { background: #243846; border-radius: 0; }
-        ::-webkit-scrollbar-thumb:hover { background: #ffb000; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #06070a; }
+        ::-webkit-scrollbar-thumb { background: #232633; border-radius: 0; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--crimson); }
 
         @media (max-width: 920px) {
-            .ticker-tape { display: none; }
-            .topbar { padding: 8px 12px; }
-            .content { padding: 12px; }
+            .deck-header { padding: 10px 12px; }
+            .topbar { padding: 7px 12px; }
+            .content { padding: 10px; }
         }
     </style>
 </head>
 
 <body>
-    <div class="shell">
+    <div class="shell" id="appShell">
         <!-- Left Navigation Rail -->
         <aside class="sidebar">
             <div class="brand">
-                <div class="brand-mark" aria-hidden="true">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                        <path d="M9 12l2 2 4-4"/>
-                    </svg>
+                <div class="brand-left">
+                    <div class="brand-mark" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                            <path d="M9 12l2 2 4-4"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="brand-name">NetMon</div>
+                        <div class="brand-tag">Security &amp; Traffic Console</div>
+                    </div>
                 </div>
-                <div>
-                    <div class="brand-name">NetMon</div>
-                    <div class="brand-tag">Security &amp; Traffic Console</div>
-                </div>
+                <button class="sidebar-hide-btn" onclick="toggleSidebar()" title="Hide menu ([)" aria-label="Hide menu">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
             </div>
 
             <div class="nav-group">
@@ -1445,139 +2325,379 @@
         </aside>
 
         <!-- Main Workspace -->
-        <div class="main-area">
-            <div class="ticker-tape" aria-hidden="true">
-                <div class="ticker-label">NETMON · LIVE</div>
-                <div class="ticker-track" id="tickerTape">
-                    <span class="ticker-item">SYSTEM READY <b class="hot">AWAITING FEED…</b></span>
-                </div>
-            </div>
-            <header class="topbar">
-                <div class="page-heading">
-                    <h2 id="viewTitle">Overview</h2>
-                    <p id="viewSub">Real-time network telemetry, protocol analytics &amp; cleartext hygiene</p>
+        <div class="main-area soc-lock" id="mainArea">
+            <div class="deck-header">
+                <div class="deck-left">
+                    <button class="menu-toggle-btn" id="menuToggleBtn" onclick="toggleSidebar()" title="Toggle sidebar menu ([)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                        <span id="menuToggleLabel">Hide</span>
+                    </button>
+                    <div class="deck-title-block">
+                        <div class="deck-headline">
+                            <span class="deck-sq" aria-hidden="true"></span>
+                            <span>THE WIRE IS</span>
+                            <span class="accent">LIVE</span>
+                        </div>
+                        <div class="deck-sub" id="deckSub"><span id="viewTitle">Overview</span> · threat deck v3</div>
+                    </div>
+                    <p id="viewSub" style="display:none;"></p>
                 </div>
 
-                <div class="topbar-actions">
+                <div class="deck-kpis">
+                    <div class="deck-kpi">
+                        <span class="deck-kpi-lbl">Throughput</span>
+                        <div class="deck-kpi-row">
+                            <span class="deck-kpi-val hot" id="hdrThroughput">0 B/s</span>
+                            <span class="mini-spark hot" id="sparkThroughput"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                        </div>
+                    </div>
+                    <div class="deck-kpi">
+                        <span class="deck-kpi-lbl">Devices</span>
+                        <div class="deck-kpi-row">
+                            <span class="deck-kpi-val" id="deviceCount">0</span>
+                            <span class="mini-spark" id="sparkDevices"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                        </div>
+                    </div>
+                    <div class="deck-kpi">
+                        <span class="deck-kpi-lbl">Alerts</span>
+                        <div class="deck-kpi-row">
+                            <span class="deck-kpi-val hot" id="alertCount">0</span>
+                            <span class="mini-spark hot" id="sparkAlerts"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                        </div>
+                    </div>
+                    <div class="deck-kpi">
+                        <span class="deck-kpi-lbl">Packets</span>
+                        <div class="deck-kpi-row">
+                            <span class="deck-kpi-val" id="totalPackets">0</span>
+                            <span class="mini-spark" id="sparkPackets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="deck-controls">
                     <div class="search-wrap">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                        <input type="text" id="globalFilter" placeholder="Filter IPs, domains, protocols..." oninput="applyFilter()">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                        <input type="text" id="globalFilter" placeholder="Filter IPs, proto..." oninput="applyFilter()">
                         <span class="kbd">/</span>
                     </div>
                     <span class="badge" id="roleBadge" style="display:none"></span>
+                    <button class="icon-btn" onclick="toggleAI()" title="Toggle AI Traffic Analysis">✦ AI</button>
                     <button class="icon-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
-                    <button class="icon-btn" id="logoutBtn" style="display:none" onclick="logout()">Sign out</button>
+                    <button class="icon-btn" id="logoutBtn" style="display:none" onclick="logout()">Out</button>
                     <span class="term-clock" id="termClock">--:--:--</span>
                     <div class="pill pill-live" id="captureStatusPill">
                         <span class="dot dot-pulse"></span>
                         <span id="captureStatus">Connecting...</span>
                     </div>
                 </div>
-            </header>
+            </div>
 
             <main class="content">
-                <!-- OVERVIEW BENTO VIEW -->
+                <!-- OVERVIEW ZERO-SCROLL SOC WALLBOARD (ALL 14 PANELS) -->
                 <section id="view-overview" class="view active">
-                    <div class="kpi-row">
-                        <div class="kpi-card">
-                            <div class="kpi-head">
-                                <span class="kpi-label">Throughput</span>
-                                <div class="kpi-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
-                            </div>
-                            <div class="kpi-val" id="bandwidth">0 B/s</div>
-                            <div class="kpi-sub"><span id="packetsPerSec">0</span> pkt/s · <span id="totalBytes">0 B</span> total</div>
-                        </div>
-                        <div class="kpi-card clickable" onclick="showView('devices')">
-                            <div class="kpi-head">
-                                <span class="kpi-label">Active Fleet</span>
-                                <div class="kpi-icon indigo"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
-                            </div>
-                            <div class="kpi-val"><span id="deviceCount">0</span> <span style="font-size:13px;font-weight:500;color:var(--text-3);">devices</span></div>
-                            <div class="kpi-sub"><span id="connectionCount">0</span> flows · <span id="uptime">0s</span> up</div>
-                        </div>
-                        <div class="kpi-card clickable" onclick="showView('secrets')">
-                            <div class="kpi-head">
-                                <span class="kpi-label">Encryption Hygiene</span>
-                                <div class="kpi-icon emerald" id="hygieneKpiIcon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-                            </div>
-                            <div class="kpi-val"><span id="kpiGrade">A+</span> <span style="font-size:13px;font-weight:500;color:var(--text-2);" id="kpiEncPct">100%</span></div>
-                            <div class="kpi-sub" id="kpiLeakSub">0 cleartext leaks detected</div>
-                        </div>
-                        <div class="kpi-card" id="errorCard">
-                            <div class="kpi-head">
-                                <span class="kpi-label">Security Alerts</span>
-                                <div class="kpi-icon rose"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
-                            </div>
-                            <div class="kpi-val" id="alertCount">0</div>
-                            <div class="kpi-sub"><span id="totalPackets">0</span> pkts · <span id="errorCount">0</span> errs</div>
-                        </div>
-                    </div>
-
-                    <div class="bento-charts">
-                        <div class="card">
-                            <div class="card-header">
-                                <div class="card-title">Live Traffic Throughput</div>
-                                <div class="chart-legend">
-                                    <span><span class="legend-dot" style="background:#ffb000;"></span>Packets/s</span>
-                                    <span><span class="legend-dot" style="background:#00d4ff;"></span>KB/s</span>
+                    <!-- ROW 1: Col1 (01+02+03/04) | Col2 (05 Galactic Wire Topology) | Col3 (07 Throughput + 06 Flows) -->
+                    <div class="soc-row-1">
+                        <div class="soc-col-stack">
+                            <!-- 01 PROTOCOLS -->
+                            <div class="card" style="flex:1.45;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">01</span> PROTOCOLS</div>
+                                    <div class="panel-meta">
+                                        <span id="protoMetaCount">0 active</span>
+                                        <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    <div id="protoMatrix" class="proto-matrix">
+                                        <div class="empty-state">Awaiting protocol telemetry...</div>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="card-body">
-                                <div class="chart-wrap">
-                                    <svg id="trafficChart" class="chart-svg" viewBox="0 0 700 200" preserveAspectRatio="none"></svg>
-                                </div>
-                            </div>
-                        </div>
 
-                        <div class="card">
-                            <div class="card-header">
-                                <div class="card-title">Protocol Mix</div>
-                                <button class="link-btn" onclick="showView('packets')">Packets →</button>
-                            </div>
-                            <div class="card-body">
-                                <div class="donut-layout">
-                                    <div class="donut-wrap">
-                                        <svg id="protocolDonut" viewBox="0 0 160 160" width="156" height="156"></svg>
-                                        <div class="donut-center">
-                                            <strong id="donutTotal">0</strong>
-                                            <span>packets</span>
+                            <!-- 02 CAPTURE TIMELINE -->
+                            <div class="card" style="flex:0 0 auto;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">02</span> TIMELINE</div>
+                                    <div class="panel-meta">
+                                        <span id="timelineMeta">live</span>
+                                        <span class="eq-bars"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body" style="padding:4px 8px;">
+                                    <div class="timeline-track" id="captureTimeline">
+                                        <div class="timeline-nodes">
+                                            <div class="tl-node">
+                                                <span class="tl-date">START</span>
+                                                <span class="tl-dot hot"></span>
+                                                <span class="tl-label" id="tlStart">--:--</span>
+                                            </div>
+                                            <div class="tl-node">
+                                                <span class="tl-date">FLOWS</span>
+                                                <span class="tl-dot mid"></span>
+                                                <span class="tl-label"><span id="connectionCount">0</span></span>
+                                            </div>
+                                            <div class="tl-node">
+                                                <span class="tl-date">PEAK</span>
+                                                <span class="tl-dot hot"></span>
+                                                <span class="tl-label" id="tlPeak">0/s</span>
+                                            </div>
+                                            <div class="tl-node">
+                                                <span class="tl-date">UP</span>
+                                                <span class="tl-dot"></span>
+                                                <span class="tl-label" id="uptime">0s</span>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="donut-legend" id="donutLegend">
-                                        <div class="empty-state" style="padding:10px;">Waiting for traffic...</div>
+                                </div>
+                            </div>
+
+                            <!-- 03 HYGIENE MATRIX & 04 ENGINE CHECKS -->
+                            <div class="deck-mini-pair">
+                                <div class="card">
+                                    <div class="card-header">
+                                        <div class="card-title"><span class="panel-idx">03</span> HYGIENE</div>
+                                        <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                    <div class="card-body" style="padding:6px 8px;">
+                                        <div class="dot-matrix-wrap" onclick="showView('secrets')">
+                                            <div class="dot-grid" id="hygieneDotGrid"></div>
+                                            <div class="dot-metric">
+                                                <div class="dot-metric-big"><span id="kpiGrade">A+</span></div>
+                                                <div class="dot-metric-sub" id="kpiEncPct">100% TLS</div>
+                                                <div class="dot-metric-sub" id="kpiLeakSub" style="color:var(--crimson-soft);">0 leaks</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="card">
+                                    <div class="card-header">
+                                        <div class="card-title"><span class="panel-idx">04</span> CHECKS</div>
+                                        <span class="eq-bars"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                    <div class="card-body" style="padding:5px 6px;">
+                                        <div class="audit-cards">
+                                            <div class="audit-mini-doc" id="docLeaks" onclick="showView('secrets')">
+                                                <div class="doc-lines"><span></span><span style="width:70%;"></span></div>
+                                                <div><div class="doc-val" id="docLeaksVal">0</div><div class="doc-lbl">Leaks</div></div>
+                                            </div>
+                                            <div class="audit-mini-doc" onclick="showView('settings')">
+                                                <div class="doc-lines"><span></span><span style="width:80%;"></span></div>
+                                                <div><div class="doc-val" id="docRulesVal">0</div><div class="doc-lbl">Rules</div></div>
+                                            </div>
+                                            <div class="audit-mini-doc" onclick="showView('detections')">
+                                                <div class="doc-lines"><span></span><span style="width:65%;"></span></div>
+                                                <div><div class="doc-val" id="docBlockedVal">0</div><div class="doc-lbl">Mute</div></div>
+                                            </div>
+                                            <div class="audit-mini-doc" onclick="showView('packets')">
+                                                <div class="doc-lines"><span></span><span style="width:75%;"></span></div>
+                                                <div><div class="doc-val" id="errorCount">0</div><div class="doc-lbl">Errs</div></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 05 WIRE TOPOLOGY (Center Galactic Hero) -->
+                        <div class="card orb-card">
+                            <div class="card-header">
+                                <div class="card-title"><span class="panel-idx">05</span> WIRE TOPOLOGY</div>
+                                <div class="panel-meta">
+                                    <span id="orbMeta">live mesh</span>
+                                    <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                </div>
+                            </div>
+                            <div class="orb-stage">
+                                <canvas id="topologyCanvas"></canvas>
+                                <div class="orb-tooltip" id="orbTooltip"></div>
+                                <div class="orb-footer">
+                                    <span id="orbScanned">scanned: 0 nodes</span>
+                                    <span class="flagged" id="orbFlagged">flagged: 0</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Col 3: 07 LIVE THROUGHPUT + 06 WHAT RUNS ON IT -->
+                        <div class="soc-col-stack">
+                            <div class="card" style="flex:0.92;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">07</span> LIVE THROUGHPUT</div>
+                                    <div class="panel-meta">
+                                        <span>pkt/s · kb/s</span>
+                                        <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    <div class="tp-hero">
+                                        <div class="tp-main">
+                                            <span class="tp-val" id="bandwidth">0 B/s</span>
+                                            <span class="tp-delta"><span id="packetsPerSec">0</span> pkt/s</span>
+                                        </div>
+                                        <span class="tp-sub"><span id="totalBytes">0 B</span> total</span>
+                                    </div>
+                                    <div class="chart-wrap">
+                                        <svg id="trafficChart" class="chart-svg" viewBox="0 0 700 180" preserveAspectRatio="none"></svg>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="card" style="flex:1.15;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">06</span> WHAT RUNS ON IT</div>
+                                    <div class="panel-meta">
+                                        <button class="link-btn" onclick="showView('connections')">Flows →</button>
+                                        <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body" style="padding:4px 8px;">
+                                    <div id="overviewFlowsMatrix">
+                                        <div class="empty-state">Waiting for active flows...</div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="bento-ops">
+                    <!-- ROW 2: 11 LOG | (08 FLEET + 09 BRIEF) | 10 ATTACK SURFACE | (12 POSTURE + 13 TELEMETRY) -->
+                    <div class="soc-row-2">
+                        <!-- 11 LIVE LOG -->
                         <div class="card">
                             <div class="card-header">
-                                <div class="card-title">Live Activity Stream</div>
-                                <button class="link-btn" onclick="showView('activity')">Full feed →</button>
+                                <div class="card-title">
+                                    <span class="panel-idx">11</span> LOG
+                                    <span class="badge badge-rose" id="alertBadge">0</span>
+                                </div>
+                                <div class="sev-filters">
+                                    <button class="sev-btn active" onclick="setSeverityFilter('all', this)">All</button>
+                                    <button class="sev-btn" onclick="setSeverityFilter('high', this)">Hi</button>
+                                    <button class="sev-btn" onclick="setSeverityFilter('medium', this)">Med</button>
+                                    <button class="sev-btn" onclick="setSeverityFilter('low', this)">Lo</button>
+                                </div>
                             </div>
-                            <div class="card-body">
-                                <div id="overviewActivity" class="scroll-list">
-                                    <div class="empty-state">Waiting for network activity...</div>
+                            <div class="card-body" style="padding:5px 7px;">
+                                <div id="overviewActivity" class="term-log">
+                                    <div class="empty-state">Waiting for network events...</div>
+                                </div>
+                                <div id="alertsContainer" style="display:none;"></div>
+                            </div>
+                        </div>
+
+                        <!-- 08 FLEET NODES + 09 ANALYST BRIEF -->
+                        <div class="soc-col-stack">
+                            <div class="card" style="flex:1.22;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">08</span> FLEET NODES</div>
+                                    <div class="panel-meta">
+                                        <button class="link-btn" onclick="showView('devices')">All →</button>
+                                        <span class="eq-bars"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body" style="padding:5px 7px;">
+                                    <div id="overviewFleetGrid" class="fleet-grid">
+                                        <div class="empty-state" style="grid-column:1/-1;">No hosts yet.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="card" style="flex:0.88;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">09</span> ANALYST BRIEF</div>
+                                    <div class="panel-meta">
+                                        <button class="link-btn" onclick="showView('ai')">Chat →</button>
+                                        <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                    </div>
+                                </div>
+                                <div class="card-body" style="padding:5px 8px;">
+                                    <div class="brief-box">
+                                        <div>
+                                            <div class="brief-quote-mark">“</div>
+                                            <div class="brief-text" id="briefSummary">Monitoring live wire traffic for cleartext credentials, scans, and behavioral threats.</div>
+                                            <div class="brief-attr" id="briefAttr">— NETMON · ENGINE</div>
+                                        </div>
+                                        <div class="brief-foot" id="briefFoot">0 active alerts · nominal</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
+                        <!-- 10 ATTACK SURFACE -->
                         <div class="card">
                             <div class="card-header">
-                                <div class="card-title">Security Alerts <span class="badge badge-rose" id="alertBadge">0</span></div>
-                                <div class="sev-filters">
-                                    <button class="sev-btn active" onclick="setSeverityFilter('all', this)">All</button>
-                                    <button class="sev-btn" onclick="setSeverityFilter('high', this)">High</button>
-                                    <button class="sev-btn" onclick="setSeverityFilter('medium', this)">Med</button>
-                                    <button class="sev-btn" onclick="setSeverityFilter('low', this)">Low</button>
+                                <div class="card-title"><span class="panel-idx">10</span> ATTACK SURFACE</div>
+                                <div class="panel-meta">
+                                    <span>hover cell</span>
+                                    <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
                                 </div>
                             </div>
-                            <div class="card-body">
-                                <div id="alertsContainer" class="scroll-list">
-                                    <div class="empty-state">No security alerts detected.</div>
+                            <div class="card-body" style="padding:5px 7px;">
+                                <div class="hm-wrap">
+                                    <div class="hm-col-heads">
+                                        <span></span><span>VOL</span><span>PRT</span><span>CLR</span><span>ALR</span><span>SCN</span><span>EXF</span><span>TUN</span><span>CRD</span><span>LAT</span><span>RSK</span>
+                                    </div>
+                                    <div id="attackSurfaceGrid" class="heatmap-grid"></div>
                                 </div>
+                            </div>
+                        </div>
+                        <div class="hm-tooltip" id="hmTooltip"></div>
+
+                        <!-- 12 POSTURE CHECK + 13 TELEMETRY -->
+                        <div class="soc-col-stack">
+                            <div class="card" style="flex:1.45;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">12</span> POSTURE</div>
+                                    <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                </div>
+                                <div class="card-body" style="padding:4px 6px;">
+                                    <div class="rings-grid" id="postureRings"></div>
+                                </div>
+                            </div>
+
+                            <div class="card" style="flex:0.82;">
+                                <div class="card-header">
+                                    <div class="card-title"><span class="panel-idx">13</span> TELEMETRY</div>
+                                    <span class="eq-bars"><i></i><i></i><i></i><i></i></span>
+                                </div>
+                                <div class="card-body" style="padding:4px 6px;">
+                                    <div class="engine-ring-wrap">
+                                        <div class="big-ring-wrap">
+                                            <svg viewBox="0 0 132 132" width="62" height="62">
+                                                <circle cx="66" cy="66" r="56" fill="none" stroke="#181a23" stroke-width="7"/>
+                                                <circle id="engineRingArc" cx="66" cy="66" r="56" fill="none" stroke="#ef4444" stroke-width="7"
+                                                    stroke-linecap="round" stroke-dasharray="351.86" stroke-dashoffset="110"
+                                                    transform="rotate(-90 66 66)"/>
+                                            </svg>
+                                            <div class="big-ring-center">
+                                                <div class="big-ring-num" id="engineRingNum">0</div>
+                                                <div class="big-ring-unit">pkts</div>
+                                            </div>
+                                        </div>
+                                        <div class="big-ring-meta">
+                                            <div class="big-ring-clock" id="engineRingClock">00:00:00</div>
+                                            <div class="engine-foot" id="engineFoot">live · 0 rules</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ROW 3: 14 LIVE HANDSHAKES & PACKET PULSE -->
+                    <div class="soc-row-3">
+                        <div class="card" style="flex:1;">
+                            <div class="card-header">
+                                <div class="card-title"><span class="panel-idx">14</span> HANDSHAKES &amp; PACKET PULSE</div>
+                                <div class="panel-meta">
+                                    <button class="link-btn" onclick="showView('packets')">Inspect packets →</button>
+                                    <span class="eq-bars hot"><i></i><i></i><i></i><i></i></span>
+                                </div>
+                            </div>
+                            <div class="card-body" style="padding:5px 10px 4px;">
+                                <div class="handshake-tracks" id="handshakeTracks">
+                                    <div class="hs-track"><span class="hs-lbl">TLS / ENC</span><div class="hs-lane" id="hsLaneTls"></div></div>
+                                    <div class="hs-track"><span class="hs-lbl">DNS / CTRL</span><div class="hs-lane" id="hsLaneDns"></div></div>
+                                    <div class="hs-track"><span class="hs-lbl">CLEARTEXT</span><div class="hs-lane" id="hsLaneClear"></div></div>
+                                </div>
+                                <svg id="handshakeWave" class="hs-wave" viewBox="0 0 900 18" preserveAspectRatio="none"></svg>
                             </div>
                         </div>
                     </div>
@@ -1966,6 +3086,21 @@
                 <div id="aiStatus" style="color:var(--text-3);font-size:10.5px;text-align:right;">Last updated: Never</div>
             </div>
         </div>
+
+        <!-- Slide-Over Packet Inspector Drawer -->
+        <div class="pkt-drawer-backdrop" id="pktDrawerBackdrop" onclick="closePacketDrawer()"></div>
+        <aside class="pkt-drawer" id="pktDrawer" aria-hidden="true">
+            <div class="pkt-drawer-header">
+                <div class="pkt-drawer-title" id="pktDrawerTitle">Packet Inspector</div>
+                <div class="pkt-drawer-actions">
+                    <a class="icon-btn" id="pktDrawerFullLink" href="#" target="_blank">Full Tab ↗</a>
+                    <button class="icon-btn" onclick="closePacketDrawer()" title="Close (Esc)">✕ Close</button>
+                </div>
+            </div>
+            <div class="pkt-drawer-body" id="pktDrawerBody">
+                <div class="empty-state">Select a packet to inspect...</div>
+            </div>
+        </aside>
     </div>
 
     <script>
@@ -2101,9 +3236,12 @@
         function showView(name) {
             document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === name));
             document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + name));
+            const mainArea = document.getElementById('mainArea');
+            if (mainArea) mainArea.classList.toggle('soc-lock', name === 'overview');
             const [t, s] = VIEW_META[name] || ['NetMon', ''];
             document.getElementById('viewTitle').textContent = t;
             document.getElementById('viewSub').textContent = s;
+            if (name === 'overview') setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
             if (name === 'detections') loadDetections();
             if (name === 'ai') loadAIStatus();
             if (name === 'settings') loadSettings();
@@ -2164,39 +3302,965 @@
 
         function getProtoColor(proto) {
             const c = {
-                'HTTPS': '#00e68a', 'HTTP': '#ffb000', 'DNS': '#00d4ff', 'TCP': '#8796ff',
-                'UDP': '#40e0d0', 'QUIC': '#ff8c42', 'WireGuard': '#b388ff', 'ICMP': '#ff3355',
-                'ARP': '#7a8b99', 'OpenVPN': '#00e68a', 'IPSec': '#ff5ca8'
+                'HTTPS': '#e5e7eb', 'HTTP': '#ef4444', 'DNS': '#f87171', 'TCP': '#9ca3af',
+                'UDP': '#71717a', 'QUIC': '#d4d4d8', 'WireGuard': '#a1a1aa', 'ICMP': '#ef4444',
+                'ARP': '#525666', 'OpenVPN': '#22c55e', 'IPSec': '#f59e0b'
             };
-            return c[proto] || '#5f7482';
+            return c[proto] || '#6b7280';
         }
 
         function getCategoryColor(cat) {
             const c = {
-                'Social': '#e879f9', 'Streaming': '#fb923c', 'Messaging': '#34d399', 'Gaming': '#f43f5e',
-                'Tech': '#38bdf8', 'Email': '#facc15', 'Finance': '#2dd4bf', 'Cloud': '#38bdf8',
-                'Dev': '#a78bfa', 'AI': '#f472b6', 'VPN': '#22d3ee', 'Web': '#38bdf8', 'DNS': '#818cf8'
+                'Social': '#f87171', 'Streaming': '#fb923c', 'Messaging': '#e5e7eb', 'Gaming': '#ef4444',
+                'Tech': '#9ca3af', 'Email': '#f59e0b', 'Finance': '#22c55e', 'Cloud': '#d1d5db',
+                'Dev': '#a1a1aa', 'AI': '#f87171', 'VPN': '#22c55e', 'Web': '#ef4444', 'DNS': '#9ca3af'
             };
-            return c[cat] || '#64748b';
+            return c[cat] || '#525666';
         }
+
+        let peakPps = 0;
+        let sessionStartStr = new Date().toISOString().slice(11, 16) + ' UTC';
+        let orbState = { nodes: [], alerts: 0, pps: 0, labels: [] };
+
+        function renderHeaderSparks(data) {
+            const fillSpark = (id, vals) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const bars = el.querySelectorAll('i');
+                const max = Math.max(1, ...vals);
+                bars.forEach((b, idx) => {
+                    const v = vals[idx] ?? 0;
+                    const h = Math.max(2, Math.round((v / max) * 14));
+                    b.style.height = h + 'px';
+                });
+            };
+            const ppsTail = ppsSeries.slice(-8);
+            while (ppsTail.length < 8) ppsTail.unshift(0);
+            fillSpark('sparkThroughput', ppsTail.map(v => v + 0.4));
+            const devCount = (data.devices || []).length;
+            fillSpark('sparkDevices', [2, 3, 5, 4, 6, 7, 8, Math.max(2, devCount)]);
+            const alertN = (data.alerts || []).length;
+            fillSpark('sparkAlerts', [1, 2, 1, 3, 2, 4, Math.max(1, alertN * 0.7), Math.max(1, alertN)]);
+            const pktTail = kbpsSeries.slice(-8);
+            while (pktTail.length < 8) pktTail.unshift(0);
+            fillSpark('sparkPackets', pktTail.map((v, i) => v + (i + 1) * 0.25));
+        }
+
+        function renderProtocolMatrix(protocols) {
+            const container = document.getElementById('protoMatrix');
+            if (!container) return;
+            const sorted = [...(protocols || [])].sort((a, b) => b.count - a.count);
+            const total = sorted.reduce((s, p) => s + p.count, 0);
+            const meta = document.getElementById('protoMetaCount');
+            if (meta) meta.textContent = `${sorted.length} active · ${total.toLocaleString()} pkts`;
+
+            if (!total) {
+                container.innerHTML = '<div class="empty-state" style="padding:14px;">Awaiting protocol telemetry...</div>';
+                return;
+            }
+            const top = sorted.slice(0, 6);
+            const maxC = Math.max(1, top[0].count);
+            const TICKS = 20;
+            container.innerHTML = top.map(p => {
+                const name = String(p.name || 'OTHER');
+                const pct = ((p.count / total) * 100).toFixed(1);
+                const isClear = name === 'HTTP' || name === 'ICMP' || name === 'TELNET' || name === 'FTP';
+                const isEnc = name === 'HTTPS' || name === 'QUIC' || name === 'WireGuard' || name === 'OpenVPN';
+                const filled = Math.max(2, Math.round((p.count / maxC) * TICKS));
+                const tickCls = isClear ? 'on-red' : isEnc ? 'on-ok' : (p.count / total > 0.35 ? 'on-red' : 'on-warn');
+                const tagCls = isClear ? 'hit' : isEnc ? 'ok' : (p.count / total > 0.35 ? 'hit' : 'watch');
+                const tagTxt = isClear ? 'CLEAR' : isEnc ? 'TLS' : (p.count / total > 0.35 ? 'HIGH' : 'WATCH');
+                const dotCol = isClear ? '#ef4444' : isEnc ? '#e5e7eb' : '#f59e0b';
+                let ticks = '';
+                for (let i = 0; i < TICKS; i++) {
+                    const h = i < filled ? (5 + ((i * 7 + p.count) % 7)) : 4;
+                    ticks += `<i class="${i < filled ? tickCls : ''}" style="height:${h}px"></i>`;
+                }
+                return `
+                    <div class="proto-row" onclick="showView('packets');document.getElementById('pktProto').value='${name}';searchPackets();">
+                        <div class="proto-name"><span class="proto-dot" style="background:${dotCol}"></span>${name}</div>
+                        <div class="proto-sub">${pct}% · ${p.count}</div>
+                        <div class="tick-meter">${ticks}</div>
+                        <span class="proto-tag ${tagCls}">${tagTxt}</span>
+                    </div>`;
+            }).join('');
+        }
+
+        function renderHygieneMatrix(hygiene, leaks) {
+            const grid = document.getElementById('hygieneDotGrid');
+            if (!grid) return;
+            const h = hygiene || { encryption_pct: 100, total_leaks: 0 };
+            const totalDots = 21;
+            const encDots = Math.round((Math.min(100, Math.max(0, Number(h.encryption_pct ?? 100))) / 100) * totalDots);
+            const hasLeaks = (h.total_leaks || (leaks || []).length) > 0;
+            let html = '';
+            for (let i = 0; i < totalDots; i++) {
+                const cls = i < encDots ? 'lit' : (hasLeaks ? 'bad' : '');
+                html += `<span class="dot-cell ${cls}"></span>`;
+            }
+            grid.innerHTML = html;
+        }
+
+        function renderFlowsMatrix(conns, alerts) {
+            const el = document.getElementById('overviewFlowsMatrix');
+            if (!el) return;
+            const alertIps = new Set();
+            (alerts || []).forEach(a => { if (a.src) alertIps.add(a.src); if (a.dst) alertIps.add(a.dst); });
+            const list = (conns || []).slice(0, 5);
+            if (!list.length) {
+                el.innerHTML = '<div class="empty-state" style="padding:18px;">Waiting for active flows...</div>';
+                return;
+            }
+            const maxB = Math.max(1, list[0].bytes || 1);
+            el.innerHTML = `<table class="risk-table">
+                <thead><tr><th>Flow</th><th>Protocols</th><th>Status</th><th>Load</th></tr></thead>
+                <tbody>${list.map(c => {
+                    const protos = c.protocols || [];
+                    const isClear = protos.some(p => ['HTTP', 'FTP', 'TELNET', 'SMTP'].includes(String(p).toUpperCase()));
+                    const isFlagged = alertIps.has(c.src) || alertIps.has(c.dst);
+                    const pillCls = isFlagged ? 'crit' : isClear ? 'warn' : 'ok';
+                    const pillTxt = isFlagged ? 'alerted' : isClear ? 'cleartext' : 'nominal';
+                    const blocks = Math.max(1, Math.min(8, Math.round(((c.bytes || 0) / maxB) * 8)));
+                    let segs = '';
+                    for (let i = 0; i < 8; i++) {
+                        const cls = i < blocks ? (isFlagged ? 'on-red' : isClear ? 'on-soft' : 'on-ok') : '';
+                        segs += `<i class="${cls}"></i>`;
+                    }
+                    return `<tr>
+                        <td class="mono"><span style="color:#f3f4f6;">${c.src}</span> <span style="color:#525666;">→</span> <span style="color:#9ca3af;">${c.dst}</span></td>
+                        <td class="mono" style="color:#8a8f9e;">${protos.slice(0, 3).join(' / ') || 'IP'}</td>
+                        <td><span class="risk-pill ${pillCls}">${pillTxt}</span></td>
+                        <td><span class="seg-meter">${segs}</span></td>
+                    </tr>`;
+                }).join('')}</tbody>
+            </table>`;
+        }
+
+        function renderFleetNodes(devices, alerts) {
+            const el = document.getElementById('overviewFleetGrid');
+            if (!el) return;
+            const alertIps = new Set();
+            (alerts || []).forEach(a => { if (a.src) alertIps.add(a.src); if (a.dst) alertIps.add(a.dst); });
+            const list = (devices || []).slice(0, 6);
+            if (!list.length) {
+                el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;padding:18px;">No hosts discovered yet.</div>';
+                return;
+            }
+            el.innerHTML = list.map(d => {
+                const flagged = alertIps.has(d.ip);
+                const rawName = String(d.name || d.ip);
+                const cleanName = /^Unknown\s*\(/i.test(rawName) ? d.ip : rawName;
+                const sub = cleanName === d.ip
+                    ? (d.vendor ? String(d.vendor).replace(/\s*\([^)]*\)/g, '') : (d.mac || 'active host'))
+                    : d.ip;
+                return `<div class="fleet-cell ${flagged ? 'flagged' : ''}" onclick="showView('devices')" title="${rawName} · ${d.ip}">
+                    <div style="min-width:0;">
+                        <div class="fleet-cell-name">${cleanName}</div>
+                        <div class="fleet-cell-sub">${sub}</div>
+                    </div>
+                    <span class="fleet-status-dot">${flagged ? '!' : '✓'}</span>
+                </div>`;
+            }).join('');
+        }
+
+        const HM_VECTORS = [
+            { code: 'VOL', name: 'Traffic Volume', desc: 'Packet share & sustained throughput on this protocol.' },
+            { code: 'PRT', name: 'Port Surface', desc: 'Distinct destination ports & exposed services observed.' },
+            { code: 'CLR', name: 'Cleartext Exposure', desc: 'Unencrypted payload or legacy plaintext protocol usage.' },
+            { code: 'ALR', name: 'Active Alerts', desc: 'Detection rules triggered involving this protocol layer.' },
+            { code: 'SCN', name: 'Recon / Scanning', desc: 'Port sweeps, SYN probes, or host discovery activity.' },
+            { code: 'EXF', name: 'Data Transfer', desc: 'Outbound byte concentration & potential exfiltration.' },
+            { code: 'TUN', name: 'Tunneling / C2', desc: 'Long DNS labels, beaconing cadence, or covert channels.' },
+            { code: 'CRD', name: 'Credential Risk', desc: 'Cleartext auth headers, weak auth, or token leakage.' },
+            { code: 'LAT', name: 'Lateral Movement', desc: 'East-west internal host-to-host flow fan-out.' },
+            { code: 'RSK', name: 'Composite Risk', desc: 'Combined exposure posture score for this protocol.' }
+        ];
+        let hmCellMeta = {};
+
+        function showHmTooltip(e, key) {
+            const tt = document.getElementById('hmTooltip');
+            const m = hmCellMeta[key];
+            if (!tt || !m) return;
+            const sevCls = m.lvl >= 4 ? 'badge-rose' : m.lvl === 3 ? 'badge-amber' : 'badge-emerald';
+            const sevTxt = m.lvl >= 5 ? 'CRITICAL' : m.lvl === 4 ? 'HIGH' : m.lvl === 3 ? 'ELEVATED' : m.lvl >= 1 ? 'LOW' : 'IDLE';
+            tt.className = 'hm-tooltip' + (m.lvl < 3 ? ' low' : '');
+            tt.innerHTML = `
+                <div class="hm-tt-head">
+                    <span class="hm-tt-title">${m.proto} · ${m.vec.name}</span>
+                    <span class="badge ${sevCls}">${sevTxt}</span>
+                </div>
+                <div class="hm-tt-desc">${m.vec.desc}</div>
+                <div class="hm-tt-grid">
+                    <div class="hm-tt-kv">Packets: <b>${m.pkts}</b> (${m.share}%)</div>
+                    <div class="hm-tt-kv">Score: <b>${m.score}/100</b></div>
+                    <div class="hm-tt-kv">Flows: <b>${m.flows}</b></div>
+                    <div class="hm-tt-kv">Alerts: <b>${m.alerts}</b></div>
+                    <div class="hm-tt-kv">Ports: <b>${m.ports}</b></div>
+                    <div class="hm-tt-kv">Leaks: <b>${m.leaks}</b></div>
+                </div>
+                <div class="hm-tt-foot">${m.alerts > 0 ? 'Click to inspect alerts →' : 'Click to filter packets →'}</div>
+            `;
+            tt.style.display = 'block';
+            positionHmTooltip(e);
+        }
+
+        function positionHmTooltip(e) {
+            const tt = document.getElementById('hmTooltip');
+            if (!tt || tt.style.display === 'none') return;
+            const w = tt.offsetWidth || 242;
+            const h = tt.offsetHeight || 126;
+            const left = (e.clientX + 16 + w > window.innerWidth - 10) ? Math.max(8, e.clientX - w - 14) : e.clientX + 14;
+            const top = Math.max(8, Math.min(window.innerHeight - h - 10, e.clientY - h / 2));
+            tt.style.left = left + 'px';
+            tt.style.top = top + 'px';
+        }
+
+        function hideHmTooltip() {
+            const tt = document.getElementById('hmTooltip');
+            if (tt) tt.style.display = 'none';
+        }
+
+        function clickHmCell(key) {
+            const m = hmCellMeta[key];
+            hideHmTooltip();
+            if (!m) return;
+            if (m.alerts > 0 && (m.vec.code === 'ALR' || m.vec.code === 'SCN' || m.vec.code === 'CRD')) {
+                showView('detections');
+                return;
+            }
+            const protoMap = { TLS: 'HTTPS', ALT: 'ICMP' };
+            const targetProto = protoMap[m.proto] || m.proto;
+            showView('packets');
+            const sel = document.getElementById('pktProto');
+            if (sel) { sel.value = targetProto; searchPackets(); }
+        }
+
+        function renderAttackSurface(data) {
+            const el = document.getElementById('attackSurfaceGrid');
+            if (!el) return;
+            const rows = ['TCP', 'HTTP', 'DNS', 'TLS', 'UDP', 'ALT'];
+            const protoMap = {};
+            (data.protocols || []).forEach(p => { protoMap[String(p.name).toUpperCase()] = p.count; });
+            const total = Math.max(1, Object.values(protoMap).reduce((s, v) => s + v, 0));
+            const alerts = data.alerts || [];
+            const leaks = data.secret_leaks || [];
+            const conns = data.top_connections || [];
+            hmCellMeta = {};
+
+            el.innerHTML = rows.map(r => {
+                const matchP = p => {
+                    const u = String(p || '').toUpperCase();
+                    if (r === 'TLS') return u === 'HTTPS' || u === 'QUIC' || u === 'TLS';
+                    if (r === 'ALT') return u === 'ICMP' || u === 'ARP';
+                    return u === r;
+                };
+                const count = r === 'TLS' ? (protoMap['HTTPS'] || 0) + (protoMap['QUIC'] || 0)
+                    : r === 'ALT' ? (protoMap['ICMP'] || 0) + (protoMap['ARP'] || 0)
+                    : (protoMap[r] || 0);
+                const share = ((count / total) * 100).toFixed(1);
+                const rowConns = conns.filter(c => (c.protocols || []).some(matchP));
+                const portSet = new Set();
+                rowConns.forEach(c => (c.ports || []).forEach(pt => portSet.add(pt)));
+                const rowAlerts = alerts.filter(a => {
+                    const txt = `${a.title || ''} ${a.message || ''} ${a.rule_id || ''}`.toUpperCase();
+                    return r === 'TCP' ? (txt.includes('TCP') || txt.includes('SYN') || txt.includes('CLEARTEXT') || txt.includes('PORT'))
+                        : r === 'HTTP' ? (txt.includes('HTTP') || txt.includes('CRED') || txt.includes('AUTH'))
+                        : r === 'DNS' ? (txt.includes('DNS') || txt.includes('DGA') || txt.includes('TUNNEL'))
+                        : r === 'TLS' ? (txt.includes('TLS') || txt.includes('JA3') || txt.includes('SSL'))
+                        : r === 'ALT' ? (txt.includes('ARP') || txt.includes('ICMP') || txt.includes('SPOOF'))
+                        : txt.includes('UDP');
+                });
+                const rowLeaks = leaks.filter(l => matchP(l.protocol) || (r === 'TCP' && ['FTP', 'TELNET', 'SMTP'].includes(String(l.protocol || '').toUpperCase())));
+                const isClearProto = r === 'HTTP' || r === 'ALT';
+
+                const scores = [
+                    Math.min(100, Math.round((count / total) * 160)), // VOL
+                    Math.min(100, portSet.size * 18 + (count > 0 ? 15 : 0)), // PRT
+                    isClearProto ? (count > 0 ? 78 : 10) : (rowLeaks.length ? 85 : (r === 'TLS' ? 8 : 25)), // CLR
+                    Math.min(100, rowAlerts.length * 24), // ALR
+                    r === 'TCP' ? Math.min(100, rowAlerts.filter(a => /scan|syn/i.test(a.title || '')).length * 45 + (count > 0 ? 25 : 0)) : (count > 0 ? 18 : 0), // SCN
+                    Math.min(100, rowConns.length * 16 + Math.round((count / total) * 55)), // EXF
+                    r === 'DNS' ? Math.min(100, rowAlerts.length * 38 + (count > 0 ? 22 : 0)) : (count > 0 ? 15 : 0), // TUN
+                    Math.min(100, rowLeaks.length * 35 + (r === 'HTTP' && count > 0 ? 40 : 0)), // CRD
+                    Math.min(100, rowConns.length * 14 + (r === 'ALT' && rowAlerts.length ? 65 : 0)), // LAT
+                    Math.min(100, Math.round((rowAlerts.length * 22) + (rowLeaks.length * 25) + ((count / total) * 50) + (isClearProto && count > 0 ? 20 : 0))) // RSK
+                ];
+
+                let cells = '';
+                scores.forEach((sc, cIdx) => {
+                    const lvl = sc >= 78 ? 5 : sc >= 56 ? 4 : sc >= 34 ? 3 : sc >= 16 ? 2 : sc > 0 ? 1 : 0;
+                    const key = `${r}_${cIdx}`;
+                    hmCellMeta[key] = {
+                        proto: r, vec: HM_VECTORS[cIdx], score: sc, lvl,
+                        pkts: count, share, flows: rowConns.length,
+                        alerts: rowAlerts.length, leaks: rowLeaks.length,
+                        ports: portSet.size ? [...portSet].slice(0, 4).join(', ') : '—'
+                    };
+                    cells += `<div class="hm-cell ${lvl ? 'l' + lvl : ''}" onmouseenter="showHmTooltip(event,'${key}')" onmousemove="positionHmTooltip(event)" onmouseleave="hideHmTooltip()" onclick="clickHmCell('${key}')"></div>`;
+                });
+                return `<div class="hm-row"><span class="hm-lbl">${r}</span><div class="hm-cells">${cells}</div></div>`;
+            }).join('');
+        }
+
+        function renderPostureRings(data) {
+            const el = document.getElementById('postureRings');
+            if (!el) return;
+            const h = data.hygiene || { encryption_pct: 100, total_leaks: 0 };
+            const totalFlows = Math.max(1, (data.top_connections || []).length);
+            const alertCount = (data.alerts || []).length;
+            const cleanFlowPct = Math.max(0, Math.min(100, Math.round(((totalFlows - Math.min(totalFlows, alertCount)) / totalFlows) * 100)));
+            const rulesLoaded = (data.detections || {}).rules_loaded ?? 0;
+            const rulePct = Math.min(100, Math.round((rulesLoaded / Math.max(18, rulesLoaded || 18)) * 100));
+            const hygienePct = Math.max(0, Math.min(100, Math.round(Number(h.encryption_pct ?? 100))));
+            const leakFreePct = (h.total_leaks || 0) === 0 ? 100 : Math.max(12, 100 - (h.total_leaks * 15));
+            const items = [
+                { lbl: 'TLS Ratio', pct: hygienePct, hot: hygienePct < 70 },
+                { lbl: 'Clean Flows', pct: cleanFlowPct, hot: cleanFlowPct < 70 },
+                { lbl: 'Leak Free', pct: leakFreePct, hot: leakFreePct < 80 },
+                { lbl: 'Rules Active', pct: rulePct, hot: false }
+            ];
+            const C = 2 * Math.PI * 27;
+            el.innerHTML = items.map(it => {
+                const off = (C * (1 - it.pct / 100)).toFixed(1);
+                const stroke = it.hot ? '#ef4444' : (it.pct >= 85 ? '#22c55e' : '#e5e7eb');
+                return `<div class="ring-item">
+                    <div class="ring-svg-wrap">
+                        <svg viewBox="0 0 68 68" width="68" height="68">
+                            <circle cx="34" cy="34" r="27" fill="none" stroke="#181a23" stroke-width="4.5"/>
+                            <circle cx="34" cy="34" r="27" fill="none" stroke="${stroke}" stroke-width="4.5"
+                                stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off}"
+                                transform="rotate(-90 34 34)"/>
+                        </svg>
+                        <div class="ring-val">${it.pct}%</div>
+                    </div>
+                    <div class="ring-lbl">${it.lbl}</div>
+                </div>`;
+            }).join('');
+        }
+
+        function renderHandshakeStrip(packets) {
+            const laneTls = document.getElementById('hsLaneTls');
+            const laneDns = document.getElementById('hsLaneDns');
+            const laneClear = document.getElementById('hsLaneClear');
+            const wave = document.getElementById('handshakeWave');
+            if (!laneTls || !wave) return;
+
+            const recent = (packets || []).slice(-45);
+            const tlsPills = [], dnsPills = [], clrPills = [];
+            recent.forEach((p, idx) => {
+                const left = ((idx / Math.max(1, recent.length)) * 94).toFixed(1);
+                const w = Math.max(1.2, Math.min(5.5, (Number(p.size || 64) / 300) * 3.2)).toFixed(1);
+                const proto = String(p.protocol || '').toUpperCase();
+                if (proto === 'HTTPS' || proto === 'QUIC' || proto === 'WIREGUARD') {
+                    tlsPills.push(`<span class="hs-pill tls" style="left:${left}%;width:${w}%;"></span>`);
+                } else if (proto === 'DNS' || proto === 'ARP' || proto === 'ICMP') {
+                    dnsPills.push(`<span class="hs-pill" style="left:${left}%;width:${w}%;"></span>`);
+                } else {
+                    const isHot = proto === 'HTTP' || proto === 'FTP' || proto === 'TELNET';
+                    clrPills.push(`<span class="hs-pill ${isHot ? 'hot' : ''}" style="left:${left}%;width:${w}%;"></span>`);
+                }
+            });
+            laneTls.innerHTML = tlsPills.join('');
+            laneDns.innerHTML = dnsPills.join('');
+            laneClear.innerHTML = clrPills.join('');
+
+            // Bottom live crimson waveform
+            const pts = [];
+            const W = 900, H = 18;
+            const steps = 60;
+            const src = ppsSeries.length ? ppsSeries : [0, 0];
+            const maxV = Math.max(5, ...src);
+            for (let i = 0; i <= steps; i++) {
+                const x = (i / steps) * W;
+                const sIdx = Math.floor((i / steps) * (src.length - 1));
+                const base = (src[sIdx] || 0) / maxV;
+                const jitter = Math.sin(i * 0.75 + recent.length) * 0.14;
+                const y = H - 4 - Math.max(0.05, Math.min(0.92, base * 0.75 + 0.18 + jitter)) * (H - 6);
+                pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+            wave.innerHTML = `
+                <defs><linearGradient id="hsGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#ef4444" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+                </linearGradient></defs>
+                <polygon points="0,${H} ${pts.join(' ')} ${W},${H}" fill="url(#hsGrad)"/>
+                <polyline points="${pts.join(' ')}" fill="none" stroke="#ef4444" stroke-width="1.3" stroke-opacity="0.85"/>`;
+        }
+
+        // ---- 05 WIRE TOPOLOGY: CINEMATIC GALACTIC NETWORK & SHOOTING-STAR DATA STREAM ----
+        (function initTopologyOrb() {
+            const canvas = document.getElementById('topologyCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            // 1. Deep-space 3-layer parallax starfield
+            const stars = Array.from({ length: 260 }, () => ({
+                x: Math.random(),
+                y: Math.random(),
+                r: 0.35 + Math.pow(Math.random(), 2.3) * 1.75,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.015 + Math.random() * 0.045,
+                flare: Math.random() < 0.055,
+                tint: Math.random() < 0.24 ? '#fda4af' : (Math.random() < 0.2 ? '#c7d2fe' : '#f8fafc')
+            }));
+
+            // 2. 4-Arm Logarithmic Spiral Galaxy (560 stars + 28 glowing spiral nebula knots)
+            const ARMS = 4;
+            const galaxyStars = [];
+            for (let i = 0; i < 560; i++) {
+                const arm = i % ARMS;
+                const dist = Math.pow(Math.random(), 0.78);
+                const baseAngle = (arm / ARMS) * Math.PI * 2 + dist * 4.8;
+                const scatter = (Math.random() - 0.5) * (0.22 + dist * 0.62);
+                const radialJitter = (Math.random() - 0.5) * 0.12;
+                const huePick = Math.random();
+                galaxyStars.push({
+                    angle: baseAngle + scatter,
+                    dist: Math.max(0.025, Math.min(1.12, dist + radialJitter)),
+                    zOff: (Math.random() - 0.5) * 0.1 * (1 - dist * 0.45),
+                    size: (0.65 + Math.random() * 1.7) * (1.28 - dist * 0.45),
+                    color: dist < 0.25 ? 'core' : (huePick < 0.58 ? 'crimson' : (huePick < 0.8 ? 'star' : 'violet')),
+                    twinkle: Math.random() * Math.PI * 2
+                });
+            }
+            const nebulaKnots = [];
+            for (let i = 0; i < 28; i++) {
+                const arm = i % ARMS;
+                const dist = 0.18 + (i / 28) * 0.76;
+                nebulaKnots.push({
+                    angle: (arm / ARMS) * Math.PI * 2 + dist * 4.8 + (Math.random() - 0.5) * 0.2,
+                    dist,
+                    rad: 0.16 + Math.random() * 0.14,
+                    isViolet: i % 5 === 0
+                });
+            }
+
+            // 3. Background shooting stars (deep-space meteors)
+            const meteors = [];
+            function spawnMeteor(w, h) {
+                const fromLeft = Math.random() < 0.55;
+                const sx = fromLeft ? Math.random() * w * 0.65 : w * (0.35 + Math.random() * 0.65);
+                const sy = Math.random() * h * 0.42;
+                const ang = fromLeft ? (0.32 + Math.random() * 0.48) : (Math.PI - 0.32 - Math.random() * 0.48);
+                const spd = 6.5 + Math.random() * 7.5;
+                meteors.push({
+                    x: sx, y: sy,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    life: 1.0,
+                    decay: 0.018 + Math.random() * 0.018,
+                    len: 42 + Math.random() * 58,
+                    hot: Math.random() < 0.45
+                });
+            }
+
+            // 4. Network data comets + trailing sparkle embers
+            const comets = [];
+            const embers = [];
+            function spawnComet(nodes, cx, cy) {
+                if (nodes.length < 2) return;
+                const a = nodes[Math.floor(Math.random() * nodes.length)];
+                let b = nodes[Math.floor(Math.random() * nodes.length)];
+                if (b === a) b = nodes[(nodes.indexOf(a) + 1) % nodes.length];
+                const mx = (a.x + b.x) * 0.5 + (cx - (a.x + b.x) * 0.5) * 0.4 + (Math.random() - 0.5) * 48;
+                const my = (a.y + b.y) * 0.5 + (cy - (a.y + b.y) * 0.5) * 0.4 + (Math.random() - 0.5) * 48;
+                comets.push({
+                    x0: a.x, y0: a.y, cpx: mx, cpy: my, x1: b.x, y1: b.y,
+                    t: 0,
+                    speed: 0.013 + Math.random() * 0.018,
+                    hot: a.flagged || b.flagged || Math.random() < 0.55,
+                    trail: []
+                });
+            }
+
+            let t = 0;
+            let mouseX = -999, mouseY = -999;
+            let lastHostPts = [];
+            let hoveredNode = null;
+            const tooltipEl = document.getElementById('orbTooltip');
+
+            canvas.addEventListener('mousemove', e => {
+                const rect = canvas.getBoundingClientRect();
+                mouseX = e.clientX - rect.left;
+                mouseY = e.clientY - rect.top;
+            });
+            canvas.addEventListener('mouseleave', () => {
+                mouseX = -999;
+                mouseY = -999;
+                hoveredNode = null;
+                canvas.style.cursor = 'default';
+                if (tooltipEl) tooltipEl.style.display = 'none';
+            });
+            canvas.addEventListener('click', () => {
+                if (hoveredNode && hoveredNode.device && hoveredNode.device.ip) {
+                    const ip = hoveredNode.device.ip;
+                    showView('packets');
+                    const srcEl = document.getElementById('pktSrc');
+                    if (srcEl) { srcEl.value = ip; searchPackets(); }
+                }
+            });
+
+            function resize() {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = Math.max(280, Math.floor(rect.width * dpr));
+                canvas.height = Math.max(220, Math.floor(rect.height * dpr));
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            function draw() {
+                const w = canvas.clientWidth || 440;
+                const h = canvas.clientHeight || 320;
+                const cx = w * 0.5;
+                const cy = h * 0.5;
+                const R = Math.min(w, h) * 0.44;
+                const tiltY = 0.52;
+                const rotZ = -0.26;
+                const cosR = Math.cos(rotZ), sinR = Math.sin(rotZ);
+
+                t += 0.0042 + Math.min(0.009, (orbState.pps || 0) * 0.00016);
+
+                // Deep cosmic gradient backdrop
+                const bg = ctx.createRadialGradient(cx, cy, R * 0.04, cx, cy, Math.max(w, h) * 0.8);
+                bg.addColorStop(0, '#1c080e');
+                bg.addColorStop(0.32, '#100712');
+                bg.addColorStop(0.68, '#06060b');
+                bg.addColorStop(1, '#030305');
+                ctx.fillStyle = bg;
+                ctx.fillRect(0, 0, w, h);
+
+                // Background cosmic nebula haze
+                const drawNebula = (ox, oy, rad, c0, c1) => {
+                    const nx = cx + ox * R + Math.sin(t * 0.4 + ox) * 9;
+                    const ny = cy + oy * R + Math.cos(t * 0.32 + oy) * 7;
+                    const g = ctx.createRadialGradient(nx, ny, 2, nx, ny, rad * R);
+                    g.addColorStop(0, c0);
+                    g.addColorStop(0.5, c1);
+                    g.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(nx, ny, rad * R, 0, Math.PI * 2);
+                    ctx.fill();
+                };
+                drawNebula(-0.34, -0.2, 1.0, 'rgba(220, 38, 38, 0.16)', 'rgba(127, 29, 29, 0.05)');
+                drawNebula(0.4, 0.24, 0.92, 'rgba(190, 24, 93, 0.12)', 'rgba(67, 56, 202, 0.045)');
+                drawNebula(0.15, -0.36, 0.78, 'rgba(99, 102, 241, 0.09)', 'rgba(15, 23, 42, 0.02)');
+
+                // Background twinkling starfield with diffraction spikes
+                for (let i = 0; i < stars.length; i++) {
+                    const s = stars[i];
+                    const sx = s.x * w;
+                    const sy = s.y * h;
+                    const tw = 0.4 + 0.6 * Math.sin(t * 14 * s.speed + s.phase);
+                    ctx.globalAlpha = tw * 0.88;
+                    ctx.fillStyle = s.tint;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (s.flare && tw > 0.7) {
+                        ctx.strokeStyle = s.tint;
+                        ctx.lineWidth = 0.65;
+                        const fl = s.r * 4.4;
+                        ctx.beginPath();
+                        ctx.moveTo(sx - fl, sy); ctx.lineTo(sx + fl, sy);
+                        ctx.moveTo(sx, sy - fl); ctx.lineTo(sx, sy + fl);
+                        ctx.stroke();
+                    }
+                }
+                ctx.globalAlpha = 1;
+
+                // Tactical HUD corner brackets & astrolabe polar rings
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+                ctx.lineWidth = 1;
+                const b = 10, pad = 8;
+                ctx.beginPath();
+                ctx.moveTo(pad, pad + b); ctx.lineTo(pad, pad); ctx.lineTo(pad + b, pad);
+                ctx.moveTo(w - pad - b, pad); ctx.lineTo(w - pad, pad); ctx.lineTo(w - pad, pad + b);
+                ctx.moveTo(pad, h - pad - b); ctx.lineTo(pad, h - pad); ctx.lineTo(pad + b, h - pad);
+                ctx.moveTo(w - pad - b, h - pad); ctx.lineTo(w - pad, h - pad); ctx.lineTo(w - pad, h - pad - b);
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(rotZ);
+                // Outer & inner tilted astrolabe rings
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.2)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, R * 1.07, R * 1.07 * tiltY, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([2, 6]);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, R * 0.72, R * 0.72 * tiltY, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Rotating radar sweep wedge across galactic disc
+                const sweepAng = t * 1.4;
+                ctx.save();
+                ctx.scale(1, tiltY);
+                const sweepGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, R * 1.06);
+                sweepGrad.addColorStop(0, 'rgba(239, 68, 68, 0.14)');
+                sweepGrad.addColorStop(0.7, 'rgba(239, 68, 68, 0.04)');
+                sweepGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+                ctx.fillStyle = sweepGrad;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, R * 1.06, sweepAng - 0.55, sweepAng);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(248, 113, 113, 0.28)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(sweepAng) * R * 1.06, Math.sin(sweepAng) * R * 1.06);
+                ctx.stroke();
+                ctx.restore();
+                ctx.restore();
+
+                // Additive optical bloom pass: spiral nebula knots, 4-arm stars, galactic core, comets
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+
+                // Luminous gas knots curling along spiral arms
+                for (let i = 0; i < nebulaKnots.length; i++) {
+                    const nk = nebulaKnots[i];
+                    const a = nk.angle + t * (0.42 + (1 - nk.dist) * 0.45);
+                    const gx = Math.cos(a) * nk.dist * R;
+                    const gy = Math.sin(a) * nk.dist * R * tiltY;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const kr = nk.rad * R;
+                    const g = ctx.createRadialGradient(sx, sy, 1, sx, sy, kr);
+                    if (nk.isViolet) {
+                        g.addColorStop(0, 'rgba(139, 92, 246, 0.075)');
+                        g.addColorStop(1, 'rgba(0,0,0,0)');
+                    } else {
+                        g.addColorStop(0, 'rgba(239, 68, 68, 0.095)');
+                        g.addColorStop(0.5, 'rgba(190, 24, 93, 0.035)');
+                        g.addColorStop(1, 'rgba(0,0,0,0)');
+                    }
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, kr, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // 560 Spiral Galaxy Stars
+                for (let i = 0; i < galaxyStars.length; i++) {
+                    const gs = galaxyStars[i];
+                    const a = gs.angle + t * (0.42 + (1 - gs.dist) * 0.55);
+                    const gx = Math.cos(a) * gs.dist * R;
+                    const gy = Math.sin(a) * gs.dist * R * tiltY + gs.zOff * R;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const tw = 0.65 + 0.35 * Math.sin(t * 9 + gs.twinkle);
+                    const alpha = (0.16 + (1 - gs.dist) * 0.6) * tw;
+                    if (gs.color === 'core') {
+                        ctx.fillStyle = `rgba(255, 237, 213, ${(alpha * 0.95).toFixed(2)})`;
+                    } else if (gs.color === 'crimson') {
+                        ctx.fillStyle = `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+                    } else if (gs.color === 'violet') {
+                        ctx.fillStyle = `rgba(167, 139, 250, ${(alpha * 0.72).toFixed(2)})`;
+                    } else {
+                        ctx.fillStyle = `rgba(226, 232, 240, ${(alpha * 0.85).toFixed(2)})`;
+                    }
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, gs.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Radiant Galactic Core + Accretion Halo
+                const coreGlow = ctx.createRadialGradient(cx, cy, 1, cx, cy, R * 0.44);
+                coreGlow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+                coreGlow.addColorStop(0.12, 'rgba(254, 215, 170, 0.75)');
+                coreGlow.addColorStop(0.32, 'rgba(239, 68, 68, 0.36)');
+                coreGlow.addColorStop(0.68, 'rgba(159, 18, 57, 0.10)');
+                coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = coreGlow;
+                ctx.beginPath();
+                ctx.arc(cx, cy, R * 0.44, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Orbiting live host constellation nodes
+                const rawNodes = (orbState.nodes || []).slice(0, 12);
+                const nodeCount = Math.max(5, rawNodes.length);
+                const hostPts = [];
+                for (let i = 0; i < nodeCount; i++) {
+                    const d = rawNodes[i];
+                    const ringR = (0.4 + ((i * 37) % 54) / 100) * R;
+                    const ang = (i / nodeCount) * Math.PI * 2 + t * (0.25 + (i % 3) * 0.07);
+                    const gx = Math.cos(ang) * ringR;
+                    const gy = Math.sin(ang) * ringR * tiltY;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const flagged = !!(d && orbState.alertIps && orbState.alertIps.has(d.ip));
+                    hostPts.push({ x: sx, y: sy, flagged, ip: d ? d.ip : null, device: d || null });
+                }
+                lastHostPts = hostPts;
+
+                // Hover hit-testing
+                hoveredNode = null;
+                let bestDist = 20;
+                if (mouseX >= 0 && mouseY >= 0) {
+                    for (let i = 0; i < hostPts.length; i++) {
+                        const hp = hostPts[i];
+                        if (!hp.device) continue;
+                        const dist = Math.hypot(hp.x - mouseX, hp.y - mouseY);
+                        if (dist < bestDist) { bestDist = dist; hoveredNode = hp; }
+                    }
+                }
+                canvas.style.cursor = hoveredNode ? 'pointer' : 'default';
+                if (tooltipEl) {
+                    if (hoveredNode && hoveredNode.device) {
+                        const d = hoveredNode.device;
+                        const rawNm = String(d.name || d.ip);
+                        const cleanNm = /^Unknown\s*\(/i.test(rawNm) ? '' : rawNm;
+                        const vendor = d.vendor ? String(d.vendor).replace(/\s*\([^)]*\)/g, '') : '';
+                        const alertInfo = orbState.alertByIp && orbState.alertByIp[d.ip];
+                        tooltipEl.className = 'orb-tooltip' + (hoveredNode.flagged ? '' : ' clean');
+                        tooltipEl.innerHTML = `
+                            <div class="orb-tt-head">
+                                <span class="orb-tt-ip">${d.ip}</span>
+                                <span class="badge ${hoveredNode.flagged ? 'badge-rose' : 'badge-emerald'}">${hoveredNode.flagged ? 'ALERTED' : (d.status || 'ACTIVE')}</span>
+                            </div>
+                            ${cleanNm ? `<div class="orb-tt-row">Host: <b>${cleanNm}</b></div>` : ''}
+                            ${d.mac ? `<div class="orb-tt-row">MAC: <b>${d.mac}</b>${vendor ? ' · ' + vendor : ''}</div>` : ''}
+                            <div class="orb-tt-row">Traffic: <b>↑ ${formatBytes(d.bytes_sent || 0)}</b> · <b>↓ ${formatBytes(d.bytes_received || 0)}</b></div>
+                            ${alertInfo ? `<div class="orb-tt-alert">▲ ${alertInfo}</div>` : '<div class="orb-tt-row" style="margin-top:4px;color:#7c8194;">Click to filter packets →</div>'}
+                        `;
+                        tooltipEl.style.display = 'block';
+                        const ttW = tooltipEl.offsetWidth || 210;
+                        const ttH = tooltipEl.offsetHeight || 90;
+                        const left = (hoveredNode.x + 16 + ttW > w - 8) ? Math.max(8, hoveredNode.x - ttW - 14) : hoveredNode.x + 14;
+                        const top = Math.max(8, Math.min(h - ttH - 12, hoveredNode.y - ttH / 2));
+                        tooltipEl.style.left = left + 'px';
+                        tooltipEl.style.top = top + 'px';
+                    } else {
+                        tooltipEl.style.display = 'none';
+                    }
+                }
+
+                // Curved constellation energy conduits
+                for (let i = 0; i < hostPts.length; i++) {
+                    const p = hostPts[i];
+                    const next = hostPts[(i + 1) % hostPts.length];
+                    ctx.strokeStyle = p.flagged ? 'rgba(239, 68, 68, 0.24)' : 'rgba(226, 232, 240, 0.08)';
+                    ctx.lineWidth = p.flagged ? 0.9 : 0.55;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.quadraticCurveTo((cx + p.x) * 0.5, (cy + p.y) * 0.5 - 10, p.x, p.y);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+                    ctx.lineWidth = 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(next.x, next.y);
+                    ctx.stroke();
+                }
+
+                // Shooting-star network data comets + ember trails
+                if (comets.length < 8 && Math.random() < (0.075 + Math.min(0.08, (orbState.pps || 0) * 0.002))) {
+                    spawnComet(hostPts, cx, cy);
+                }
+                for (let i = comets.length - 1; i >= 0; i--) {
+                    const c = comets[i];
+                    c.t += c.speed;
+                    const u = Math.min(1, c.t);
+                    const inv = 1 - u;
+                    const px = inv * inv * c.x0 + 2 * inv * u * c.cpx + u * u * c.x1;
+                    const py = inv * inv * c.y0 + 2 * inv * u * c.cpy + u * u * c.y1;
+                    c.trail.push({ x: px, y: py });
+                    if (c.trail.length > 22) c.trail.shift();
+
+                    if (Math.random() < 0.45 && embers.length < 80) {
+                        embers.push({
+                            x: px, y: py,
+                            vx: (Math.random() - 0.5) * 0.6,
+                            vy: (Math.random() - 0.5) * 0.6,
+                            life: 0.9,
+                            hot: c.hot
+                        });
+                    }
+
+                    for (let j = 1; j < c.trail.length; j++) {
+                        const frac = j / c.trail.length;
+                        ctx.strokeStyle = c.hot
+                            ? `rgba(255, 78, 78, ${(frac * 0.9).toFixed(2)})`
+                            : `rgba(224, 242, 254, ${(frac * 0.85).toFixed(2)})`;
+                        ctx.lineWidth = frac * 2.6;
+                        ctx.beginPath();
+                        ctx.moveTo(c.trail[j - 1].x, c.trail[j - 1].y);
+                        ctx.lineTo(c.trail[j].x, c.trail[j].y);
+                        ctx.stroke();
+                    }
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+                    ctx.fill();
+                    const headGlow = ctx.createRadialGradient(px, py, 0.5, px, py, 10);
+                    headGlow.addColorStop(0, c.hot ? 'rgba(255, 85, 85, 0.9)' : 'rgba(186, 230, 253, 0.85)');
+                    headGlow.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = headGlow;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (c.t >= 1) comets.splice(i, 1);
+                }
+
+                // Trailing sparkle embers
+                for (let i = embers.length - 1; i >= 0; i--) {
+                    const e = embers[i];
+                    e.x += e.vx;
+                    e.y += e.vy;
+                    e.life -= 0.035;
+                    if (e.life <= 0) { embers.splice(i, 1); continue; }
+                    ctx.fillStyle = e.hot
+                        ? `rgba(252, 165, 165, ${e.life.toFixed(2)})`
+                        : `rgba(224, 242, 254, ${e.life.toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, 1.1 * e.life, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Deep-space background shooting stars (meteors)
+                if (meteors.length < 3 && Math.random() < 0.026) {
+                    spawnMeteor(w, h);
+                }
+                for (let i = meteors.length - 1; i >= 0; i--) {
+                    const m = meteors[i];
+                    m.x += m.vx;
+                    m.y += m.vy;
+                    m.life -= m.decay;
+                    const norm = Math.hypot(m.vx, m.vy) || 1;
+                    const tx = m.x - (m.vx / norm) * m.len * m.life;
+                    const ty = m.y - (m.vy / norm) * m.len * m.life;
+                    const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+                    grad.addColorStop(0, `rgba(255, 255, 255, ${Math.max(0, m.life).toFixed(2)})`);
+                    grad.addColorStop(0.35, m.hot
+                        ? `rgba(248, 113, 113, ${(Math.max(0, m.life) * 0.7).toFixed(2)})`
+                        : `rgba(199, 210, 254, ${(Math.max(0, m.life) * 0.6).toFixed(2)})`);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.strokeStyle = grad;
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(m.x, m.y);
+                    ctx.lineTo(tx, ty);
+                    ctx.stroke();
+                    ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0, m.life).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(m.x, m.y, 1.6, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (m.life <= 0) meteors.splice(i, 1);
+                }
+
+                // Tactical star-nodes with pulsing dual shockwaves & hover lock reticle
+                for (let i = 0; i < hostPts.length; i++) {
+                    const p = hostPts[i];
+                    if (p.flagged) {
+                        const pulse = 5.5 + ((t * 18 + i * 2.5) % 10);
+                        const pAlpha = Math.max(0, 0.65 - (pulse - 5.5) * 0.06);
+                        ctx.strokeStyle = `rgba(239, 68, 68, ${pAlpha.toFixed(2)})`;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, pulse, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                    const ng = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.flagged ? 10 : 7);
+                    ng.addColorStop(0, '#ffffff');
+                    ng.addColorStop(0.42, p.flagged ? 'rgba(239, 68, 68, 0.9)' : 'rgba(224, 242, 254, 0.72)');
+                    ng.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = ng;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.flagged ? 10 : 7, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Crisp diamond core on host node
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y - 2.6);
+                    ctx.lineTo(p.x + 2.6, p.y);
+                    ctx.lineTo(p.x, p.y + 2.6);
+                    ctx.lineTo(p.x - 2.6, p.y);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    if (hoveredNode === p) {
+                        ctx.save();
+                        ctx.translate(p.x, p.y);
+                        ctx.rotate(t * 3.5);
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 1.4;
+                        ctx.setLineDash([5, 4]);
+                        ctx.beginPath();
+                        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.restore();
+                    }
+                }
+
+                ctx.restore();
+
+                // Floating live callout badges with thin leader lines
+                const labels = orbState.labels.length ? orbState.labels : [
+                    { text: 'wire · standby', hot: false },
+                    { text: 'tls · inspector', hot: false }
+                ];
+                ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+                labels.slice(0, 3).forEach((lb, idx) => {
+                    const anchor = hostPts[idx % hostPts.length] || { x: cx, y: cy };
+                    const ang = idx * 2.25 - 0.85;
+                    const dist = idx === 0 ? R * 0.36 : R * 0.86;
+                    const lx = cx + Math.cos(ang) * dist;
+                    const ly = cy + Math.sin(ang) * dist * 0.8;
+                    const txt = String(lb.text || '').slice(0, 28);
+                    const tw = ctx.measureText(txt).width + 11;
+                    const bx = Math.max(10, Math.min(w - tw - 10, lx - tw / 2));
+                    const by = Math.max(12, Math.min(h - 30, ly - 8));
+
+                    ctx.strokeStyle = lb.hot ? 'rgba(239, 68, 68, 0.45)' : 'rgba(255, 255, 255, 0.18)';
+                    ctx.lineWidth = 0.75;
+                    ctx.beginPath();
+                    ctx.moveTo(anchor.x, anchor.y);
+                    ctx.lineTo(bx + tw / 2, by + 8);
+                    ctx.stroke();
+
+                    ctx.fillStyle = lb.hot ? 'rgba(220, 38, 38, 0.92)' : 'rgba(10, 11, 16, 0.88)';
+                    ctx.strokeStyle = lb.hot ? '#fca5a5' : 'rgba(255, 255, 255, 0.22)';
+                    ctx.lineWidth = 1;
+                    ctx.fillRect(bx, by, tw, 16);
+                    ctx.strokeRect(bx, by, tw, 16);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(txt, bx + 5.5, by + 11);
+                });
+
+                requestAnimationFrame(draw);
+            }
+            requestAnimationFrame(draw);
+        })();
 
         function renderTrafficChart() {
             const svg = document.getElementById('trafficChart');
-            const W = 700, H = 200, padL = 42, padR = 12, padT = 14, padB = 22;
+            if (!svg) return;
+            const W = 700, H = 180, padL = 38, padR = 14, padT = 14, padB = 20;
             const plotW = W - padL - padR, plotH = H - padT - padB;
-            const n = Math.max(ppsSeries.length, 2);
             const maxVal = Math.max(10, ...ppsSeries, ...kbpsSeries);
 
             let grid = '';
             for (let i = 0; i <= 4; i++) {
                 const y = padT + (plotH * i) / 4;
                 const val = Math.round(maxVal * (1 - i / 4));
-                grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(148,163,184,0.1)" stroke-dasharray="3 4"/>`;
-                grid += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="10" font-family="monospace">${val}</text>`;
+                grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 4"/>`;
+                grid += `<text x="${padL - 7}" y="${y + 3}" text-anchor="end" fill="#525666" font-size="9.5" font-family="monospace">${val}</text>`;
             }
 
             function buildPath(series) {
-                if (!series.length) return { line: '', area: '' };
+                if (!series.length) return { line: '', area: '', last: null };
                 const pts = series.map((v, i) => {
                     const x = padL + (i / Math.max(series.length - 1, 1)) * plotW;
                     const y = padT + plotH - (Math.min(v, maxVal) / maxVal) * plotH;
@@ -2204,7 +4268,7 @@
                 });
                 const line = 'M ' + pts.map(p => p.join(' ')).join(' L ');
                 const area = `${line} L ${pts[pts.length - 1][0]} ${(padT + plotH).toFixed(1)} L ${pts[0][0]} ${(padT + plotH).toFixed(1)} Z`;
-                return { line, area };
+                return { line, area, last: pts[pts.length - 1] };
             }
 
             const p1 = buildPath(ppsSeries);
@@ -2212,84 +4276,64 @@
 
             svg.innerHTML = `
                 <defs>
-                    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#ffb000" stop-opacity="0.30"/>
-                        <stop offset="100%" stop-color="#ffb000" stop-opacity="0.0"/>
+                    <linearGradient id="gCrimson" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#ef4444" stop-opacity="0.34"/>
+                        <stop offset="100%" stop-color="#ef4444" stop-opacity="0.0"/>
                     </linearGradient>
-                    <linearGradient id="gIndigo" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#00d4ff" stop-opacity="0.22"/>
-                        <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.0"/>
+                    <linearGradient id="gSilver" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#e5e7eb" stop-opacity="0.14"/>
+                        <stop offset="100%" stop-color="#e5e7eb" stop-opacity="0.0"/>
                     </linearGradient>
                 </defs>
                 ${grid}
-                ${p2.area ? `<path d="${p2.area}" fill="url(#gIndigo)"/>` : ''}
-                ${p1.area ? `<path d="${p1.area}" fill="url(#gSky)"/>` : ''}
-                ${p2.line ? `<path d="${p2.line}" fill="none" stroke="#00d4ff" stroke-width="1.8" stroke-linejoin="round"/>` : ''}
-                ${p1.line ? `<path d="${p1.line}" fill="none" stroke="#ffb000" stroke-width="2" stroke-linejoin="round"/>` : ''}
+                ${p2.area ? `<path d="${p2.area}" fill="url(#gSilver)"/>` : ''}
+                ${p1.area ? `<path d="${p1.area}" fill="url(#gCrimson)"/>` : ''}
+                ${p2.line ? `<path d="${p2.line}" fill="none" stroke="rgba(229,231,235,0.45)" stroke-width="1.3" stroke-linejoin="round"/>` : ''}
+                ${p1.line ? `<path d="${p1.line}" fill="none" stroke="#ef4444" stroke-width="2" stroke-linejoin="round"/>` : ''}
+                ${p1.last ? `<circle cx="${p1.last[0]}" cy="${p1.last[1]}" r="5" fill="rgba(239,68,68,0.35)"/><circle cx="${p1.last[0]}" cy="${p1.last[1]}" r="2.8" fill="#ffffff" stroke="#ef4444" stroke-width="1.4"/>` : ''}
             `;
         }
 
-        function renderProtocolDonut(protocols) {
-            const sorted = [...(protocols || [])].sort((a, b) => b.count - a.count);
-            const total = sorted.reduce((s, p) => s + p.count, 0);
-            document.getElementById('donutTotal').textContent = total.toLocaleString();
-
-            const svg = document.getElementById('protocolDonut');
-            const legend = document.getElementById('donutLegend');
-            if (!total) {
-                svg.innerHTML = '<circle cx="80" cy="80" r="58" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="16"/>';
-                legend.innerHTML = '<div class="empty-state" style="padding:10px;">No packets yet</div>';
-                return;
+        function renderLiveLog(acts, alerts) {
+            const el = document.getElementById('overviewActivity');
+            if (!el) return;
+            const filteredAlerts = [...(alerts || [])].reverse().filter(a => severityFilter === 'all' || String(a.severity || '').toLowerCase() === severityFilter);
+            const rows = [];
+            filteredAlerts.slice(0, 8).forEach(a => {
+                const ts = a.timestamp ? new Date(a.timestamp).toISOString().slice(11, 19) : '--:--:--';
+                const sev = String(a.severity || 'medium').toLowerCase();
+                const cls = (sev === 'critical' || sev === 'high') ? 'is-alert' : 'is-warn';
+                rows.push(`<div class="log-line ${cls}" onclick="showView('detections')" style="cursor:pointer;">
+                    <span class="log-ts">${ts}</span>
+                    <span class="log-tag">${a.rule_id || 'ALERT'}</span>
+                    <span class="log-msg"><b>${a.title || a.type || 'Alert'}</b> · ${a.message || ''}</span>
+                </div>`);
+            });
+            if (severityFilter === 'all') {
+                (acts || []).slice(0, 12).forEach(act => {
+                    const ts = act.timestamp ? new Date(act.timestamp).toISOString().slice(11, 19) : '--:--:--';
+                    rows.push(`<div class="log-line">
+                        <span class="log-ts">${ts}</span>
+                        <span class="log-tag">${act.protocol || 'FLOW'}</span>
+                        <span class="log-msg"><b>${act.device}</b> ${act.action} <b>${act.service}</b>${act.dst_ip ? ' → ' + act.dst_ip : ''}</span>
+                    </div>`);
+                });
             }
-
-            const top = sorted.slice(0, 5);
-            const otherCount = sorted.slice(5).reduce((s, p) => s + p.count, 0);
-            if (otherCount > 0) top.push({ name: 'Other', count: otherCount });
-
-            const C = 2 * Math.PI * 58;
-            let offset = 0;
-            svg.innerHTML = top.map(p => {
-                const len = (p.count / total) * C;
-                const seg = `<circle cx="80" cy="80" r="58" fill="none" stroke="${getProtoColor(p.name)}" stroke-width="16"
-                    stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
-                    transform="rotate(-90 80 80)"/>`;
-                offset += len;
-                return seg;
-            }).join('');
-
-            legend.innerHTML = top.map(p => {
-                const pct = ((p.count / total) * 100).toFixed(1);
-                return `
-                    <div class="donut-row">
-                        <span style="display:flex;align-items:center;gap:7px;">
-                            <span class="legend-dot" style="background:${getProtoColor(p.name)};margin:0;"></span>
-                            <span>${p.name}</span>
-                        </span>
-                        <span class="mono" style="color:var(--text-2);font-size:11px;">${pct}%</span>
-                    </div>
-                `;
-            }).join('');
+            el.innerHTML = rows.length ? rows.join('') : '<div class="empty-state" style="padding:18px;">No matching events in feed.</div>';
         }
 
         function renderAlerts(alerts) {
-            const filtered = [...alerts].reverse().filter(a => severityFilter === 'all' || a.severity === severityFilter);
+            // Note: `alerts` from /api/full-stats has already been passed through deepEscape().
+            // Do NOT double-escape its string fields here.
             document.getElementById('alertBadge').textContent = alerts.length;
             const navDet = document.getElementById('navDetCount');
             if (navDet) navDet.textContent = String(alerts.filter(a => (a.status || 'new') === 'new').length);
-            document.getElementById('alertsContainer').innerHTML = filtered.length ? filtered.map(a => {
-                const title = escapeHtml(a.title || a.type || 'Alert');
-                const sev = escapeHtml(String(a.severity || 'medium').toLowerCase());
-                const mitre = (a.mitre || []).map(m => `<span class="mitre-chip">${escapeHtml(m.id || m)}</span>`).join('');
-                return `
-                <div class="alert-card alert-${sev}">
-                    <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:3px;">
-                        <strong style="font-size:12px;">${title}</strong>
-                        <span class="mono" style="font-size:10px;color:var(--text-3);">${a.timestamp ? new Date(a.timestamp).toLocaleTimeString() : ''}</span>
-                    </div>
-                    <div style="font-size:11.5px;color:var(--text-2);word-break:break-word;">${escapeHtml(a.message || '')}</div>
-                    ${(a.rule_id || mitre) ? `<div style="margin-top:5px;font-size:10px;color:var(--text-3);">${a.rule_id ? `<span class="mono" style="margin-right:6px;">${escapeHtml(a.rule_id)}</span>` : ''}${mitre}</div>` : ''}
-                </div>`;
-            }).join('') : '<div class="empty-state">No alerts matching this filter.</div>';
+            if (lastData) {
+                const acts = [...(lastData.activity_stream || [])].reverse().filter(a =>
+                    matchesFilter(`${a.device} ${a.service} ${a.category} ${a.protocol} ${a.full_url} ${a.dst_ip}`)
+                );
+                renderLiveLog(acts, alerts);
+            }
         }
 
         function renderActivityRows(items) {
@@ -2332,8 +4376,8 @@
             document.getElementById('kpiGrade').style.color = ringColor;
             document.getElementById('kpiEncPct').textContent = `${h.encryption_pct}% TLS`;
             document.getElementById('kpiLeakSub').textContent = totalLeaks === 0
-                ? 'All clear · 0 cleartext leaks'
-                : `${totalLeaks} cleartext exposure${totalLeaks === 1 ? '' : 's'} found`;
+                ? '0 leaks'
+                : `${totalLeaks} leak${totalLeaks === 1 ? '' : 's'}`;
 
             const navBadge = document.getElementById('navSecretBadge');
             navBadge.textContent = totalLeaks === 0 ? 'Clear' : String(totalLeaks);
@@ -2391,54 +4435,116 @@
             `).join('') : '<div class="empty-state">No cleartext credentials, API keys, or tokens detected.</div>';
         }
 
-        function updateTicker(data) {
-            const ticker = document.getElementById('tickerTape');
-            if (!ticker) return;
-            const s = data.stats || {};
-            const det = data.detections || {};
-            const h = data.hygiene || {};
-            const alertCount = (data.alerts || []).length;
-            const items = [
-                ['PKT/S', Number(s.packets_per_second || 0).toFixed(1), 'up'],
-                ['BYTES/S', formatBytes(s.bytes_per_second || 0), 'up'],
-                ['PKTS', Number(s.total_packets || 0).toLocaleString(), ''],
-                ['DEVICES', (data.devices || []).length, ''],
-                ['FLOWS', (data.top_connections || []).length, ''],
-                ['ALERTS', alertCount, alertCount > 0 ? 'down' : 'up'],
-                ['BLOCKED', (det.suppressed || 0) + (det.allowlisted || 0), 'hot'],
-                ['RULES', det.rules_loaded ?? 0, ''],
-                ['HYGIENE', h.grade || 'A+', (h.status || 'clear') === 'clear' ? 'up' : 'hot'],
-                ['FEED', data.paused ? 'PAUSED' : 'LIVE', data.paused ? 'hot' : 'up'],
-                ['UPTIME', formatTime(s.uptime_seconds || 0), ''],
-            ];
-            ticker.innerHTML = items.map(([k, v, cls]) =>
-                `<span class="ticker-item">${escapeHtml(k)} <b class="${cls}">${escapeHtml(String(v))}</b></span>`).join('');
-        }
-
         function updateTermClock() {
+            const now = new Date().toISOString().slice(11, 19);
             const el = document.getElementById('termClock');
-            if (!el) return;
-            el.textContent = new Date().toISOString().slice(11, 19) + ' UTC';
+            if (el) el.textContent = now + ' UTC';
+            const rc = document.getElementById('engineRingClock');
+            if (rc) rc.textContent = now;
         }
 
         function updateDashboard(data) {
             lastData = data;
-            updateTicker(data);
+            const s = data.stats || {};
+            const det = data.detections || {};
+            const h = data.hygiene || { grade: 'A+', status: 'clear', encryption_pct: 100, total_leaks: 0 };
+            const bwStr = formatBytes(s.bytes_per_second || 0) + '/s';
+            const pps = Math.round(s.packets_per_second || 0);
+            if (pps > peakPps) peakPps = pps;
 
-            // KPIs
-            document.getElementById('totalPackets').textContent = data.stats.total_packets.toLocaleString();
-            document.getElementById('totalBytes').textContent = formatBytes(data.stats.total_bytes);
-            document.getElementById('packetsPerSec').textContent = Math.round(data.stats.packets_per_second);
-            document.getElementById('bandwidth').textContent = formatBytes(data.stats.bytes_per_second) + '/s';
-            document.getElementById('deviceCount').textContent = data.devices.length;
-            document.getElementById('navDeviceCount').textContent = data.devices.length;
-            document.getElementById('connectionCount').textContent = data.top_connections.length;
-            document.getElementById('uptime').textContent = formatTime(data.stats.uptime_seconds);
-            document.getElementById('alertCount').textContent = data.alerts.length;
-            document.getElementById('errorCount').textContent = data.stats.errors || 0;
+            // Header & KPIs
+            document.getElementById('totalPackets').textContent = (s.total_packets || 0).toLocaleString();
+            document.getElementById('totalBytes').textContent = formatBytes(s.total_bytes || 0);
+            document.getElementById('packetsPerSec').textContent = pps;
+            document.getElementById('bandwidth').textContent = bwStr;
+            const hdrTp = document.getElementById('hdrThroughput');
+            if (hdrTp) hdrTp.textContent = bwStr;
+            document.getElementById('deviceCount').textContent = (data.devices || []).length;
+            document.getElementById('navDeviceCount').textContent = (data.devices || []).length;
+            document.getElementById('connectionCount').textContent = (data.top_connections || []).length;
+            document.getElementById('uptime').textContent = formatTime(s.uptime_seconds || 0);
+            document.getElementById('alertCount').textContent = (data.alerts || []).length;
+            document.getElementById('errorCount').textContent = s.errors || 0;
 
+            // Timeline & Engine Cards
+            const tlStart = document.getElementById('tlStart');
+            if (tlStart) tlStart.textContent = sessionStartStr;
+            const tlPeak = document.getElementById('tlPeak');
+            if (tlPeak) tlPeak.textContent = `${peakPps} pkt/s`;
+            const leakCount = h.total_leaks || (data.secret_leaks || []).length;
+            const docLeaks = document.getElementById('docLeaks');
+            if (docLeaks) docLeaks.classList.toggle('hot', leakCount > 0);
+            const docLeaksVal = document.getElementById('docLeaksVal');
+            if (docLeaksVal) docLeaksVal.textContent = leakCount;
+            const docRulesVal = document.getElementById('docRulesVal');
+            if (docRulesVal) docRulesVal.textContent = det.rules_loaded ?? 0;
+            const docBlockedVal = document.getElementById('docBlockedVal');
+            if (docBlockedVal) docBlockedVal.textContent = (det.suppressed || 0) + (det.allowlisted || 0);
+
+            // Engine Ring (13)
+            const ringNum = document.getElementById('engineRingNum');
+            if (ringNum) ringNum.textContent = (s.total_packets || 0).toLocaleString();
+            const ringArc = document.getElementById('engineRingArc');
+            if (ringArc) {
+                const pct = Math.min(100, Math.max(10, ((s.total_packets || 0) % 500) / 5));
+                ringArc.setAttribute('stroke-dashoffset', (351.86 * (1 - pct / 100)).toFixed(1));
+            }
+            const engineFoot = document.getElementById('engineFoot');
+            if (engineFoot) engineFoot.textContent = `${data.paused ? 'paused' : 'live capture'} · ${det.rules_loaded ?? 0} rules`;
+
+            // Orb state (05)
+            const alertIpSet = new Set();
+            const alertByIp = {};
+            (data.alerts || []).forEach(a => {
+                const desc = `${a.rule_id || 'ALERT'} · ${a.title || a.type || ''}`.trim();
+                if (a.src) { alertIpSet.add(a.src); alertByIp[a.src] = desc; }
+                if (a.dst) { alertIpSet.add(a.dst); if (!alertByIp[a.dst]) alertByIp[a.dst] = desc; }
+            });
+            const orbLabels = [];
+            const latestAlert = (data.alerts || [])[(data.alerts || []).length - 1];
+            if (latestAlert) orbLabels.push({ text: `${latestAlert.rule_id || 'ALERT'} · ${latestAlert.src || ''}`, hot: true });
+            const topTalker = (data.top_talkers || [])[0];
+            if (topTalker) {
+                const rawNm = String(topTalker.name || topTalker.ip);
+                const cleanNm = /^Unknown\s*\(/i.test(rawNm) ? topTalker.ip : rawNm;
+                orbLabels.push({ text: `NODE · ${cleanNm}`, hot: false });
+            }
+            const topSite = (data.visited_sites || [])[0];
+            if (topSite) orbLabels.push({ text: `${topSite.type || 'TLS'} · ${topSite.domain}`, hot: topSite.type === 'HTTP' });
+            orbState = {
+                nodes: data.devices || [],
+                alertIps: alertIpSet,
+                alertByIp: alertByIp,
+                alerts: (data.alerts || []).length,
+                pps: s.packets_per_second || 0,
+                labels: orbLabels
+            };
+            const orbScanned = document.getElementById('orbScanned');
+            if (orbScanned) orbScanned.textContent = `scanned: ${(data.devices || []).length} nodes · ${(data.top_connections || []).length} flows`;
+            const orbFlagged = document.getElementById('orbFlagged');
+            if (orbFlagged) orbFlagged.textContent = `flagged: ${(data.alerts || []).length}`;
+
+            // Brief footer (09)
+            const briefFoot = document.getElementById('briefFoot');
+            if (briefFoot) {
+                briefFoot.textContent = `${(data.alerts || []).length} alerts · ${leakCount} cleartext leaks · grade ${h.grade || 'A+'}`;
+            }
+            if (latestAlert && !window._aiBriefPopulated) {
+                const bs = document.getElementById('briefSummary');
+                const ba = document.getElementById('briefAttr');
+                if (bs) bs.textContent = `${latestAlert.title || 'Security alert'}: ${latestAlert.message || ''}`;
+                if (ba) ba.textContent = `— ${latestAlert.rule_id || 'NETMON'} · ${String(latestAlert.severity || 'alert').toUpperCase()}`;
+            }
+
+            renderHeaderSparks(data);
             renderTrafficChart();
-            renderProtocolDonut(data.protocols || []);
+            renderProtocolMatrix(data.protocols || []);
+            renderHygieneMatrix(data.hygiene, data.secret_leaks || []);
+            renderFlowsMatrix(data.top_connections || [], data.alerts || []);
+            renderFleetNodes(data.devices || [], data.alerts || []);
+            renderAttackSurface(data);
+            renderPostureRings(data);
+            renderHandshakeStrip(data.packets || []);
             renderAlerts(data.alerts || []);
             renderHygieneAndSecrets(data.hygiene, data.secret_leaks || []);
 
@@ -2448,7 +4554,7 @@
             );
             document.getElementById('navActivityCount').textContent = acts.length;
             document.getElementById('activityCount').textContent = `${acts.length} events`;
-            document.getElementById('overviewActivity').innerHTML = renderActivityRows(acts.slice(0, 14));
+            renderLiveLog(acts, data.alerts || []);
             document.getElementById('activityStreamContainer').innerHTML = renderActivityRows(acts);
 
             // Top Talkers
@@ -2525,7 +4631,7 @@
                 if (pkt.details?.query) bits.push(`DNS: ${pkt.details.query}`);
                 if (pkt.http_info?.type === 'request') bits.push(`${pkt.http_info.method} ${pkt.http_info.host}${pkt.http_info.path}`);
                 return `
-                    <div class="packet-card" style="border-left-color:${pc}" onclick="window.open('/packet/${pkt.id}', '_blank')">
+                    <div class="packet-card" style="border-left-color:${pc}" onclick="openPacketDrawer(${pkt.id})">
                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <span class="mono" style="color:#fbbf24;font-weight:700;">#${pkt.id}</span>
                             <span class="mono" style="font-size:10.5px;color:var(--text-3);">${pkt.timestamp}</span>
@@ -2654,6 +4760,12 @@
                 if (!r.ok) return;
                 const d = await r.json();
                 document.getElementById('aiSummary').textContent = d.summary || 'No summary available.';
+                if (d.summary && !String(d.summary).toLowerCase().includes('not configured') && !String(d.summary).toLowerCase().includes('unavailable')) {
+                    const bs = document.getElementById('briefSummary');
+                    const ba = document.getElementById('briefAttr');
+                    if (bs) { bs.textContent = d.summary; window._aiBriefPopulated = true; }
+                    if (ba) ba.textContent = `— AI ANALYST${d.model ? ' · ' + d.model.toUpperCase() : ''}`;
+                }
                 document.getElementById('aiThreats').style.display = d.threats?.length ? 'block' : 'none';
                 document.getElementById('aiThreatsList').innerHTML = (d.threats || []).map(t => `<div class="ai-item ai-threat">• ${escapeHtml(t)}</div>`).join('');
                 document.getElementById('aiInsights').style.display = d.insights?.length ? 'block' : 'none';
@@ -2828,7 +4940,7 @@
             if (pkt.details?.tls?.ja3) bits.push(`JA3: ${pkt.details.tls.ja3}`);
             if (pkt.http_info?.type === 'request') bits.push(`${pkt.http_info.method} ${pkt.http_info.host}${pkt.http_info.path}`);
             return `
-                <div class="packet-card" style="border-left-color:${pc}" onclick="window.open('/packet/${pkt.id}', '_blank')">
+                <div class="packet-card" style="border-left-color:${pc}" onclick="openPacketDrawer(${pkt.id})">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <span class="mono" style="color:#fbbf24;font-weight:700;">#${escapeHtml(pkt.id)}</span>
                         <span class="mono" style="font-size:10.5px;color:var(--text-3);">${escapeHtml(pkt.timestamp || '')}</span>
@@ -3333,11 +5445,190 @@
             } catch (e) { alert('Could not revoke token: ' + e.message); }
         }
 
-        // Keyboard shortcut '/' to focus search
+        // ---- Slide-Over Packet Inspector Drawer ----
+        function closePacketDrawer() {
+            const d = document.getElementById('pktDrawer');
+            const b = document.getElementById('pktDrawerBackdrop');
+            if (d) { d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); }
+            if (b) b.classList.remove('open');
+        }
+
+        function formatHexLines(hexStr) {
+            if (!hexStr) return '';
+            const clean = String(hexStr).replace(/[^0-9a-fA-F]/g, '');
+            const lines = [];
+            for (let off = 0; off < Math.min(clean.length, 2048); off += 32) {
+                const chunk = clean.slice(off, off + 32);
+                const pairs = [];
+                let ascii = '';
+                for (let i = 0; i < chunk.length; i += 2) {
+                    const byteHex = chunk.slice(i, i + 2);
+                    pairs.push(byteHex);
+                    const code = parseInt(byteHex, 16);
+                    ascii += (code >= 32 && code <= 126) ? String.fromCharCode(code) : '.';
+                }
+                const offStr = (off / 2).toString(16).padStart(4, '0');
+                lines.push(`<div class="pkt-hex-line"><span class="pkt-hex-off">${offStr}</span><span class="pkt-hex-b">${pairs.join(' ').padEnd(47, ' ')}</span><span class="pkt-hex-a">${escapeHtml(ascii)}</span></div>`);
+            }
+            return lines.join('');
+        }
+
+        async function loadDrawerStream(packetId) {
+            const box = document.getElementById('pktDrawerStreamBox');
+            if (!box) return;
+            box.style.display = 'block';
+            box.innerHTML = '<div style="color:#84899c;font-size:10.5px;">Loading reassembled TCP stream...</div>';
+            try {
+                const r = await apiFetch(`/api/packet/${packetId}/stream`);
+                const d = await r.json();
+                if (!r.ok || d.error) throw new Error(d.error || `HTTP ${r.status}`);
+                const c2s = d.client_to_server || d.c2s || '(empty)';
+                const s2c = d.server_to_client || d.s2c || '(empty)';
+                box.innerHTML = `
+                    <div style="margin-bottom:8px;">
+                        <div style="font-size:9px;color:#fca5a5;text-transform:uppercase;margin-bottom:3px;">Client → Server (${escapeHtml(d.c2s_bytes ?? 0)} B)</div>
+                        <pre class="pkt-code">${escapeHtml(c2s)}</pre>
+                    </div>
+                    <div>
+                        <div style="font-size:9px;color:#e5e7eb;text-transform:uppercase;margin-bottom:3px;">Server → Client (${escapeHtml(d.s2c_bytes ?? 0)} B)</div>
+                        <pre class="pkt-code">${escapeHtml(s2c)}</pre>
+                    </div>`;
+            } catch (e) {
+                box.innerHTML = `<div style="color:#fca5a5;font-size:10.5px;">Stream unavailable: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function openPacketDrawer(packetId) {
+            const drawer = document.getElementById('pktDrawer');
+            const backdrop = document.getElementById('pktDrawerBackdrop');
+            const titleEl = document.getElementById('pktDrawerTitle');
+            const fullLink = document.getElementById('pktDrawerFullLink');
+            const body = document.getElementById('pktDrawerBody');
+            if (!drawer || !body) return;
+
+            titleEl.textContent = `Packet #${packetId}`;
+            if (fullLink) fullLink.href = `/packet/${packetId}`;
+            body.innerHTML = '<div class="empty-state">Loading packet inspection...</div>';
+            drawer.classList.add('open');
+            drawer.setAttribute('aria-hidden', 'false');
+            if (backdrop) backdrop.classList.add('open');
+
+            try {
+                const r = await apiFetch(`/api/packet/${packetId}`);
+                const pkt = await r.json();
+                if (!r.ok || pkt.error) throw new Error(pkt.error || `HTTP ${r.status}`);
+
+                const pc = getProtoColor(pkt.protocol);
+                const kv = (k, v, hot = false) => `<div class="pkt-kv"><div class="pkt-kv-k">${k}</div><div class="pkt-kv-v ${hot ? 'hot' : ''}">${v}</div></div>`;
+                const det = pkt.details || {};
+                const extraItems = [];
+                if (det.flags) extraItems.push(kv('TCP Flags', escapeHtml(det.flags)));
+                if (det.service) extraItems.push(kv('Service', escapeHtml(det.service)));
+                if (det.sni) extraItems.push(kv('TLS SNI', escapeHtml(det.sni), true));
+                if (det.query) extraItems.push(kv('DNS Query', escapeHtml(det.query), true));
+                if (det.tls?.ja3) extraItems.push(kv('JA3 Hash', escapeHtml(det.tls.ja3)));
+                if (pkt.content_type) extraItems.push(kv('Content Type', escapeHtml(pkt.content_type)));
+
+                let httpSection = '';
+                if (pkt.http_info) {
+                    const hi = pkt.http_info;
+                    let hLines = '';
+                    if (hi.type === 'request') {
+                        hLines += `<div><strong style="color:#fca5a5;">${escapeHtml(hi.method)}</strong> ${escapeHtml(hi.path || '')}</div>`;
+                        hLines += `<div>Host: <b>${escapeHtml(hi.host || '')}</b></div>`;
+                        if (hi.user_agent) hLines += `<div style="color:#84899c;">UA: ${escapeHtml(hi.user_agent)}</div>`;
+                    } else if (hi.type === 'response') {
+                        hLines += `<div>Status: <strong style="color:#86efac;">${escapeHtml(hi.status)}</strong></div>`;
+                    }
+                    if (hi.headers) {
+                        for (const [hk, hv] of Object.entries(hi.headers)) {
+                            const sens = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token)$/i.test(hk);
+                            hLines += `<div style="color:#7c8194;font-size:10px;">${escapeHtml(hk)}: ${sens ? '[REDACTED]' : escapeHtml(hv)}</div>`;
+                        }
+                    }
+                    httpSection = `<div class="pkt-sec"><div class="pkt-sec-h">HTTP Metadata</div><div class="pkt-sec-b"><div class="pkt-code">${hLines}</div></div></div>`;
+                }
+
+                let layersSection = '';
+                if (pkt.layers && pkt.layers.length) {
+                    layersSection = `<div class="pkt-sec"><div class="pkt-sec-h">Protocol Layers (${pkt.layers.length})</div><div class="pkt-sec-b">${
+                        pkt.layers.map((layer, i) => `
+                            <details class="pkt-layer" ${i < 2 ? 'open' : ''}>
+                                <summary><span>${escapeHtml(layer.name || 'Layer')}</span><span style="color:#7c8194;font-size:9.5px;">${escapeHtml(layer.class || '')}</span></summary>
+                                <div>${(layer.fields || []).map(f => `<div class="pkt-lf"><span class="pkt-lf-k">${escapeHtml(f.name)}</span><span class="pkt-lf-v">${escapeHtml(f.value)}</span></div>`).join('')}</div>
+                            </details>`).join('')
+                    }</div></div>`;
+                }
+
+                const hexHtml = pkt.raw_hex ? formatHexLines(pkt.raw_hex) : '';
+                const payloadText = pkt.payload_text || pkt.payload || '';
+                const isTcp = String(pkt.protocol || '').toUpperCase() === 'TCP' || String(pkt.protocol || '').toUpperCase() === 'HTTP' || String(pkt.protocol || '').toUpperCase() === 'HTTPS';
+
+                body.innerHTML = `
+                    <div class="pkt-sec">
+                        <div class="pkt-sec-h">Overview <span class="chip" style="color:${pc};border-color:${pc}66;">${escapeHtml(pkt.protocol || '?')}</span></div>
+                        <div class="pkt-sec-b">
+                            <div class="pkt-kv-grid">
+                                ${kv('Source', `${escapeHtml(pkt.src_ip || 'N/A')}:${escapeHtml(det.sport ?? '?')}`, true)}
+                                ${kv('Destination', `${escapeHtml(pkt.dst_ip || 'N/A')}:${escapeHtml(det.dport ?? '?')}`, true)}
+                                ${kv('Timestamp', escapeHtml(pkt.full_timestamp || pkt.timestamp || ''))}
+                                ${kv('Size / Dir', `${escapeHtml(pkt.size ?? 0)} B · ${escapeHtml((pkt.direction || 'unknown').toUpperCase())}`)}
+                                ${kv('Src MAC', escapeHtml(pkt.src_mac || 'N/A'))}
+                                ${kv('Dst MAC', escapeHtml(pkt.dst_mac || 'N/A'))}
+                                ${extraItems.join('')}
+                            </div>
+                        </div>
+                    </div>
+                    ${httpSection}
+                    ${layersSection}
+                    ${payloadText ? `<div class="pkt-sec"><div class="pkt-sec-h">Decoded Payload</div><div class="pkt-sec-b"><pre class="pkt-code">${escapeHtml(payloadText)}</pre></div></div>` : ''}
+                    ${hexHtml ? `<div class="pkt-sec"><div class="pkt-sec-h">Frame Hex (${escapeHtml(pkt.raw_frame_len || pkt.size || 0)} B)</div><div class="pkt-sec-b"><div class="pkt-code">${hexHtml}</div></div></div>` : ''}
+                    ${isTcp ? `<div class="pkt-sec"><div class="pkt-sec-h">TCP Stream</div><div class="pkt-sec-b">
+                        <button class="icon-btn primary" onclick="loadDrawerStream(${Number(pkt.id)})">Follow TCP Stream</button>
+                        <div id="pktDrawerStreamBox" style="display:none;margin-top:10px;"></div>
+                    </div></div>` : ''}
+                `;
+            } catch (e) {
+                body.innerHTML = `<div class="empty-state" style="color:#fca5a5;">Failed to load packet #${escapeHtml(packetId)}: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        // ---- Collapsible Sidebar Menu ----
+        function setSidebarHidden(hidden, persist = true) {
+            const shell = document.getElementById('appShell');
+            const lbl = document.getElementById('menuToggleLabel');
+            if (!shell) return;
+            shell.classList.toggle('sidebar-hidden', !!hidden);
+            if (lbl) lbl.textContent = hidden ? 'Menu' : 'Hide';
+            if (persist) {
+                try { localStorage.setItem('netmon_sidebar_hidden', hidden ? '1' : '0'); } catch (e) { /* ignore */ }
+            }
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 260);
+        }
+
+        function toggleSidebar() {
+            const shell = document.getElementById('appShell');
+            if (!shell) return;
+            setSidebarHidden(!shell.classList.contains('sidebar-hidden'));
+        }
+
+        (function restoreSidebar() {
+            try {
+                if (localStorage.getItem('netmon_sidebar_hidden') === '1') setSidebarHidden(true, false);
+            } catch (e) { /* ignore */ }
+        })();
+
+        // Keyboard shortcuts: '/' focus search, '[' toggle menu, 'Escape' close packet drawer
         document.addEventListener('keydown', e => {
-            if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
-                e.preventDefault();
-                document.getElementById('globalFilter').focus();
+            if (e.key === 'Escape') { closePacketDrawer(); return; }
+            if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+                if (e.key === '/') {
+                    e.preventDefault();
+                    document.getElementById('globalFilter').focus();
+                } else if (e.key === '[') {
+                    e.preventDefault();
+                    toggleSidebar();
+                }
             }
         });
         document.getElementById('chatInput').addEventListener('keydown', e => {
