@@ -104,6 +104,33 @@ def parse_pcap_with_engine(path, limit=0):
     return _parse_scapy_basic(path, limit), 'scapy'
 
 
+def parse_pcap_flows(path, limit=0):
+    """Return Rust-reassembled TCP flow metadata (HTTP request/status + TLS SNI) when available."""
+    if _core is not None and hasattr(_core, 'parse_pcap_flows'):
+        try:
+            return _core.parse_pcap_flows(str(path), int(limit or 0))
+        except Exception:
+            pass
+    return []
+
+
+def live_capture_available():
+    """True when the compiled Rust extension exposes Linux live capture."""
+    if _core is None or not hasattr(_core, 'live_capture_available'):
+        return False
+    try:
+        return bool(_core.live_capture_available())
+    except Exception:
+        return False
+
+
+def capture_live(interface, count=0, timeout_ms=1000):
+    """Capture raw frames with the Rust AF_PACKET backend (Linux, CAP_NET_RAW/root required)."""
+    if _core is None or not hasattr(_core, 'capture_live'):
+        raise RuntimeError('Rust live capture extension is not installed')
+    return _core.capture_live(str(interface), int(count or 0), int(timeout_ms or 0))
+
+
 def is_rust_event(ev):
     return _core is not None and isinstance(ev, dict) and 'payload_hex' in ev
 

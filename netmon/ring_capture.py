@@ -1,4 +1,5 @@
 """Phase 4: High-speed PCAP byte-offset indexer, rotating PCAP ring buffer & optional dumpcap backend."""
+import glob
 import os
 import shutil
 import struct
@@ -229,3 +230,89 @@ class DumpcapRunner:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.proc = None
+
+class DumpcapLiveCapture:
+    """Opt-in live capture backend: dumpcap writes rotating PCAPNG files, Scapy tails them.
+
+    This is intentionally opt-in (``--capture-backend dumpcap`` or
+    ``NETMON_CAPTURE_BACKEND=dumpcap``). Scapy remains the default capture backend.
+    """
+
+    def __init__(self, interface, out_dir, bpf='', ring_files=5, file_size_kb=25600,
+                 on_packet=None, poll_interval=0.25):
+        self.interface = interface
+        self.out_dir = out_dir
+        self.on_packet = on_packet
+        self.poll_interval = max(0.05, float(poll_interval))
+        self.runner = DumpcapRunner(interface, out_dir, bpf=bpf,
+                                    ring_files=ring_files, file_size_kb=file_size_kb)
+        self._stop = threading.Event()
+        self._thread = None
+        self._seen = {}
+        self.packets = 0
+
+    def _files(self):
+        return sorted(glob.glob(os.path.join(self.out_dir, 'capture*.pcapng')))
+
+    def poll_once(self):
+        """Read newly appended packets from all current dumpcap ring files."""
+        from scapy.utils import PcapNgReader
+
+        delivered = 0
+        files = self._files()
+        for path in files:
+            seen = self._seen.get(path, 0)
+            count = 0
+            try:
+                with PcapNgReader(path) as reader:
+                    for idx, pkt in enumerate(reader):
+                        count = idx + 1
+                        if idx < seen:
+                            continue
+                        if self._stop.is_set():
+                            break
+                        try:
+                            if self.on_packet is not None:
+                                self.on_packet(pkt)
+                            self.packets += 1
+                            delivered += 1
+                        except Exception:
+                            pass
+            except Exception:
+                # A live-growing PCAPNG can end with a partial block; retry next poll.
+                pass
+            finally:
+                if count > seen:
+                    self._seen[path] = count
+        # Forget indexes for rotated-away files.
+        current = set(files)
+        for path in list(self._seen):
+            if path not in current:
+                self._seen.pop(path, None)
+        return delivered
+
+    def start(self):
+        if not self.runner.available():
+            raise RuntimeError('dumpcap is not installed')
+        os.makedirs(self.out_dir, exist_ok=True)
+        self.runner.start()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name='netmon-dumpcap-tail')
+        self._thread.start()
+        return self
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                self.poll_once()
+            except Exception:
+                pass
+            self._stop.wait(self.poll_interval)
+
+    def stop(self, timeout=5):
+        self._stop.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        try:
+            self.runner.stop()
+        except Exception:
+            pass

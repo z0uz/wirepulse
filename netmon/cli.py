@@ -38,8 +38,10 @@ def setup_logging(level='INFO'):
     logging.getLogger('werkzeug').setLevel(logging.WARNING)
 
 
-def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None):
+def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None, capture_backend=None):
     """Start packet monitor and ARP scanner in background"""
+    backend = (capture_backend or os.environ.get('NETMON_CAPTURE_BACKEND', 'scapy') or 'scapy').strip().lower()
+    capture.capture_state['backend'] = backend
     store.start()
     if str(os.environ.get('NETMON_THREAT_FEEDS', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
         try:
@@ -54,6 +56,19 @@ def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None)
         print(f"[+] Saving captured packets to {write}")
     if replay:
         Thread(target=monitor.replay_file, args=(replay,), daemon=True).start()
+        return monitor
+
+    if backend == 'dumpcap':
+        from netmon.ring_capture import DumpcapLiveCapture, DumpcapRunner
+        if not interface:
+            raise SystemExit('--capture-backend dumpcap requires --interface')
+        if not DumpcapRunner.available():
+            raise SystemExit('dumpcap is not installed (install wireshark-common or use --capture-backend scapy)')
+        out_dir = os.path.join(config.DATA_DIR, 'dumpcap')
+        runner = DumpcapLiveCapture(interface, out_dir, bpf=bpf or '', on_packet=monitor.process_packet)
+        runner.start()
+        monitor.dumpcap_capture = runner
+        print(f"[+] Capture backend: dumpcap (ring files in {out_dir})")
         return monitor
 
     # Start ARP Scanner
@@ -72,6 +87,12 @@ def _shutdown_runtime():
     if writer is not None:
         try:
             writer.close()
+        except Exception:
+            pass
+    dumpcap_capture = getattr(monitor, 'dumpcap_capture', None)
+    if dumpcap_capture is not None:
+        try:
+            dumpcap_capture.stop()
         except Exception:
             pass
     store.shutdown()
@@ -158,6 +179,9 @@ def main():
     parser.add_argument('--write', '-w', metavar='FILE', help='Also save every captured packet to this pcap file')
     parser.add_argument('--bpf', metavar='FILTER', default=config.BPF or None,
                         help='Capture filter in tcpdump/BPF syntax (e.g. "tcp port 80 or udp port 53")')
+    parser.add_argument('--capture-backend', choices=('scapy', 'dumpcap'),
+                        default=os.environ.get('NETMON_CAPTURE_BACKEND', 'scapy') or 'scapy',
+                        help='Live capture backend (default: scapy; dumpcap is opt-in and requires an interface)')
     parser.add_argument('--rules', action='append', metavar='PATH',
                         help='Additional YAML rule file or directory (repeatable); custom rules may also live in DATA_DIR/rules')
     parser.add_argument('--no-detections', action='store_true', help='Disable the behavioral/YAML detection engine')
@@ -195,6 +219,8 @@ def main():
         config.BPF = args.bpf
     if args.tls_cert:
         config.TLS_CERT, config.TLS_KEY = args.tls_cert, args.tls_key
+    if args.capture_backend == 'dumpcap' and not args.replay and not args.interface:
+        parser.error('--capture-backend dumpcap requires --interface')
     if args.interface:
         config.INTERFACE = args.interface
     config.HOST, config.PORT = args.host, args.port
@@ -210,7 +236,8 @@ def main():
     print(f"WirePulse v{__version__} - Complete Network Analysis & Detection")
     print("=" * 80)
 
-    start_monitor(interface=args.interface, replay=args.replay, write=args.write, bpf=args.bpf, rules=args.rules)
+    start_monitor(interface=args.interface, replay=args.replay, write=args.write, bpf=args.bpf, rules=args.rules,
+                  capture_backend=args.capture_backend)
 
     password = configure_auth(args.host, args.password, args.no_auth)
     scheme = 'https' if (args.tls_cert and args.tls_key) else 'http'

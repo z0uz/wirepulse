@@ -48,11 +48,16 @@ jobs:
           import wirepulse_core
           info = wirepulse_core.backend_info()
           events = wirepulse_core.parse_pcap('../../samples/demo.pcap')
+          flows = wirepulse_core.parse_pcap_flows('../../samples/demo.pcap')
           assert info['name'] == 'wirepulse_core'
           assert len(events) == 104
           assert events[0]['protocol'] == 'HTTP'
-          print('wirepulse_core ok:', len(events), 'events')
+          assert flows and any(f['http_host'] == 'example.com' for f in flows)
+          print('wirepulse_core ok:', len(events), 'events,', len(flows), 'flows')
           PY
+          cargo run --quiet --bin wirepulse-sensor -- --version
+          cargo run --quiet --bin wirepulse-sensor -- --analyze-pcap ../../samples/demo.pcap > /tmp/flows.jsonl
+          grep -q '"src_ip"' /tmp/flows.jsonl
 
   security:
     runs-on: ubuntu-latest
@@ -106,6 +111,12 @@ jobs:
           python advanced_packet_monitor.py --version
           python advanced_packet_monitor.py --pcap samples/demo.pcap --skip packets -o /tmp/report.txt
           grep -q "END OF REPORT" /tmp/report.txt
+      - name: OpenAPI route coverage
+        if: matrix.python == '3.12'
+        run: python scripts/check_openapi_routes.py
+      - name: Fuzz/soak smoke
+        if: matrix.python == '3.12'
+        run: python scripts/fuzz_soak.py --iterations 300 --replays 2
       - name: End-to-end API smoke test
         if: matrix.python == '3.12'
         run: python scripts/smoke_test.py

@@ -18,7 +18,7 @@ from netmon import config, enrich, fingerprint, flight_recorder
 log = logging.getLogger('netmon.capture')
 
 # Global capture control shared by the CLI, dashboard API and replay mode
-capture_state = {'paused': False, 'monitor': None}
+capture_state = {'paused': False, 'monitor': None, 'backend': 'scapy'}
 
 # Bounds for per-flow/per-host dictionaries so long captures cannot grow without limit
 MAX_ACTIVE_SESSIONS = 20000

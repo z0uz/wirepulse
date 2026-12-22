@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-232%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-236%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -115,7 +115,7 @@ NETMON_PASSWORD=change-me NETMON_INTERFACE=eth0 docker compose up -d --build
 docker run --rm -v "$PWD":/cap wirepulse --pcap /cap/capture.pcap -o /cap/report.txt
 ```
 
-> **Optional native engines:** `sudo apt install tshark tcpdump` unlocks full `tshark -T pdml` / `-V` dissection, `tshark -Y` display filters, and TLS `SSLKEYLOGFILE` decryption. Without `tshark`, WirePulse seamlessly falls back to Scapy + its built-in Python display filter engine. Live capture currently uses Scapy; dumpcap availability is detected and its ring-buffer command builder is included, but it is not yet the default live capture backend.
+> **Optional native engines:** `sudo apt install tshark tcpdump` unlocks full `tshark -T pdml` / `-V` dissection, `tshark -Y` display filters, and TLS `SSLKEYLOGFILE` decryption. Without `tshark`, WirePulse seamlessly falls back to Scapy + its built-in Python display filter engine. Live capture defaults to Scapy; `--capture-backend dumpcap` (or `NETMON_CAPTURE_BACKEND=dumpcap`) enables the opt-in dumpcap PCAPNG ring-buffer backend.
 
 </details>
 
@@ -248,6 +248,7 @@ flowchart LR
 - **Incident Case Management &amp; STIX 2.1 (`netmon/cases.py`)**: structured cases (`open` / `investigating` / `resolved` / `closed`), analyst notes, IOC tracking, and 1-click **STIX 2.1 JSON** bundle export.
 - **Zeek / Suricata EVE Ingestion &amp; Rule Importer (`netmon/ingest.py`, `netmon/rule_import.py`)**: ingest Zeek JSON and Suricata EVE logs via API, and import community **Sigma YAML** or **Suricata `.rules`** directly into WirePulse's detection engine.
 - **Fingerprinting &amp; Behavioral Baselines (`netmon/fingerprint.py`, `netmon/baseline.py`)**: JA3/JA4, HASSH (SSH), DHCP Option 55, HTTP/2 SETTINGS, and passive TCP OS fingerprinting (`NETMON-019`), plus per-host behavioral anomaly detection (`NETMON-020`).
+- **Rust Core &amp; Sensor (`rust/wirepulse_core`)**: optional PyO3 parser for classic PCAP/PCAPNG with L2–L4 metadata, TCP stream reassembly with HTTP/TLS SNI extraction, and a Linux `wirepulse-sensor` binary with AF_PACKET live capture (`cargo run --bin wirepulse-sensor -- --interface eth0`).
 - **Multi-Sensor Fleet, Telemetry Export, eBPF &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`); optionally mirror queued alerts/DNS/HTTP to ClickHouse HTTP, DuckDB (when the `duckdb` package is installed), or PostgreSQL (`netmon/storage_backends.py`); inspect Linux eBPF/BTF capability readiness and optionally run the bpftrace TLS uprobe runner (`netmon/ebpf_probe.py`); authenticate via OIDC SSO with JWKS signature verification, strict nonce/exp/issuer/audience checks, and file-backed shared pending state for multi-process deployments (`netmon/oidc.py`); or run a public read-only sandbox with `--demo` (bundled capture only).
 
 ---
@@ -333,6 +334,7 @@ Every setting can come from environment variables or a YAML/JSON file (`--config
 | `NETMON_HOST`, `NETMON_PORT` | Bind address (`127.0.0.1`) and port (`9000`). |
 | `NETMON_USER`, `NETMON_PASSWORD`, `NETMON_PASSWORD_HASH` | Dashboard login (prefer PBKDF2 hash). |
 | `NETMON_DEMO_MODE=1` | Enforce read-only public demo sandbox (raw packet/stream/tree/payload endpoints restricted). |
+| `NETMON_CAPTURE_BACKEND=scapy\|dumpcap` | Live capture backend (default `scapy`; `dumpcap` requires an interface and Wireshark dumpcap). |
 | `NETMON_DETAIL_PACKETS` | Number of recent packets kept in the raw/layer detail cache (default `200`, bounded by `NETMON_UI_PACKETS`). |
 | `NETMON_THREAT_FEEDS=1` | Enable periodic Abuse.ch threat-feed refresh in the background. |
 | `NETMON_THREATFOX_AUTH_KEY` | Optional ThreatFox API key; enables the ThreatFox IOC feed when set. |
@@ -413,9 +415,12 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt   # pinned alternative: pip install -r requirements.lock
-python3 -m pytest -q                                                          # 232 tests
+python3 -m pytest -q                                                          # 236 tests (+ 5 opt-in external integration tests skipped by default)
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
+python3 scripts/check_openapi_routes.py                                       # Flask routes vs docs/openapi.yaml
+python3 scripts/fuzz_soak.py --seconds 30                                     # parser fuzz + replay soak
+cd rust/wirepulse_core && cargo test --locked                                 # Rust parser/stream/sensor tests
 ```
 
 <details>
@@ -453,7 +458,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (232 tests across Python 3.10–3.13)
+tests/                       pytest suite (236 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

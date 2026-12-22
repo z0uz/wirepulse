@@ -623,3 +623,38 @@ Verification after the round-4 feature/hardening batch:
 - Viewer/demo can still read case/audit metadata by design; policy decision needed if that should be admin-only.
 - OpenAPI/docs still need a full route-vs-spec pass (a script found ~65 newer routes not yet documented in `docs/openapi.yaml`).
 - Full long-running fuzz/soak campaigns and real CVE/SBOM policy enforcement remain future work.
+
+---
+
+## 12. Round-5 Feature Completion & Verification
+
+Verification after the round-5 batch:
+
+- **236 tests passed, 5 opt-in external integration tests skipped by default**
+- `ruff check ...` clean
+- `python -m compileall -q netmon tests` clean
+- Rust `cargo test --locked` — **8 tests passed**
+- `wirepulse-sensor --version` and `--analyze-pcap samples/demo.pcap` verified
+- `pip-audit -r requirements.txt` / `requirements.lock` — no known vulnerabilities
+- `scripts/smoke_test.py` — passed
+- `scripts/check_openapi_routes.py` — **OpenAPI covers all 106 Flask routes**
+
+| Remaining item from §11 | Status | Notes |
+|---|---|---|
+| Rust live capture | **Implemented (opt-in Linux)** | `wirepulse_core.capture_live()` / `live_capture_events()` use AF_PACKET raw sockets (CAP_NET_RAW/root required); unknown interfaces fail closed. Python wrapper `rust_backend.capture_live()` added. |
+| Rust stream parity | **Implemented (TCP/HTTP/TLS-SNI baseline)** | Rust `TcpReassembler` handles out-of-order/duplicate segments, reassembles streams, extracts HTTP method/host/path/status and TLS SNI; exposed via `parse_pcap_flows()` and sensor JSONL output. |
+| `wirepulse-sensor` | **Implemented** | New Rust binary `wirepulse-sensor` supports `--version`, `--analyze-pcap`, and Linux `--interface/--count/--timeout-ms` JSONL live capture. CI builds and smoke-tests it. |
+| Dumpcap active backend | **Implemented (opt-in)** | `DumpcapLiveCapture` starts dumpcap rotating PCAPNG output and tails new packets; wired via `--capture-backend dumpcap` / `NETMON_CAPTURE_BACKEND=dumpcap`, with `/api/capture/engine` reporting the active backend. Scapy remains the default. |
+| Real integration environments | **Prepared** | Added `tests/test_external_integrations.py` with env-gated ClickHouse, PostgreSQL, DuckDB, OIDC discovery/JWKS, and real firewall block/unblock tests (`NETMON_TEST_*`). They skip safely in normal CI and run when real services are configured. |
+| Full OpenAPI route pass | **Fixed** | Documented all 65 missing routes/methods in `docs/openapi.yaml`; added `scripts/check_openapi_routes.py`, test, and CI drift check. Newly added path stubs use generic response schemas. |
+| Long-running fuzz/soak | **Implemented harness** | Added `scripts/fuzz_soak.py` (timed/iteration parser fuzzing + replay soak); CI runs a short fuzz/soak smoke and the script can run for arbitrary `--seconds`. |
+
+### Remaining after round 5
+
+- Rust live capture is Linux-only and currently has no BPF filter argument; `wirepulse-sensor` emits JSONL rather than pushing to the Python fleet hub directly.
+- Rust stream parity is a baseline (TCP reassembly + HTTP request/status + TLS SNI), not full Scapy HTTP/2/JA3/JA4/HASSH parity.
+- Dumpcap backend tails PCAPNG with Scapy and remains opt-in; Scapy is still the default live backend.
+- Real IdP/firewall/storage tests are env-gated and require external services/root; they are not exercised by default CI.
+- OpenAPI additions are generic schemas for newer routes; richer request/response schemas are a documentation-quality follow-up.
+- Viewer/demo can still read case/audit metadata by design.
+- Continuous long-running fuzz/soak in CI (beyond smoke) and SBOM/lockfile policy enforcement remain operational decisions.

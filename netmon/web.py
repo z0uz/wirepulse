@@ -1734,7 +1734,7 @@ def api_capture_engine():
         ui_buffered = len(monitor_data['packets'])
         raw_buffered = len(monitor_data['raw_packets'])
     return jsonify({
-        'backend': 'scapy',
+        'backend': capture.capture_state.get('backend', 'scapy'),
         'dumpcap_available': DumpcapRunner.available(),
         'tshark_available': bool(shutil.which('tshark')),
         'ui_packets_limit': config.UI_PACKETS,
