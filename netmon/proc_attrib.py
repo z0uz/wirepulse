@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import pwd
+import queue
 import re
 import socket
 import struct
@@ -339,5 +340,66 @@ def summarize_processes(packets: Iterable[Dict[str, Any]], limit: int = 50) -> D
     }
 
 
-# Shared default attributor for live capture
+class AttributionWorker:
+    """Asynchronous /proc attribution worker so live capture never blocks on proc scans."""
+
+    def __init__(self, attributor=None, max_queue=10000):
+        self.attributor = attributor
+        self._queue = queue.Queue(maxsize=max(1, int(max_queue)))
+        self._thread = None
+        self._lock = threading.Lock()
+        self._dropped = 0
+
+    def _ensure_started(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        with self._lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, daemon=True, name='netmon-proc-attrib')
+                self._thread.start()
+
+    def submit(self, packet_info, proto, src_ip, sport, dst_ip, dport):
+        self._ensure_started()
+        try:
+            self._queue.put_nowait((packet_info, proto, src_ip, sport, dst_ip, dport))
+            return True
+        except queue.Full:
+            self._dropped += 1
+            return False
+
+    def _run(self):
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            packet_info, proto, src_ip, sport, dst_ip, dport = item
+            try:
+                attributor = self.attributor or default_attributor
+                proc = attributor.lookup(proto, src_ip, sport, dst_ip, dport)
+                if proc:
+                    packet_info['process'] = proc
+            except Exception:
+                pass
+
+    def stop(self, timeout=2.0):
+        self._ensure_started()
+        try:
+            self._queue.put(None, timeout=timeout)
+        except queue.Full:
+            pass
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+
+    @property
+    def dropped(self):
+        return self._dropped
+
+
+# Shared default attributor and async worker for live capture
 default_attributor = ProcessAttributor()
+_attribution_worker = AttributionWorker()
+
+
+def submit_packet_attribution(packet_info, proto, src_ip, sport, dst_ip, dport):
+    """Queue a packet for asynchronous host/container attribution."""
+    return _attribution_worker.submit(packet_info, proto, src_ip, sport, dst_ip, dport)

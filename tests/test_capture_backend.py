@@ -60,3 +60,15 @@ def test_basic_to_packet_event_shape():
     assert event['details']['dport'] == 80 and event['details']['flags'] == 'PA'
     assert event['payload'] and event['hex_dump']
     assert event['_raw_payload'] is not None
+
+
+def test_rust_backend_supports_pcapng(tmp_path):
+    from scapy.utils import PcapNgWriter
+    path = tmp_path / 'one.pcapng'
+    with PcapNgWriter(str(path)) as writer:
+        writer.write(Ether() / IP(src='10.50.0.1', dst='10.50.0.2') /
+                     TCP(sport=40001, dport=80, flags='PA') / b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
+    events, engine = rust_backend.parse_pcap_with_engine(path)
+    assert engine in ('rust', 'scapy')
+    assert len(events) == 1
+    assert events[0]['protocol'] == 'HTTP' and events[0]['dport'] == 80

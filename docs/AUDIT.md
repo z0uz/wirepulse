@@ -588,3 +588,38 @@ Verification after the follow-up hardening batch:
 - OIDC pending state is process-memory only; no real IdP E2E test.
 - Viewer/demo can still read case/audit metadata by design; decide if that needs tightening.
 - Audit chain external anchoring, lockfile/SBOM, full fuzz/soak campaigns, and docs/OpenAPI route-vs-spec automation remain future work.
+
+---
+
+## 11. Round-4 Hardening & Verification
+
+Verification after the round-4 feature/hardening batch:
+
+- **232 tests passed**
+- `ruff check ...` clean
+- `python -m compileall -q netmon tests` clean
+- Rust `cargo test --locked` — 4 tests passed
+- `pip-audit -r requirements.txt` — no known vulnerabilities
+- Coverage gate remains 70% (current total ~77%)
+
+| Remaining item from §10 | Status | Notes |
+|---|---|---|
+| `/proc` attribution on capture thread | **Fixed** | `proc_attrib.AttributionWorker` runs lookups on a bounded daemon queue; `capture.ingest_event()` only submits work and never scans `/proc` on the capture thread. |
+| LLM concurrency | **Fixed** | Global `LLM_SEM` limits concurrent `chat`/stream calls (`NETMON_LLM_MAX_CONCURRENCY`, default 2). |
+| Workbench concurrency | **Improved** | `WORKBENCH_OPEN_SEM` bounds concurrent synchronous PCAP parsing (2 at a time); uploads remain synchronous for API/UI compatibility. |
+| OIDC shared pending state | **Fixed** | Pending state/nonce/verifier entries are persisted to `NETMON_OIDC_STATE_FILE` (default `DATA_DIR/oidc_pending.json`, `0600`) with file locking and atomic replace; single-use state works across client processes. Empty path forces memory-only mode. |
+| eBPF execution | **Implemented (opt-in runner)** | Added `TlsUprobeRunner` to launch `bpftrace` with the generated script and stream parsed events to a callback; not auto-started by capture. |
+| ThreatFox / CISA KEV | **Implemented (optional feeds)** | `parse_threatfox_json()` + optional ThreatFox feed when `NETMON_THREATFOX_AUTH_KEY` is set; `parse_cisa_kev_json()` + optional CISA KEV feed when `NETMON_CISA_KEV=1`. Cached, counted, and matchable via `match_cve()`. |
+| Audit chain external anchoring | **Implemented (optional)** | `NETMON_AUDIT_ANCHOR_FILE` / `anchor_path` stores the latest chain tip outside the DB; `verify_chain()` detects a DB writer recomputing the whole chain. |
+| Rust PCAPNG support | **Improved** | Rust parser now reads PCAPNG enhanced/packet/simple blocks in addition to classic PCAP, with Rust unit tests and Python wrapper coverage. |
+| Lockfile / SBOM | **Improved** | Added `requirements.lock` (uv-compiled) and CI CycloneDX SBOM artifact generation (`sbom-cyclonedx`) alongside `pip-audit`. |
+
+### Remaining after round 4
+
+- Rust is still a parsing MVP: no live capture, application-layer/stream reassembly parity, Flight Recorder ring writes, or `wirepulse-sensor` binary.
+- Dumpcap remains a probe/command-builder decision (Scapy is the active live backend); eBPF runner is opt-in/manual, not wired into capture by default.
+- Real IdP login, real-host firewall changes, and live ClickHouse/DuckDB/Postgres servers still require external integration environments.
+- Workbench uploads remain synchronous (now concurrency-bounded); full async job conversion would change the API/UI flow.
+- Viewer/demo can still read case/audit metadata by design; policy decision needed if that should be admin-only.
+- OpenAPI/docs still need a full route-vs-spec pass (a script found ~65 newer routes not yet documented in `docs/openapi.yaml`).
+- Full long-running fuzz/soak campaigns and real CVE/SBOM policy enforcement remain future work.

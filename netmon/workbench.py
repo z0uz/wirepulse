@@ -17,6 +17,8 @@ from netmon.streams import StreamAssembler
 # ---------------------------------------------------------------- 1. Interactive PCAP Workbench
 MAX_WORKBENCH_SESSIONS = 8
 MAX_WORKBENCH_PACKETS = 10000
+MAX_WORKBENCH_CONCURRENT_OPENS = 2
+WORKBENCH_OPEN_SEM = threading.BoundedSemaphore(MAX_WORKBENCH_CONCURRENT_OPENS)
 
 
 def _decode_workbench_packet(pid, pkt, streams):
@@ -245,7 +247,9 @@ class WorkbenchManager:
 
     def open_file(self, name, path):
         sid = f'wb-{uuid.uuid4().hex[:10]}'
-        sess = WorkbenchSession(sid, name, path)
+        # Bound concurrent synchronous PCAP parsing so parallel uploads cannot exhaust CPU/RAM.
+        with WORKBENCH_OPEN_SEM:
+            sess = WorkbenchSession(sid, name, path)
         with self._lock:
             self._sessions[sid] = sess
             while len(self._sessions) > MAX_WORKBENCH_SESSIONS:

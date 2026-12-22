@@ -1,14 +1,16 @@
 //! WirePulse fast packet parsing core (MVP).
 //!
-//! Exposes `parse_pcap(path, limit=0)` to Python. Parses classic PCAP files with
+//! Exposes `parse_pcap(path, limit=0)` to Python. Parses classic PCAP and PCAPNG files with
 //! `pcap-file` and L2-L4 headers with `etherparse`; returns compact event dicts.
 //! Python keeps its Scapy fallback for pcapng, exotic link types, and full
 //! application-layer/stream reassembly parity.
 
 use std::fs::File;
+use std::io::Read;
 
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use pcap_file::pcap::PcapReader;
+use pcap_file::pcapng::{Block, PcapNgReader};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -152,6 +154,13 @@ fn parse_frame(id: u64, ts: f64, data: &[u8]) -> BasicEvent {
 }
 
 fn read_events(path: &str, limit: usize) -> Result<Vec<BasicEvent>, String> {
+    let mut probe = File::open(path).map_err(|e| format!("open {path}: {e}"))?;
+    let mut magic = [0u8; 4];
+    probe.read_exact(&mut magic).map_err(|e| format!("read {path}: {e}"))?;
+    drop(probe);
+    if magic == [0x0a, 0x0d, 0x0d, 0x0a] {
+        return read_events_pcapng(path, limit);
+    }
     let file = File::open(path).map_err(|e| format!("open {path}: {e}"))?;
     let mut reader = PcapReader::new(file).map_err(|e| format!("pcap header: {e}"))?;
     let mut out = Vec::new();
@@ -164,6 +173,28 @@ fn read_events(path: &str, limit: usize) -> Result<Vec<BasicEvent>, String> {
         }
         let ts = packet.timestamp().as_secs_f64();
         out.push(parse_frame(id, ts, packet.data()));
+    }
+    Ok(out)
+}
+
+fn read_events_pcapng(path: &str, limit: usize) -> Result<Vec<BasicEvent>, String> {
+    let file = File::open(path).map_err(|e| format!("open {path}: {e}"))?;
+    let mut reader = PcapNgReader::new(file).map_err(|e| format!("pcapng header: {e}"))?;
+    let mut out = Vec::new();
+    let mut id = 0u64;
+    while let Some(block) = reader.next_block() {
+        let (block, _state) = block.map_err(|e| format!("pcapng block: {e}"))?;
+        let (ts, data) = match block {
+            Block::EnhancedPacket(packet) => (packet.timestamp.as_secs_f64(), packet.data),
+            Block::Packet(packet) => (packet.timestamp.as_secs_f64(), packet.data),
+            Block::SimplePacket(packet) => (0.0, packet.data),
+            _ => continue,
+        };
+        id += 1;
+        if limit > 0 && id > limit as u64 {
+            break;
+        }
+        out.push(parse_frame(id, ts, &data));
     }
     Ok(out)
 }
@@ -257,5 +288,46 @@ mod tests {
         assert_eq!(ev.id, 9);
         assert_eq!(ev.protocol, "OTHER");
         assert_eq!(ev.size, 12);
+    }
+
+    #[test]
+    fn parses_pcapng_file() {
+        use std::borrow::Cow;
+        use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketBlock;
+        use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionBlock;
+        use pcap_file::pcapng::PcapNgWriter;
+        use pcap_file::DataLink;
+
+        let events = read_events(&demo_pcap(), 1).expect("demo pcap parses");
+        let raw = hex_decode(&events[0].raw_hex);
+        let path = std::env::temp_dir().join(format!("wirepulse-test-{}.pcapng", std::process::id()));
+        {
+            let file = File::create(&path).expect("temp pcapng");
+            let mut writer = PcapNgWriter::new(file).expect("pcapng writer");
+            let interface = InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 0xFFFF,
+                options: vec![],
+            };
+            writer.write_pcapng_block(interface).expect("interface block");
+            let mut packet = EnhancedPacketBlock::default();
+            packet.original_len = raw.len() as u32;
+            packet.data = Cow::Borrowed(&raw);
+            writer.write_pcapng_block(packet).expect("packet block");
+        }
+        let parsed = read_events(path.to_str().unwrap(), 0).expect("pcapng parses");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].protocol, "HTTP");
+        assert_eq!(parsed[0].dport, Some(80));
+    }
+
+    fn hex_decode(text: &str) -> Vec<u8> {
+        let bytes = text.as_bytes();
+        (0..bytes.len()).step_by(2).map(|i| {
+            let hi = (bytes[i] as char).to_digit(16).unwrap() as u8;
+            let lo = (bytes[i + 1] as char).to_digit(16).unwrap() as u8;
+            (hi << 4) | lo
+        }).collect()
     }
 }

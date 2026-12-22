@@ -8,6 +8,8 @@ import os
 import platform
 import re
 import shutil
+import subprocess
+import threading
 
 _UPROBE_LINE = re.compile(
     r'^TLS_(READ|WRITE)\s+pid=(\d+)\s+comm=(\S+)\s+len=(\d+)\s+preview=(.*)$'
@@ -71,3 +73,83 @@ def parse_uprobe_line(line):
         'length': int(length),
         'preview': preview[:160],
     }
+
+class TlsUprobeRunner:
+    """Optional bpftrace runner for the generated OpenSSL TLS uprobe script.
+
+    Execution is intentionally explicit/opt-in: the runner only starts when called
+    directly (or by an operator wrapper), and emits parsed metadata lines via
+    ``on_event``. It never stores raw TLS payloads beyond the short preview field.
+    """
+
+    def __init__(self, libssl_path=None, bpftrace=None):
+        caps = detect_ebpf_capabilities()
+        self.libssl_path = libssl_path or (caps.get('libssl_candidates') or [None])[0]
+        self.bpftrace = bpftrace or caps.get('bpftrace')
+        self.proc = None
+        self._thread = None
+        self._lock = threading.Lock()
+        self.events = 0
+
+    def build_command(self):
+        return [self.bpftrace or 'bpftrace', '-e', generate_tls_uprobe_script(self.libssl_path)]
+
+    def start(self, on_event=None):
+        if not self.bpftrace:
+            raise RuntimeError('bpftrace is not installed')
+        if not self.libssl_path or not os.path.isfile(self.libssl_path):
+            raise RuntimeError('libssl shared library not found for TLS uprobe')
+        with self._lock:
+            if self.proc is not None and self.proc.poll() is None:
+                return self.proc.pid
+            self.proc = subprocess.Popen(
+                self.build_command(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, errors='replace',
+            )
+            self._thread = threading.Thread(
+                target=self._read_events, args=(self.proc, on_event), daemon=True,
+                name='netmon-ebpf-uprobe',
+            )
+            self._thread.start()
+            return self.proc.pid
+
+    def _read_events(self, proc, on_event):
+        try:
+            for line in proc.stdout:
+                event = parse_uprobe_line(line)
+                if not event:
+                    continue
+                self.events += 1
+                if on_event:
+                    try:
+                        on_event(event)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        finally:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+
+    def stop(self, timeout=3):
+        with self._lock:
+            proc = self.proc
+            thread = self._thread
+            self.proc = None
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=timeout)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+
+    @property
+    def running(self):
+        return bool(self.proc is not None and self.proc.poll() is None)

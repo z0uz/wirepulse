@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-224%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-232%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -242,13 +242,13 @@ flowchart LR
 - **Export HTTP Objects + SHA-256**, **Protocol Hierarchy**, **Multi-Filter IO Graphs**, and **Sequence Flow Diagrams** — all redaction-aware.
 
 ### 3. Enterprise NDR Platform (v4.0.0)
-- **Live Threat Intelligence (`netmon/threat_feeds.py`)**: Abuse.ch Feodo Tracker, URLhaus, and SSLBL JA3 feeds with optional background refresh (`NETMON_THREAT_FEEDS=1`) and instant IOC matching. Spamhaus DROP and additional blocklists are supported through `--update-intel` / `netmon/enrich.py`.
+- **Live Threat Intelligence (`netmon/threat_feeds.py`)**: Abuse.ch Feodo Tracker, URLhaus, and SSLBL JA3 feeds with optional background refresh (`NETMON_THREAT_FEEDS=1`) and instant IOC matching. Optional ThreatFox (`NETMON_THREATFOX_AUTH_KEY`) and CISA KEV (`NETMON_CISA_KEV=1`) feeds are also supported. Spamhaus DROP and additional blocklists are supported through `--update-intel` / `netmon/enrich.py`.
 - **Active Response &amp; Containment (`netmon/respond.py`)**: block/unblock hostile IPs via `iptables`/`ip6tables`, `nftables` (INPUT + FORWARD chains), or webhook with TTL expiration, RFC1918/loopback/own-IP/gateway guards, idempotent rules, verified unblock, and dry-run (`record`) mode by default.
 - **Tamper-Evident Audit Log (`netmon/audit_log.py`)**: append-only SHA-256 hash-chained audit trail with live cryptographic verification.
 - **Incident Case Management &amp; STIX 2.1 (`netmon/cases.py`)**: structured cases (`open` / `investigating` / `resolved` / `closed`), analyst notes, IOC tracking, and 1-click **STIX 2.1 JSON** bundle export.
 - **Zeek / Suricata EVE Ingestion &amp; Rule Importer (`netmon/ingest.py`, `netmon/rule_import.py`)**: ingest Zeek JSON and Suricata EVE logs via API, and import community **Sigma YAML** or **Suricata `.rules`** directly into WirePulse's detection engine.
 - **Fingerprinting &amp; Behavioral Baselines (`netmon/fingerprint.py`, `netmon/baseline.py`)**: JA3/JA4, HASSH (SSH), DHCP Option 55, HTTP/2 SETTINGS, and passive TCP OS fingerprinting (`NETMON-019`), plus per-host behavioral anomaly detection (`NETMON-020`).
-- **Multi-Sensor Fleet, Telemetry Export, eBPF Probe &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`); optionally mirror queued alerts/DNS/HTTP to ClickHouse HTTP, DuckDB (when the `duckdb` package is installed), or PostgreSQL (`netmon/storage_backends.py`); inspect Linux eBPF/BTF capability readiness and generate a bpftrace TLS uprobe script (`netmon/ebpf_probe.py`, manual execution); authenticate via OIDC SSO with JWKS signature verification and strict nonce/exp/issuer/audience checks (`netmon/oidc.py`); or run a public read-only sandbox with `--demo` (bundled capture only).
+- **Multi-Sensor Fleet, Telemetry Export, eBPF &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`); optionally mirror queued alerts/DNS/HTTP to ClickHouse HTTP, DuckDB (when the `duckdb` package is installed), or PostgreSQL (`netmon/storage_backends.py`); inspect Linux eBPF/BTF capability readiness and optionally run the bpftrace TLS uprobe runner (`netmon/ebpf_probe.py`); authenticate via OIDC SSO with JWKS signature verification, strict nonce/exp/issuer/audience checks, and file-backed shared pending state for multi-process deployments (`netmon/oidc.py`); or run a public read-only sandbox with `--demo` (bundled capture only).
 
 ---
 
@@ -335,6 +335,11 @@ Every setting can come from environment variables or a YAML/JSON file (`--config
 | `NETMON_DEMO_MODE=1` | Enforce read-only public demo sandbox (raw packet/stream/tree/payload endpoints restricted). |
 | `NETMON_DETAIL_PACKETS` | Number of recent packets kept in the raw/layer detail cache (default `200`, bounded by `NETMON_UI_PACKETS`). |
 | `NETMON_THREAT_FEEDS=1` | Enable periodic Abuse.ch threat-feed refresh in the background. |
+| `NETMON_THREATFOX_AUTH_KEY` | Optional ThreatFox API key; enables the ThreatFox IOC feed when set. |
+| `NETMON_CISA_KEV=1` | Enable the CISA Known Exploited Vulnerabilities JSON feed. |
+| `NETMON_OIDC_STATE_FILE` | Shared OIDC pending state file (default `DATA_DIR/oidc_pending.json`; empty string = memory-only). |
+| `NETMON_AUDIT_ANCHOR_FILE` | Optional external audit-chain anchor file path (detects DB chain recomputation). |
+| `NETMON_LLM_MAX_CONCURRENCY` | Max concurrent LLM requests/streams (default `2`). |
 | `NETMON_STORAGE_BACKEND=sqlite\|clickhouse\|duckdb\|postgres` | Optional external telemetry mirror for queued alerts/DNS/HTTP. |
 | `NETMON_DATA_DIR` | Data folder (`~/.local/share/netmon`): DB, reports, custom rules, keys. |
 | `NETMON_TLS_KEYLOG_FILE` | Path to an `SSLKEYLOGFILE` for `tshark` TLS decryption. |
@@ -407,8 +412,8 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 **Requirements:** Python 3.10–3.13.
 
 ```bash
-pip install -r requirements-dev.txt
-python3 -m pytest -q                                                          # 224 tests
+pip install -r requirements-dev.txt   # pinned alternative: pip install -r requirements.lock
+python3 -m pytest -q                                                          # 232 tests
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 ```
@@ -448,7 +453,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (224 tests across Python 3.10–3.13)
+tests/                       pytest suite (232 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

@@ -6,6 +6,7 @@ state/nonce CSRF protection, JWKS signature verification, and strict ID-token
 claim validation before issuing a signed WirePulse session cookie.
 """
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -15,6 +16,11 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None
 
 
 def _b64url(data):
@@ -224,11 +230,65 @@ def verify_jwt_claims(claims, expected_issuer, expected_aud, expected_nonce=None
 
 
 class OIDCClient:
-    def __init__(self):
+    def __init__(self, state_path=None):
         self._lock = threading.Lock()
         self._pending = {}
         self._discovery_cache = None
         self._jwks_cache = None
+        if state_path is None:
+            state_path = os.environ.get('NETMON_OIDC_STATE_FILE')
+            if not state_path:
+                try:
+                    from netmon import config
+                    state_path = os.path.join(config.DATA_DIR, 'oidc_pending.json')
+                except Exception:
+                    state_path = ''
+        # Pass an empty string to force process-memory-only state (e.g. tests/embedded use).
+        self.state_path = state_path or ''
+
+    @contextlib.contextmanager
+    def _file_lock(self):
+        if not self.state_path:
+            yield
+            return
+        os.makedirs(os.path.dirname(os.path.abspath(self.state_path)), exist_ok=True)
+        lock_path = self.state_path + '.lock'
+        fh = open(lock_path, 'a+', encoding='utf-8')
+        try:
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            fh.close()
+
+    def _read_state(self):
+        if not self.state_path or not os.path.isfile(self.state_path):
+            return {}
+        try:
+            with open(self.state_path, 'r', encoding='utf-8') as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_state(self, data):
+        if not self.state_path:
+            return
+        directory = os.path.dirname(os.path.abspath(self.state_path))
+        os.makedirs(directory, exist_ok=True)
+        tmp = f'{self.state_path}.{os.getpid()}.{threading.get_ident()}.tmp'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, self.state_path)
 
     @property
     def issuer(self):
@@ -304,13 +364,19 @@ class OIDCClient:
         nonce = secrets.token_urlsafe(24)
         verifier = secrets.token_urlsafe(48)
         challenge = _b64url(hashlib.sha256(verifier.encode('ascii')).digest())
-        with self._lock:
+        with self._lock, self._file_lock():
             now = time.time()
-            self._pending = {k: v for k, v in self._pending.items() if now - v['ts'] < 600}
-            self._pending[state] = {
+            if self.state_path:
+                stored = self._read_state()
+                stored = {k: v for k, v in stored.items() if isinstance(v, dict) and now - v.get('ts', 0) < 600}
+            else:
+                stored = {k: v for k, v in self._pending.items() if now - v.get('ts', 0) < 600}
+            stored[state] = {
                 'verifier': verifier, 'nonce': nonce,
                 'redirect_uri': redirect_uri, 'next': next_path, 'ts': now,
             }
+            self._write_state(stored)
+            self._pending = stored
         params = urllib.parse.urlencode({
             'response_type': 'code',
             'client_id': self.client_id,
@@ -324,8 +390,17 @@ class OIDCClient:
         return f'{auth_ep}?{params}', state
 
     def complete_login(self, code, state, fetcher=None, token_exchanger=None):
-        with self._lock:
-            pending = self._pending.pop(state, None)
+        with self._lock, self._file_lock():
+            if self.state_path:
+                stored = self._read_state()
+                pending = stored.pop(state, None)
+                if pending is not None:
+                    self._write_state(stored)
+                else:
+                    pending = self._pending.pop(state, None)
+                self._pending = stored
+            else:
+                pending = self._pending.pop(state, None)
         if not pending or time.time() - pending['ts'] > 600:
             raise ValueError('invalid or expired OIDC state')
         doc = self.discover(fetcher=fetcher)

@@ -14,6 +14,7 @@ Configure with environment variables (or the ``llm:`` section of netmon.yaml):
 import json
 import logging
 import os
+import threading
 
 import requests
 
@@ -39,6 +40,11 @@ API_KEY_ENV = {
     'anthropic': ('ANTHROPIC_API_KEY',),
     'gemini': ('GEMINI_API_KEY', 'GOOGLE_API_KEY'),
 }
+try:
+    LLM_MAX_CONCURRENCY = max(1, int(os.environ.get('NETMON_LLM_MAX_CONCURRENCY', '2')))
+except ValueError:
+    LLM_MAX_CONCURRENCY = 2
+LLM_SEM = threading.BoundedSemaphore(LLM_MAX_CONCURRENCY)
 
 
 class LLMError(Exception):
@@ -199,6 +205,7 @@ class LLMClient:
             'models': models,
             'error': error,
             'stats': dict(self.stats),
+            'max_concurrency': LLM_MAX_CONCURRENCY,
         }
 
     # ------------------------------------------------------------------ chat API
@@ -208,16 +215,17 @@ class LLMClient:
             return self.stream_chat(messages, temperature=temperature, max_tokens=max_tokens)
         self.stats['calls'] += 1
         try:
-            if self.provider == 'ollama':
-                text = self._ollama(messages, temperature, max_tokens)
-            elif self.provider == 'openai':
-                text = self._openai(messages, temperature, max_tokens)
-            elif self.provider == 'anthropic':
-                text = self._anthropic(messages, temperature, max_tokens)
-            elif self.provider == 'gemini':
-                text = self._gemini(messages, temperature, max_tokens)
-            else:  # pragma: no cover - guarded by _resolve_provider
-                raise LLMError(f'unknown provider {self.provider!r}')
+            with LLM_SEM:
+                if self.provider == 'ollama':
+                    text = self._ollama(messages, temperature, max_tokens)
+                elif self.provider == 'openai':
+                    text = self._openai(messages, temperature, max_tokens)
+                elif self.provider == 'anthropic':
+                    text = self._anthropic(messages, temperature, max_tokens)
+                elif self.provider == 'gemini':
+                    text = self._gemini(messages, temperature, max_tokens)
+                else:  # pragma: no cover - guarded by _resolve_provider
+                    raise LLMError(f'unknown provider {self.provider!r}')
         except LLMError:
             self.stats['errors'] += 1
             raise
@@ -232,16 +240,17 @@ class LLMClient:
         self.stats['calls'] += 1
         self.stats['streams'] += 1
         try:
-            if self.provider == 'ollama':
-                yield from self._ollama_stream(messages, temperature, max_tokens)
-            elif self.provider == 'openai':
-                yield from self._openai_stream(messages, temperature, max_tokens)
-            elif self.provider == 'anthropic':
-                yield from self._anthropic_stream(messages, temperature, max_tokens)
-            elif self.provider == 'gemini':
-                yield from self._gemini_stream(messages, temperature, max_tokens)
-            else:  # pragma: no cover
-                raise LLMError(f'unknown provider {self.provider!r}')
+            with LLM_SEM:
+                if self.provider == 'ollama':
+                    yield from self._ollama_stream(messages, temperature, max_tokens)
+                elif self.provider == 'openai':
+                    yield from self._openai_stream(messages, temperature, max_tokens)
+                elif self.provider == 'anthropic':
+                    yield from self._anthropic_stream(messages, temperature, max_tokens)
+                elif self.provider == 'gemini':
+                    yield from self._gemini_stream(messages, temperature, max_tokens)
+                else:  # pragma: no cover
+                    raise LLMError(f'unknown provider {self.provider!r}')
         except LLMError:
             self.stats['errors'] += 1
             raise

@@ -43,8 +43,11 @@ def _compute_hash(ts, actor, role, action, target, detail, remote_ip, prev_hash)
 
 
 class AuditLog:
-    def __init__(self, path=None):
+    def __init__(self, path=None, anchor_path=None):
         self.path = path or os.path.join(config.DATA_DIR, 'audit_log.db')
+        if anchor_path is None:
+            anchor_path = os.environ.get('NETMON_AUDIT_ANCHOR_FILE', '').strip()
+        self.anchor_path = anchor_path or None
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self._lock = threading.Lock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
@@ -83,7 +86,7 @@ class AuditLog:
                 (ts, actor, role, action, target, detail, remote_ip, prev_hash, entry_hash),
             )
             self.db.commit()
-            return {
+            entry = {
                 'id': cur.lastrowid,
                 'ts': ts,
                 'actor': actor,
@@ -95,6 +98,25 @@ class AuditLog:
                 'prev_hash': prev_hash,
                 'entry_hash': entry_hash,
             }
+        self._write_anchor(entry)
+        return entry
+
+    def _write_anchor(self, entry):
+        """Optionally persist the latest chain tip outside the DB (external anchor file)."""
+        if not self.anchor_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(self.anchor_path)), exist_ok=True)
+            tmp = f'{self.anchor_path}.{os.getpid()}.tmp'
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                json.dump({'id': entry['id'], 'entry_hash': entry['entry_hash'], 'ts': entry['ts']}, fh)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, self.anchor_path)
+        except OSError:
+            pass
 
     def query(self, limit=100, action=None, q=None):
         limit = max(1, min(int(limit or 100), 1000))
@@ -133,6 +155,17 @@ class AuditLog:
             if computed != entry_hash:
                 return {'valid': False, 'checked': len(rows), 'broken_id': rid}
             expected_prev = entry_hash
+        if self.anchor_path and os.path.isfile(self.anchor_path):
+            try:
+                with open(self.anchor_path, 'r', encoding='utf-8') as fh:
+                    anchor = json.load(fh)
+                anchor_id = int(anchor.get('id'))
+                anchor_hash = str(anchor.get('entry_hash') or '')
+            except (OSError, ValueError, TypeError):
+                return {'valid': False, 'checked': len(rows), 'broken_id': None}
+            by_id = {r[0]: r[9] for r in rows}
+            if by_id.get(anchor_id) != anchor_hash:
+                return {'valid': False, 'checked': len(rows), 'broken_id': anchor_id}
         return {'valid': True, 'checked': len(rows), 'broken_id': None}
 
     def close(self):

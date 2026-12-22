@@ -1068,10 +1068,9 @@ class AdvancedPacketMonitor:
             if sp is not None and dp is not None:
                 tr = 'TCP' if is_tcp else ('UDP' if is_udp else '')
                 if tr:
-                    from netmon.proc_attrib import default_attributor
-                    proc = default_attributor.lookup(tr, packet_info['src_ip'], sp, packet_info['dst_ip'], dp)
-                    if proc:
-                        packet_info['process'] = proc
+                    from netmon.proc_attrib import submit_packet_attribution
+                    submit_packet_attribution(packet_info, tr, packet_info['src_ip'], sp,
+                                              packet_info['dst_ip'], dp)
 
         # Keep verbose raw frame/layer details out of the UI_PACKETS deque; store them
         # only in the much smaller bounded detail cache used by packet inspection APIs.

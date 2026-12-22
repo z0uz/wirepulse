@@ -1,7 +1,7 @@
 """Optional Rust fast packet parser (``wirepulse_core``) with Scapy fallback.
 
 The Rust extension is an MVP for the capture hot path: it parses classic PCAP
-L2-L4 headers with ``etherparse``/``pcap-file`` and returns compact event dicts.
+and PCAPNG L2-L4 headers with ``etherparse``/``pcap-file`` and returns compact event dicts.
 If the extension is missing, fails to import, or cannot parse a file (e.g.
 pcapng or a non-Ethernet link type), callers transparently fall back to Scapy.
 """
@@ -37,7 +37,7 @@ def _parse_scapy_basic(path, limit=0):
     from scapy.all import ARP, Ether, ICMP, IP, IPv6, PcapReader, Raw, TCP, UDP
 
     events = []
-    with PcapReader(path) as reader:
+    with PcapReader(str(path)) as reader:
         for idx, pkt in enumerate(reader, 1):
             if limit and idx > limit:
                 break

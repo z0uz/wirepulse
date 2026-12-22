@@ -4,6 +4,7 @@ Feeds are cached on disk under ``DATA_DIR/threat_feeds.json`` and refreshed in t
 when enabled (``NETMON_THREAT_FEEDS=1``) or on demand via ``POST /api/threat-intel/refresh``.
 All lookups are O(1) in-memory dictionary checks safe to call from the capture hot path.
 """
+import ipaddress
 import json
 import logging
 import os
@@ -32,6 +33,20 @@ DEFAULT_FEEDS = {
         'url': 'https://sslbl.abuse.ch/blacklist/ja3_fingerprints.csv',
         'kind': 'ja3',
         'threat': 'SSLBL Malicious JA3 Fingerprint',
+    },
+}
+
+OPTIONAL_FEEDS = {
+    'threatfox': {
+        'url': 'https://threatfox-api.abuse.ch/api/v1/',
+        'kind': 'threatfox',
+        'threat': 'ThreatFox IOC',
+        'auth_env': 'NETMON_THREATFOX_AUTH_KEY',
+    },
+    'cisa_kev': {
+        'url': 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
+        'kind': 'cve',
+        'threat': 'CISA Known Exploited Vulnerability',
     },
 }
 
@@ -81,6 +96,73 @@ def parse_ja3_feed(text, feed_name='sslbl_ja3', threat='Malicious JA3'):
     return out
 
 
+def parse_threatfox_json(text):
+    """Parse ThreatFox ``get_ioc`` JSON into (ips, domains) dictionaries."""
+    try:
+        doc = json.loads(text or '{}')
+    except ValueError:
+        return {}, {}
+    rows = doc.get('data') if isinstance(doc, dict) else None
+    ips, domains = {}, {}
+    if not isinstance(rows, list):
+        return ips, domains
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        ioc = str(row.get('ioc') or '').strip()
+        if not ioc:
+            continue
+        threat = str(row.get('malware') or row.get('threat_type') or 'ThreatFox IOC')[:120]
+        ioc_type = str(row.get('ioc_type') or '').lower()
+        if ioc_type.startswith('ip'):
+            token = ioc
+            if token.startswith('[') and ']' in token:
+                token = token[1:token.index(']')]
+            elif token.count(':') == 1 and '.' in token:
+                token = token.split(':', 1)[0]
+            try:
+                ipaddress.ip_address(token)
+            except ValueError:
+                continue
+            ips[token] = {'feed': 'threatfox', 'threat': threat, 'kind': 'ip'}
+        elif ioc_type in ('domain', 'hostname') or (ioc_type in ('url', 'uri')):
+            host = ioc
+            if ioc_type in ('url', 'uri'):
+                from urllib.parse import urlparse
+                host = urlparse(ioc if '://' in ioc else 'http://' + ioc).hostname or ''
+            host = host.strip().lower().rstrip('.')
+            if host and '.' in host and len(host) <= 253:
+                domains[host] = {'feed': 'threatfox', 'threat': threat, 'kind': 'domain'}
+    return ips, domains
+
+
+def parse_cisa_kev_json(text):
+    """Parse CISA KEV JSON into cve_id -> metadata."""
+    try:
+        doc = json.loads(text or '{}')
+    except ValueError:
+        return {}
+    rows = doc.get('vulnerabilities') if isinstance(doc, dict) else None
+    out = {}
+    if not isinstance(rows, list):
+        return out
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        cve = str(row.get('cveID') or '').strip().upper()
+        if not cve.startswith('CVE-'):
+            continue
+        out[cve] = {
+            'feed': 'cisa_kev', 'cve': cve, 'kind': 'cve',
+            'vendor': str(row.get('vendorProject') or '')[:120],
+            'product': str(row.get('product') or '')[:120],
+            'name': str(row.get('vulnerabilityName') or '')[:200],
+            'date_added': str(row.get('dateAdded') or '')[:32],
+            'ransomware': str(row.get('knownRansomwareCampaignUse') or '')[:32],
+        }
+    return out
+
+
 def _fetch_text(url, timeout=12, max_bytes=4 * 1024 * 1024):
     parsed = urlparse(url)
     if parsed.scheme not in ('https', 'http'):
@@ -91,14 +173,36 @@ def _fetch_text(url, timeout=12, max_bytes=4 * 1024 * 1024):
     return data.decode('utf-8', errors='replace')
 
 
+def _fetch_threatfox(url, auth_key, timeout=12, max_bytes=4 * 1024 * 1024):
+    if not auth_key:
+        raise ValueError('NETMON_THREATFOX_AUTH_KEY is not configured')
+    body = json.dumps({'query': 'get_ioc', 'auth_key': auth_key}).encode('utf-8')
+    req = urllib.request.Request(
+        url, data=body,
+        headers={'User-Agent': USER_AGENT, 'Content-Type': 'application/json'},
+        method='POST',
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes)
+    return data.decode('utf-8', errors='replace')
+
+
 class ThreatIntelManager:
     def __init__(self, cache_path=None, feeds=None):
         self.cache_path = cache_path or os.path.join(config.DATA_DIR, 'threat_feeds.json')
-        self.feeds = dict(feeds or DEFAULT_FEEDS)
+        if feeds is not None:
+            self.feeds = dict(feeds)
+        else:
+            self.feeds = dict(DEFAULT_FEEDS)
+            if os.environ.get('NETMON_THREATFOX_AUTH_KEY', '').strip():
+                self.feeds['threatfox'] = dict(OPTIONAL_FEEDS['threatfox'])
+            if os.environ.get('NETMON_CISA_KEV', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+                self.feeds['cisa_kev'] = dict(OPTIONAL_FEEDS['cisa_kev'])
         self._lock = threading.RLock()
         self.ips = {}
         self.domains = {}
         self.ja3s = {}
+        self.cves = {}
         self.feed_status = {}
         self.last_refresh = None
         self._timer_stop = threading.Event()
@@ -114,6 +218,7 @@ class ThreatIntelManager:
                 self.ips = data.get('ips') or {}
                 self.domains = data.get('domains') or {}
                 self.ja3s = data.get('ja3s') or {}
+                self.cves = data.get('cves') or {}
                 self.feed_status = data.get('feed_status') or {}
                 self.last_refresh = data.get('last_refresh')
         except (OSError, ValueError) as exc:
@@ -130,6 +235,7 @@ class ThreatIntelManager:
                     'ips': self.ips,
                     'domains': self.domains,
                     'ja3s': self.ja3s,
+                    'cves': self.cves,
                 }
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(payload, f)
@@ -154,6 +260,8 @@ class ThreatIntelManager:
                 self.domains[ind.lower().rstrip('.')] = {'feed': feed, 'threat': threat, 'kind': 'domain'}
             elif kind == 'ja3':
                 self.ja3s[ind.lower()] = {'feed': feed, 'threat': threat, 'kind': 'ja3'}
+            elif kind == 'cve':
+                self.cves[ind.upper()] = {'feed': feed, 'cve': ind.upper(), 'threat': threat, 'kind': 'cve'}
             else:
                 return False
         return True
@@ -161,28 +269,46 @@ class ThreatIntelManager:
     def refresh(self, fetcher=None, timeout=12):
         """Download and merge all configured feeds. Returns per-feed summary."""
         fetch = fetcher or (lambda url: _fetch_text(url, timeout=timeout))
-        new_ips, new_domains, new_ja3s = {}, {}, {}
+        new_ips, new_domains, new_ja3s, new_cves = {}, {}, {}, {}
         statuses = {}
         for name, spec in self.feeds.items():
             kind = spec.get('kind', 'ip')
             threat = spec.get('threat', name)
             try:
-                text = fetch(spec['url'])
-                if kind == 'ip':
-                    parsed = parse_ip_feed(text, name, threat)
-                    new_ips.update(parsed)
-                elif kind == 'domain':
-                    parsed = parse_domain_feed(text, name, threat)
-                    new_domains.update(parsed)
-                elif kind == 'ja3':
-                    parsed = parse_ja3_feed(text, name, threat)
-                    new_ja3s.update(parsed)
+                if kind == 'threatfox':
+                    if fetcher:
+                        text = fetch(spec['url'])
+                    else:
+                        auth_key = os.environ.get(spec.get('auth_env') or 'NETMON_THREATFOX_AUTH_KEY', '')
+                        text = _fetch_threatfox(spec['url'], auth_key, timeout=timeout)
+                    parsed_ips, parsed_domains = parse_threatfox_json(text)
+                    new_ips.update(parsed_ips)
+                    new_domains.update(parsed_domains)
+                    count = len(parsed_ips) + len(parsed_domains)
                 else:
-                    parsed = {}
+                    text = fetch(spec['url'])
+                    if kind == 'ip':
+                        parsed = parse_ip_feed(text, name, threat)
+                        new_ips.update(parsed)
+                        count = len(parsed)
+                    elif kind == 'domain':
+                        parsed = parse_domain_feed(text, name, threat)
+                        new_domains.update(parsed)
+                        count = len(parsed)
+                    elif kind == 'ja3':
+                        parsed = parse_ja3_feed(text, name, threat)
+                        new_ja3s.update(parsed)
+                        count = len(parsed)
+                    elif kind == 'cve':
+                        parsed = parse_cisa_kev_json(text)
+                        new_cves.update(parsed)
+                        count = len(parsed)
+                    else:
+                        count = 0
                 statuses[name] = {
                     'ok': True,
                     'kind': kind,
-                    'count': len(parsed),
+                    'count': count,
                     'updated_at': datetime.now(timezone.utc).isoformat(),
                 }
             except Exception as exc:
@@ -204,12 +330,21 @@ class ThreatIntelManager:
             for ja3, meta in list(self.ja3s.items()):
                 if meta.get('feed') == 'custom':
                     new_ja3s[ja3] = meta
-            if new_ips or any(s.get('ok') and s.get('kind') == 'ip' for s in statuses.values()):
+            for cve, meta in list(self.cves.items()):
+                if meta.get('feed') == 'custom':
+                    new_cves[cve] = meta
+            ip_ok = any(s.get('ok') and s.get('kind') in ('ip', 'threatfox') for s in statuses.values())
+            domain_ok = any(s.get('ok') and s.get('kind') in ('domain', 'threatfox') for s in statuses.values())
+            ja3_ok = any(s.get('ok') and s.get('kind') == 'ja3' for s in statuses.values())
+            cve_ok = any(s.get('ok') and s.get('kind') == 'cve' for s in statuses.values())
+            if new_ips or ip_ok:
                 self.ips = new_ips
-            if new_domains or any(s.get('ok') and s.get('kind') == 'domain' for s in statuses.values()):
+            if new_domains or domain_ok:
                 self.domains = new_domains
-            if new_ja3s or any(s.get('ok') and s.get('kind') == 'ja3' for s in statuses.values()):
+            if new_ja3s or ja3_ok:
                 self.ja3s = new_ja3s
+            if new_cves or cve_ok:
+                self.cves = new_cves
             self.feed_status = statuses
             self.last_refresh = datetime.now(timezone.utc).isoformat()
         self._save_cache()
@@ -247,6 +382,14 @@ class ThreatIntelManager:
             hit = self.ja3s.get(key)
             return {'indicator': key, **hit} if hit else None
 
+    def match_cve(self, cve):
+        if not cve:
+            return None
+        key = str(cve).strip().upper()
+        with self._lock:
+            hit = self.cves.get(key)
+            return {'indicator': key, **hit} if hit else None
+
     def status(self):
         with self._lock:
             return {
@@ -255,7 +398,8 @@ class ThreatIntelManager:
                     'ips': len(self.ips),
                     'domains': len(self.domains),
                     'ja3s': len(self.ja3s),
-                    'total': len(self.ips) + len(self.domains) + len(self.ja3s),
+                    'cves': len(self.cves),
+                    'total': len(self.ips) + len(self.domains) + len(self.ja3s) + len(self.cves),
                 },
                 'feeds': dict(self.feed_status),
             }
