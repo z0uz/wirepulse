@@ -18,10 +18,10 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, cases, config, detections,
-                    diagnostics, dissect, display_filter, ebpf_probe, enrich, events, fleet, flight_recorder, incident,
-                    ingest, metrics, notify, oidc, pcap_analyzer, pcap_diff, proc_attrib, respond, rule_import,
-                    storage_backends, store, threat_feeds, workbench)
+from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, carver, cases, config,
+                    detections, diagnostics, dissect, display_filter, ebpf_probe, enrich, eta, events, fleet,
+                    flight_recorder, incident, ingest, metrics, notify, oidc, pcap_analyzer, pcap_diff, proc_attrib,
+                    respond, rule_import, storage_backends, store, threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -2263,6 +2263,61 @@ def api_recorder_delete(filename):
         return jsonify({'error': 'snapshot not found'}), 404
     _audit('flight_recorder.delete', filename)
     return jsonify({'deleted': True, 'filename': filename})
+
+
+# ------------------------------------------------------------------ Live BPF Capture Profiles
+_active_capture_profile = {'name': 'full', 'bpf': config.BPF or ''}
+
+
+@app.route('/api/capture/profiles')
+def api_capture_profiles():
+    return jsonify({
+        'active': _active_capture_profile['name'],
+        'bpf': config.BPF or _active_capture_profile['bpf'],
+        'profiles': flight_recorder.CAPTURE_PROFILES,
+    })
+
+
+@app.route('/api/capture/profile', methods=['POST'])
+def api_capture_profile_set():
+    body = _json_body()
+    name = str(body.get('profile') or '').strip().lower()
+    if name in flight_recorder.CAPTURE_PROFILES:
+        bpf = flight_recorder.CAPTURE_PROFILES[name]['bpf']
+    elif name == 'custom':
+        bpf = str(body.get('bpf') or '').strip()[:300]
+    else:
+        return jsonify({'error': f'unknown capture profile: {name!r}'}), 400
+    _active_capture_profile['name'] = name
+    _active_capture_profile['bpf'] = bpf
+    config.BPF = bpf
+    _audit('capture.profile', name, {'bpf': bpf})
+    return jsonify({'active': name, 'bpf': bpf, 'note': 'Profile saved (takes effect on next live interface capture start)'})
+
+
+# ------------------------------------------------------------------ Multi-Protocol File Carver & Malware Triage
+@app.route('/api/carver/objects')
+def api_carver_objects():
+    limit = _int_value(request.args.get('limit'), 60, minimum=1, maximum=200)
+    return jsonify(carver.carve_live_artifacts(limit=limit))
+
+
+@app.route('/api/carver/lookup', methods=['POST'])
+def api_carver_lookup():
+    body = _json_body()
+    sha = str(body.get('sha256') or '').strip()
+    try:
+        res = carver.lookup_hash(sha)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    _audit('carver.lookup', sha[:16], {'malicious': res.get('malicious')})
+    return jsonify(res)
+
+
+# ------------------------------------------------------------------ Encrypted Traffic Analysis (ETA - No Decryption)
+@app.route('/api/eta/report')
+def api_eta_report():
+    return jsonify(eta.analyze_encrypted_traffic())
 
 
 # ------------------------------------------------------------------ MITRE ATT&CK Coverage Matrix

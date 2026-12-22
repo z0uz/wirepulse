@@ -20,6 +20,34 @@ from netmon.state import monitor_data
 SEVERITY_ORDER = {'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
 _SAFE_RE = re.compile(r'[^A-Za-z0-9._-]+')
 
+CAPTURE_PROFILES = {
+    'full': {
+        'label': 'Full Wire Capture',
+        'bpf': '',
+        'description': 'Capture all packets without BPF filtering.',
+    },
+    'web_dns': {
+        'label': 'Web & DNS',
+        'bpf': 'tcp port 80 or tcp port 443 or tcp port 8080 or udp port 53 or tcp port 53',
+        'description': 'Focus on HTTP, HTTPS/TLS, and DNS traffic.',
+    },
+    'lateral': {
+        'label': 'Lateral Movement (SMB/SSH/RDP/WinRM)',
+        'bpf': 'tcp port 22 or tcp port 139 or tcp port 445 or tcp port 3389 or tcp port 5985 or tcp port 5986',
+        'description': 'Monitor east-west administrative and file-sharing protocols.',
+    },
+    'cleartext': {
+        'label': 'Cleartext Credential Audit',
+        'bpf': 'tcp port 21 or tcp port 23 or tcp port 25 or tcp port 80 or tcp port 110 or tcp port 143 or udp port 161 or tcp port 389',
+        'description': 'Isolate legacy unencrypted protocols prone to credential leaks.',
+    },
+    'c2_hunt': {
+        'label': 'C2 & Tunnel Hunting',
+        'bpf': 'tcp port 443 or tcp port 8443 or tcp port 853 or udp port 53 or icmp or tcp port 9001 or tcp port 9050',
+        'description': 'Target encrypted C2, DoH/DoT, Tor relays, DNS tunnels, and ICMP tunnels.',
+    },
+}
+
 
 class FlightRecorder:
     def __init__(self, evidence_dir=None, min_severity=None, cooldown_seconds=30, max_snapshots=50):

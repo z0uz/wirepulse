@@ -3151,6 +3151,34 @@
                         </div>
                         <div class="card-body" id="diagDiffContainer"><div class="empty-state">Upload one or more PCAPs in Packets → Open PCAP, then compare Live Capture or two PCAPs side by side.</div></div>
                     </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">D7</span> ENCRYPTED TRAFFIC ANALYSIS (ETA — NO DECRYPTION)</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge badge-rose" id="etaFindingsBadge">0 findings</span>
+                                <button class="icon-btn" onclick="loadEtaReport()">Refresh ETA</button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="diagEtaContainer"><div class="empty-state">Analyzing encrypted flows (beacons, SNI-vs-DNS, DoH/DoT/Tor/VPN)...</div></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">D8</span> MULTI-PROTOCOL FILE CARVER &amp; MALWARE TRIAGE</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge badge-sky" id="carverCountBadge">0 artifacts</span>
+                                <button class="icon-btn" onclick="loadCarvedArtifacts()">Carve Now</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;">
+                                Carves HTTP, FTP, SMTP, SMB (PE/ELF/PDF/ZIP), and Base64/Hex DNS-exfil payloads · Computes SHA-256, Shannon entropy &amp; heuristic/YARA hits · Hash-only MalwareBazaar/VT lookup (never uploads files).
+                            </div>
+                            <div class="table-wrap" id="diagCarverContainer"><div class="empty-state">Scanning live buffer for carved artifacts...</div></div>
+                            <div id="carverLookupResult" style="display:none;margin-top:8px;padding:8px 10px;background:#070910;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:11.5px;font-family:var(--font-mono);"></div>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- TOPOLOGY VIEW (Interactive Full-Viewport Live Cyber-Topology) -->
@@ -3582,8 +3610,16 @@
 
                     <div class="card">
                         <div class="card-header">
-                            <div class="card-title"><span class="panel-idx">A5</span> FLIGHT RECORDER (AUTO-PCAP EVIDENCE)</div>
-                            <div style="display:flex;gap:8px;align-items:center;">
+                            <div class="card-title"><span class="panel-idx">A5</span> FLIGHT RECORDER (AUTO-PCAP EVIDENCE &amp; BPF PROFILES)</div>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <select id="captureProfileSelect" style="font-size:11px;padding:3px 7px;background:var(--bg-0);border:1px solid var(--border);color:var(--text-1);border-radius:var(--radius-sm);">
+                                    <option value="full">Profile: Full Wire Capture</option>
+                                    <option value="web_dns">Profile: Web &amp; DNS</option>
+                                    <option value="lateral">Profile: Lateral (SMB/SSH/RDP)</option>
+                                    <option value="cleartext">Profile: Cleartext Audit</option>
+                                    <option value="c2_hunt">Profile: C2 &amp; Tunnel Hunt</option>
+                                </select>
+                                <button class="icon-btn" onclick="applyCaptureProfileUI()">Apply BPF</button>
                                 <span class="badge badge-sky" id="recorderCountBadge">0 snapshots</span>
                                 <button class="icon-btn primary" onclick="captureFlightSnapshotUI()">Capture Snapshot Now</button>
                             </div>
@@ -6934,7 +6970,106 @@
 
         // ---- Phase 2: Diagnostics (TLS Keylog, Expert Info, Export Objects, Hierarchy, IO Graph, Flow Diagram) ----
         async function loadDiagnostics() {
-            await Promise.all([loadKeylogStatus(), loadExpertInfo(), loadProtocolHierarchy(), loadExportObjects(), loadIOGraph(), loadFlowDiagram(), loadProcesses(), refreshDiffSelectors()]);
+            await Promise.all([loadKeylogStatus(), loadExpertInfo(), loadProtocolHierarchy(), loadExportObjects(), loadIOGraph(), loadFlowDiagram(), loadProcesses(), refreshDiffSelectors(), loadEtaReport(), loadCarvedArtifacts()]);
+        }
+
+        async function loadEtaReport() {
+            const el = document.getElementById('diagEtaContainer');
+            const badge = document.getElementById('etaFindingsBadge');
+            try {
+                const r = await apiFetch('/api/eta/report');
+                if (!r.ok) return;
+                const d = await r.json();
+                if (badge) {
+                    badge.textContent = `${d.total_findings || 0} findings · ${d.encrypted_flows_analyzed || 0} enc flows`;
+                    badge.className = 'badge ' + ((d.total_findings || 0) > 0 ? 'badge-rose' : 'badge-emerald');
+                }
+                const sections = [];
+                if (d.beacons && d.beacons.length) {
+                    sections.push(`<div style="margin-bottom:10px;"><strong style="color:#fca5a5;">Suspected Encrypted C2 Beacons (${d.beacons.length})</strong>` +
+                        `<table><thead><tr><th>Flow</th><th>Packets</th><th>Mean Interval</th><th>Jitter CV</th><th>Score</th><th>Hint</th></tr></thead><tbody>` +
+                        d.beacons.map(b => `<tr><td class="mono">${escapeHtml(b.src_ip)} → ${escapeHtml(b.dst_ip)}:${b.dst_port}</td><td class="mono">${b.packets}</td><td class="mono">${b.mean_interval_s}s</td><td class="mono">${b.jitter_cv}</td><td><span class="badge badge-rose">${b.periodicity_score}%</span></td><td>${escapeHtml(b.hint)}</td></tr>`).join('') +
+                        `</tbody></table></div>`);
+                }
+                if (d.sni_mismatches && d.sni_mismatches.length) {
+                    sections.push(`<div style="margin-bottom:10px;"><strong style="color:#fcd34d;">SNI-vs-DNS Mismatches (${d.sni_mismatches.length})</strong>` +
+                        `<table><thead><tr><th>Host → Target</th><th>TLS SNI</th><th>Reason</th></tr></thead><tbody>` +
+                        d.sni_mismatches.map(m => `<tr><td class="mono">${escapeHtml(m.src_ip)} → ${escapeHtml(m.dst_ip)}:${m.dst_port}</td><td class="mono" style="color:#7dd3fc;">${escapeHtml(m.sni)}</td><td>${escapeHtml(m.reason)}</td></tr>`).join('') +
+                        `</tbody></table></div>`);
+                }
+                if (d.tunnels && d.tunnels.length) {
+                    sections.push(`<div style="margin-bottom:10px;"><strong style="color:#7dd3fc;">DoH / DoT / Tor / VPN Indicators (${d.tunnels.length})</strong>` +
+                        `<table><thead><tr><th>Type</th><th>Flow</th><th>SNI</th><th>Detail</th></tr></thead><tbody>` +
+                        d.tunnels.map(t => `<tr><td><span class="badge ${t.severity === 'high' ? 'badge-rose' : 'badge-amber'}">${escapeHtml(t.kind)}</span></td><td class="mono">${escapeHtml(t.src_ip)} → ${escapeHtml(t.dst_ip)}:${t.dst_port}</td><td class="mono">${escapeHtml(t.sni || '—')}</td><td>${escapeHtml(t.reason)}</td></tr>`).join('') +
+                        `</tbody></table></div>`);
+                }
+                if (d.size_anomalies && d.size_anomalies.length) {
+                    sections.push(`<div><strong style="color:#cbd5e1;">Uniform Encrypted Padding Anomalies (${d.size_anomalies.length})</strong>` +
+                        `<table><thead><tr><th>Flow</th><th>Packets</th><th>Mean Size</th><th>StdDev</th></tr></thead><tbody>` +
+                        d.size_anomalies.map(s => `<tr><td class="mono">${escapeHtml(s.src_ip)} → ${escapeHtml(s.dst_ip)}:${s.dst_port}</td><td class="mono">${s.packets}</td><td class="mono">${s.mean_size} B</td><td class="mono">${s.size_std}</td></tr>`).join('') +
+                        `</tbody></table></div>`);
+                }
+                el.innerHTML = sections.length ? sections.join('') : `<div class="empty-state">Analyzed ${d.encrypted_flows_analyzed || 0} encrypted flows — no beacons, SNI-vs-DNS mismatches, or covert tunnels detected.</div>`;
+            } catch (e) { /* ignore */ }
+        }
+
+        async function loadCarvedArtifacts() {
+            const el = document.getElementById('diagCarverContainer');
+            const badge = document.getElementById('carverCountBadge');
+            try {
+                const r = await apiFetch('/api/carver/objects');
+                if (!r.ok) return;
+                const d = await r.json();
+                const items = d.artifacts || [];
+                if (badge) badge.textContent = `${items.length} artifacts · YARA ${d.yara_available ? 'on' : 'heuristics'}`;
+                el.innerHTML = items.length ? `
+                    <table><thead><tr><th>Proto</th><th>File / Type</th><th>Flow</th><th>Size</th><th>Entropy</th><th>Signatures</th><th>SHA-256</th><th>Triage</th></tr></thead>
+                    <tbody>${items.map(a => `<tr>
+                        <td><span class="badge ${a.risk === 'critical' || a.risk === 'high' ? 'badge-rose' : 'badge-sky'}">${escapeHtml(a.protocol)}</span></td>
+                        <td><strong>${escapeHtml(a.filename)}</strong><div style="font-size:10px;color:var(--text-3);">${escapeHtml(a.file_type)}${a.note ? ' · ' + escapeHtml(a.note) : ''}</div></td>
+                        <td class="mono">${escapeHtml(a.src_ip)} → ${escapeHtml(a.dst_ip)}:${a.dst_port}</td>
+                        <td class="mono">${formatBytes(a.size || 0)}</td>
+                        <td class="mono" style="color:${a.packed_or_encrypted ? '#fca5a5' : 'var(--text-2)'};">${a.entropy}</td>
+                        <td>${(a.matches || []).length ? a.matches.map(m => `<span class="badge badge-rose">${escapeHtml(m.rule)}</span>`).join(' ') : '<span style="color:var(--text-3);">clean</span>'}</td>
+                        <td class="mono" style="color:var(--text-3);" title="${escapeHtml(a.sha256)}">${escapeHtml(a.sha256.slice(0, 12))}…</td>
+                        <td><button class="icon-btn" onclick="lookupCarvedHashUI('${escapeHtml(a.sha256)}')">Hash Lookup</button></td>
+                    </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No multi-protocol artifacts carved from the current packet buffer yet.</div>';
+            } catch (e) { /* ignore */ }
+        }
+
+        async function lookupCarvedHashUI(sha256) {
+            const box = document.getElementById('carverLookupResult');
+            if (box) { box.style.display = 'block'; box.textContent = `Querying MalwareBazaar / VirusTotal for SHA-256 ${sha256.slice(0, 16)}… (hash-only)`; }
+            try {
+                const r = await apiFetch('/api/carver/lookup', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sha256 })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                if (box) {
+                    const mb = (d.sources || {}).malwarebazaar || {};
+                    const vt = (d.sources || {}).virustotal;
+                    box.innerHTML = `<span style="color:${d.malicious ? '#ef4444' : '#34d399'};">${d.malicious ? '▲ MALICIOUS MATCH' : '✓ No known malware hit'}</span> · SHA-256 ${escapeHtml(sha256.slice(0, 16))}… · MalwareBazaar: ${escapeHtml(mb.found ? (mb.signature || 'match') : (mb.status || mb.error || 'not found'))}` +
+                        (vt ? ` · VirusTotal: ${escapeHtml(vt.found ? `${vt.malicious} malicious` : (vt.error || 'not found'))}` : '');
+                }
+            } catch (e) {
+                if (box) box.textContent = 'Lookup failed: ' + e.message;
+            }
+        }
+
+        async function applyCaptureProfileUI() {
+            const prof = document.getElementById('captureProfileSelect')?.value || 'full';
+            try {
+                const r = await apiFetch('/api/capture/profile', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ profile: prof })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                loadAuditIntel();
+                alert(`BPF Profile "${d.active}" saved.\nFilter: ${d.bpf || '(full wire)'}\n${d.note}`);
+            } catch (e) { alert('Profile update failed: ' + e.message); }
         }
 
         async function loadProcesses() {
