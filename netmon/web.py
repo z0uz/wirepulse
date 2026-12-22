@@ -19,9 +19,9 @@ from flask import Flask, Response, g, jsonify, redirect, render_template, reques
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
 from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, cases, config, detections,
-                    diagnostics, dissect, display_filter, ebpf_probe, enrich, events, fleet, incident, ingest, metrics,
-                    notify, oidc, pcap_analyzer, pcap_diff, proc_attrib, respond, rule_import, storage_backends, store,
-                    threat_feeds, workbench)
+                    diagnostics, dissect, display_filter, ebpf_probe, enrich, events, fleet, flight_recorder, incident,
+                    ingest, metrics, notify, oidc, pcap_analyzer, pcap_diff, proc_attrib, respond, rule_import,
+                    storage_backends, store, threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -2227,3 +2227,287 @@ def api_storage_status():
 def api_ebpf_status():
     caps = ebpf_probe.detect_ebpf_capabilities()
     return jsonify({**caps, 'sample_script': ebpf_probe.generate_tls_uprobe_script()})
+
+
+# ------------------------------------------------------------------ Flight Recorder (Auto-PCAP Snapshots)
+@app.route('/api/recorder/snapshots')
+def api_recorder_snapshots():
+    return jsonify(flight_recorder.recorder.status())
+
+
+@app.route('/api/recorder/snapshot', methods=['POST'])
+def api_recorder_capture():
+    body = _json_body()
+    snap = flight_recorder.recorder.capture_snapshot(
+        reason=body.get('reason') or 'manual_snapshot',
+        rule_id=body.get('rule_id') or '',
+        severity=body.get('severity') or 'info',
+        max_packets=_int_value(body.get('max_packets'), 500, minimum=1, maximum=5000),
+    )
+    if snap is None:
+        return jsonify({'error': 'no raw packets in ring buffer yet'}), 400
+    return jsonify(snap), 201
+
+
+@app.route('/api/recorder/snapshots/<filename>/download')
+def api_recorder_download(filename):
+    fpath = flight_recorder.recorder.resolve_path(filename)
+    if not fpath:
+        return jsonify({'error': 'snapshot not found'}), 404
+    return send_file(fpath, mimetype='application/vnd.tcpdump.pcap', as_attachment=True, download_name=os.path.basename(fpath))
+
+
+@app.route('/api/recorder/snapshots/<filename>', methods=['DELETE'])
+def api_recorder_delete(filename):
+    if not flight_recorder.recorder.delete_snapshot(filename):
+        return jsonify({'error': 'snapshot not found'}), 404
+    _audit('flight_recorder.delete', filename)
+    return jsonify({'deleted': True, 'filename': filename})
+
+
+# ------------------------------------------------------------------ MITRE ATT&CK Coverage Matrix
+_MITRE_TACTICS_ORDER = [
+    'Reconnaissance',
+    'Discovery',
+    'Initial Access',
+    'Lateral Movement',
+    'Credential Access',
+    'Collection',
+    'Command and Control',
+    'Exfiltration',
+    'Impact',
+]
+
+_MITRE_TECHNIQUE_META = {
+    'T1595.001': ('Active Scanning: IP Blocks', 'Reconnaissance'),
+    'T1595.002': ('Vulnerability Scanning', 'Reconnaissance'),
+    'T1046': ('Network Service Discovery', 'Discovery'),
+    'T1018': ('Remote System Discovery', 'Discovery'),
+    'T1021': ('Remote Services (Cleartext)', 'Lateral Movement'),
+    'T1021.004': ('SSH / Malicious HASSH', 'Lateral Movement'),
+    'T1552': ('Unsecured Credentials', 'Credential Access'),
+    'T1040': ('Network Sniffing / Cleartext', 'Credential Access'),
+    'T1557.002': ('ARP Cache Poisoning', 'Collection'),
+    'T1071': ('Application Layer Protocol', 'Command and Control'),
+    'T1071.001': ('Web Protocols / Malicious JA3', 'Command and Control'),
+    'T1071.004': ('DNS Tunneling / C2', 'Command and Control'),
+    'T1571': ('Non-Standard Port Beaconing', 'Command and Control'),
+    'T1572': ('Protocol Tunneling', 'Command and Control'),
+    'T1573': ('Encrypted Channel / Legacy TLS', 'Command and Control'),
+    'T1568': ('Dynamic Resolution / NXDOMAIN', 'Command and Control'),
+    'T1568.002': ('Domain Generation Algorithms', 'Command and Control'),
+    'T1095': ('Non-Application Layer (ICMP)', 'Command and Control'),
+    'T1041': ('Exfiltration Over C2 Channel', 'Exfiltration'),
+    'T1048': ('Exfiltration Over Alt Protocol', 'Exfiltration'),
+    'T1498.001': ('Direct Network Flood (RST)', 'Impact'),
+}
+
+
+@app.route('/api/mitre/matrix')
+def api_mitre_matrix():
+    """Return interactive MITRE ATT&CK coverage & live hit heatmap grouped by tactic."""
+    engine = detections.get_active_engine()
+    rules_list = engine.ruleset.rules if (engine and getattr(engine, 'ruleset', None)) else []
+    techs = {}
+    for tid, (tname, tactic) in _MITRE_TECHNIQUE_META.items():
+        techs[tid] = {
+            'id': tid, 'name': tname, 'tactic': tactic,
+            'rules': [], 'hits': 0, 'max_severity': 'none', 'hosts': set(),
+        }
+    for rule in rules_list:
+        for m in (getattr(rule, 'mitre', None) or []):
+            tid = m.get('id') if isinstance(m, dict) else str(m)
+            if not tid:
+                continue
+            if tid not in techs:
+                tname = m.get('technique', tid) if isinstance(m, dict) else tid
+                tactic = m.get('tactic', 'Command and Control') if isinstance(m, dict) else 'Command and Control'
+                techs[tid] = {
+                    'id': tid, 'name': tname, 'tactic': tactic,
+                    'rules': [], 'hits': 0, 'max_severity': 'none', 'hosts': set(),
+                }
+            if rule.id not in techs[tid]['rules']:
+                techs[tid]['rules'].append(rule.id)
+
+    sev_rank = {'none': 0, 'low': 1, 'medium': 2, 'high': 3, 'critical': 4}
+    with monitor_data['lock']:
+        live_alerts = [dict(a) for a in monitor_data['alerts']]
+    for al in live_alerts:
+        sev = str(al.get('severity') or 'low').lower()
+        for m in (al.get('mitre') or []):
+            tid = m.get('id') if isinstance(m, dict) else str(m)
+            if not tid:
+                continue
+            if tid not in techs:
+                tname = m.get('technique', tid) if isinstance(m, dict) else tid
+                tactic = m.get('tactic', 'Command and Control') if isinstance(m, dict) else 'Command and Control'
+                techs[tid] = {
+                    'id': tid, 'name': tname, 'tactic': tactic,
+                    'rules': [], 'hits': 0, 'max_severity': 'none', 'hosts': set(),
+                }
+            entry = techs[tid]
+            entry['hits'] += 1
+            if sev_rank.get(sev, 0) > sev_rank.get(entry['max_severity'], 0):
+                entry['max_severity'] = sev
+            if al.get('src'):
+                entry['hosts'].add(al['src'])
+
+    columns = []
+    for tactic in _MITRE_TACTICS_ORDER:
+        t_items = []
+        for entry in techs.values():
+            if entry['tactic'] == tactic:
+                t_items.append({
+                    'id': entry['id'],
+                    'name': entry['name'],
+                    'tactic': entry['tactic'],
+                    'rules': entry['rules'],
+                    'rule_count': len(entry['rules']),
+                    'hits': entry['hits'],
+                    'max_severity': entry['max_severity'],
+                    'hosts': sorted(entry['hosts'])[:10],
+                })
+        t_items.sort(key=lambda x: (-x['hits'], x['id']))
+        if t_items:
+            columns.append({
+                'tactic': tactic,
+                'total_hits': sum(x['hits'] for x in t_items),
+                'techniques': t_items,
+            })
+    return jsonify({
+        'columns': columns,
+        'total_techniques': len(techs),
+        'active_techniques': sum(1 for x in techs.values() if x['hits'] > 0),
+        'total_alerts': len(live_alerts),
+    })
+
+
+# ------------------------------------------------------------------ 1-Click AI Auto-Investigate -> Case Builder
+@app.route('/api/ai/investigate', methods=['POST'])
+def api_ai_investigate():
+    """Autonomously correlate an alert or host, run AI/deterministic triage, and create a Case with IOCs."""
+    import base64 as _b64
+    body = _json_body()
+    alert_uid = (body.get('alert_uid') or '').strip()
+    target_host = (body.get('host') or '').strip()
+
+    with monitor_data['lock']:
+        all_alerts = [dict(a) for a in monitor_data['alerts']]
+        all_pkts = [dict(p) for p in monitor_data['packets']]
+
+    primary = None
+    if alert_uid:
+        primary = next((a for a in all_alerts if a.get('uid') == alert_uid), None)
+    if primary is None and all_alerts:
+        sev_rank = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1}
+        primary = max(all_alerts, key=lambda a: sev_rank.get(str(a.get('severity') or 'low').lower(), 0))
+    if primary is None and not target_host:
+        return jsonify({'error': 'no alerts or host available to investigate'}), 400
+
+    focus_ip = target_host or (primary.get('src') if primary else '') or (primary.get('dst') if primary else '')
+    related_alerts = [a for a in all_alerts if not focus_ip or a.get('src') == focus_ip or a.get('dst') == focus_ip][-20:]
+    related_pkts = [
+        {
+            'id': p.get('id'), 'protocol': p.get('protocol'), 'size': p.get('size'),
+            'src_ip': p.get('src_ip'), 'dst_ip': p.get('dst_ip'),
+            'src_port': p.get('src_port'), 'dst_port': p.get('dst_port'),
+            'dns_query': p.get('dns_query'), 'tls_sni': p.get('tls_sni'),
+            'ja4': p.get('ja4'), 'hassh': p.get('hassh'), 'details': str(p.get('details') or '')[:160],
+        }
+        for p in all_pkts if not focus_ip or p.get('src_ip') == focus_ip or p.get('dst_ip') == focus_ip
+    ][-25:]
+
+    # Extract IOCs + deterministically decode any suspicious Base64 DNS labels
+    iocs = []
+    decoded_payloads = []
+    if focus_ip:
+        iocs.append(focus_ip)
+    mitre_ids = set()
+    for a in related_alerts:
+        for ip in (a.get('src'), a.get('dst')):
+            if ip and ip not in iocs:
+                iocs.append(ip)
+        for m in (a.get('mitre') or []):
+            tid = m.get('id') if isinstance(m, dict) else str(m)
+            if tid:
+                mitre_ids.add(tid)
+    for p in related_pkts:
+        dom = p.get('dns_query') or ''
+        if dom and len(dom) >= 32:
+            if dom not in iocs:
+                iocs.append(dom)
+            label = dom.split('.')[0]
+            if len(label) >= 16:
+                try:
+                    pad = '=' * (-len(label) % 4)
+                    raw = _b64.b64decode(label + pad, validate=False)
+                    txt = raw.decode('utf-8', errors='strict')
+                    if sum(32 <= ord(ch) <= 126 for ch in txt) / max(1, len(txt)) > 0.85:
+                        decoded_payloads.append({'domain': dom, 'decoded': txt[:200]})
+                except Exception:
+                    pass
+
+    sev_rank = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1}
+    top_sev = 'medium'
+    for a in related_alerts:
+        s = str(a.get('severity') or 'low').lower()
+        if sev_rank.get(s, 0) > sev_rank.get(top_sev, 0):
+            top_sev = s
+
+    # Build deterministic fallback report
+    title_base = (primary.get('title') or primary.get('type') or 'Automated Threat Investigation') if primary else f'Host Investigation: {focus_ip}'
+    det_lines = [
+        f'Automated Tier-1 Investigation for {focus_ip or "capture"} ({len(related_alerts)} correlated alerts, {len(related_pkts)} packets).',
+        f'MITRE ATT&CK techniques observed: {", ".join(sorted(mitre_ids)) or "none mapped"}.',
+        f'Extracted IOCs ({len(iocs)}): {", ".join(iocs[:12])}.',
+    ]
+    if decoded_payloads:
+        det_lines.append('Decoded DNS tunnel payloads: ' + '; '.join(f"{d['domain']} => \"{d['decoded']}\"" for d in decoded_payloads))
+    det_lines.append('Recommended action: Isolate host or apply containment block, review Flight Recorder PCAP evidence, and export STIX 2.1 bundle.')
+    report = '\n'.join(det_lines)
+    engine_used = 'deterministic'
+
+    try:
+        st = ai_analyzer.status()
+        if st.get('available'):
+            ctx_payload = {
+                'focus_host': focus_ip,
+                'severity': top_sev,
+                'mitre_techniques': sorted(mitre_ids),
+                'iocs': iocs[:15],
+                'decoded_dns_payloads': decoded_payloads,
+                'alerts': [{'rule_id': a.get('rule_id'), 'severity': a.get('severity'), 'title': a.get('title'), 'message': a.get('message')} for a in related_alerts[-10:]],
+                'sample_packets': related_pkts[-10:],
+            }
+            llm_out = ai_analyzer.chat([
+                {'role': 'system', 'content': 'You are WirePulse Autonomous Tier-1 SOC Investigator. Produce a crisp incident investigation note: 1) Kill-Chain Summary, 2) Confirmed Evidence & IOCs, 3) Recommended Containment Action. Max 200 words.'},
+                {'role': 'user', 'content': json.dumps(ctx_payload)},
+            ], temperature=0.2, max_tokens=1500).strip()
+            if llm_out:
+                report = llm_out
+                engine_used = f"{st.get('preset') or st.get('provider')}/{st.get('model')}"
+    except Exception:
+        pass
+
+    cm = cases.get_case_manager()
+    created_case = cm.create(
+        title=f'[AI] {title_base} ({focus_ip})' if focus_ip else f'[AI] {title_base}',
+        severity=top_sev,
+        summary=report[:2000],
+        hosts=[focus_ip] if focus_ip else [],
+        alert_uids=[a.get('uid') for a in related_alerts if a.get('uid')],
+        iocs=iocs[:20],
+    )
+    created_case = cm.update(
+        created_case['id'],
+        add_note=f'Auto-investigated by {engine_used}. MITRE: {", ".join(sorted(mitre_ids)) or "N/A"}.',
+    ) or created_case
+    _audit('ai.investigate', created_case['id'], {'host': focus_ip, 'engine': engine_used, 'iocs': len(iocs)})
+    return jsonify({
+        'case': created_case,
+        'engine': engine_used,
+        'report': report,
+        'iocs': iocs[:20],
+        'decoded_payloads': decoded_payloads,
+        'mitre': sorted(mitre_ids),
+    }), 201

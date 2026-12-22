@@ -11,7 +11,7 @@ import uuid
 
 from netmon.config import ALERT_COOLDOWN, MAX_CONNECTIONS, MAX_DNS_PER_IP, SCAN_PORT_THRESHOLD, SCAN_WINDOW
 from netmon.state import monitor_data
-from netmon import config, enrich, fingerprint
+from netmon import config, enrich, fingerprint, flight_recorder
 
 log = logging.getLogger('netmon.capture')
 
@@ -1162,6 +1162,7 @@ class AdvancedPacketMonitor:
                         store.enqueue('alert', alert)
                 for alert in alerts:
                     events.bus.publish('alert', alert)
+                    flight_recorder.maybe_trigger(alert)
             for leak in new_leaks:
                 events.bus.publish('secret_leak', leak)
         

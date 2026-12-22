@@ -2419,6 +2419,10 @@
                     <span>Detections</span>
                     <span class="nav-badge" id="navDetCount">0</span>
                 </div>
+                <div class="nav-item" data-view="mitre" onclick="showView('mitre');loadMitreMatrix()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                    <span>MITRE ATT&amp;CK</span>
+                </div>
                 <div class="nav-item" data-view="cases" onclick="showView('cases');loadCases()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
                     <span>Cases</span>
@@ -2661,6 +2665,12 @@
                             <div class="orb-stage">
                                 <canvas id="topologyCanvas"></canvas>
                                 <div class="orb-tooltip" id="orbTooltip"></div>
+                                <div id="theaterBar" style="position:absolute;left:8px;right:8px;bottom:24px;display:flex;align-items:center;gap:6px;padding:3px 7px;background:rgba(7,8,13,0.78);border:1px solid rgba(239,68,68,0.28);border-radius:6px;backdrop-filter:blur(6px);z-index:4;font-size:10px;">
+                                    <button type="button" id="theaterPlayBtn" onclick="toggleAttackTheater()" style="background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.55);color:#fca5a5;border-radius:4px;padding:2px 6px;font-size:10px;font-family:var(--font-mono);cursor:pointer;white-space:nowrap;">▶ Theater</button>
+                                    <button type="button" id="theaterSpeedBtn" onclick="cycleTheaterSpeed()" style="background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--text-2);border-radius:4px;padding:2px 5px;font-size:10px;font-family:var(--font-mono);cursor:pointer;">2×</button>
+                                    <input type="range" id="theaterScrub" min="0" max="100" value="0" oninput="scrubAttackTheater(this.value)" style="flex:1;min-width:45px;accent-color:#ef4444;cursor:pointer;height:4px;">
+                                    <span id="theaterTicker" class="mono" style="color:var(--text-2);max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Attack Theater ready</span>
+                                </div>
                                 <div class="orb-footer">
                                     <span id="orbScanned">scanned: 0 nodes</span>
                                     <span class="flagged" id="orbFlagged">flagged: 0</span>
@@ -3443,12 +3453,37 @@
                     </div>
                 </section>
 
+                <!-- MITRE ATT&CK COVERAGE MATRIX VIEW -->
+                <section id="view-mitre" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">M1</span> MITRE ATT&amp;CK LIVE COVERAGE MATRIX</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge badge-rose" id="mitreActiveBadge">0 active</span>
+                                <span class="badge badge-sky" id="mitreTotalBadge">0 techniques</span>
+                                <button class="icon-btn" onclick="loadMitreMatrix()">Refresh</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div style="font-size:11.5px;color:var(--text-2);margin-bottom:10px;">
+                                Live ATT&amp;CK Navigator heatmap across all loaded detection rules and active alerts. Click any technique cell to jump straight to its matching packets.
+                            </div>
+                            <div id="mitreMatrixGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;align-items:start;">
+                                <div class="empty-state">Loading MITRE ATT&amp;CK matrix...</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
                 <!-- INCIDENT CASES VIEW -->
                 <section id="view-cases" class="view">
                     <div class="card">
                         <div class="card-header">
                             <div class="card-title"><span class="panel-idx">C1</span> INCIDENT CASE LOCKER</div>
-                            <span class="badge badge-sky">STIX 2.1 · Markdown · SHA-256 Digest</span>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <button class="icon-btn primary" style="background:rgba(0,212,255,.16);border-color:#00d4ff;color:#7dd3fc;" onclick="runAIInvestigate('','')">✦ AI Auto-Investigate Top Threat</button>
+                                <span class="badge badge-sky">STIX 2.1 · Markdown · SHA-256 Digest</span>
+                            </div>
                         </div>
                         <div class="card-body">
                             <div class="controls-row">
@@ -3526,6 +3561,22 @@
                         </div>
                         <div class="card-body">
                             <div class="table-wrap" id="auditLogContainer"><div class="empty-state">Loading audit trail...</div></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">A5</span> FLIGHT RECORDER (AUTO-PCAP EVIDENCE)</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge badge-sky" id="recorderCountBadge">0 snapshots</span>
+                                <button class="icon-btn primary" onclick="captureFlightSnapshotUI()">Capture Snapshot Now</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div style="font-size:11.5px;color:var(--text-2);margin-bottom:8px;">
+                                Automatically freezes raw PCAP evidence snapshots with SHA-256 digests whenever a CRITICAL alert fires (or capture on demand).
+                            </div>
+                            <div class="table-wrap" id="recorderContainer"><div class="empty-state">No evidence snapshots recorded yet.</div></div>
                         </div>
                     </div>
                 </section>
@@ -3633,7 +3684,8 @@
             settings: ['Settings & Rules', 'Runtime configuration, detection rules, notifications and integrations'],
             tokens: ['API Tokens', 'Hashed bearer tokens for API automation and integrations'],
             cases: ['Incident Cases', 'Correlated incident case locker with STIX 2.1 and Markdown export'],
-            audit: ['Audit & Threat Intel', 'Abuse.ch IOC feeds, active host containment, rule importer, and SHA-256 audit log'],
+            mitre: ['MITRE ATT&CK Matrix', 'Interactive ATT&CK coverage and live alert heatmap across all tactics'],
+            audit: ['Audit & Threat Intel', 'Abuse.ch IOC feeds, active host containment, Flight Recorder PCAP evidence, and SHA-256 audit log'],
             fleet: ['Fleet & Scale', 'Distributed edge sensors, pluggable storage backends, behavioral baselines, and eBPF readiness']
         };
 
@@ -4385,9 +4437,31 @@
                 });
             }
 
-            // 4. Network data comets + trailing sparkle embers
+            // 4. Network data comets + trailing sparkle embers + Attack Theater shockwaves
             const comets = [];
             const embers = [];
+            const shockwaves = [];
+            window.attackTheaterFire = function(srcIp, dstIp, isThreat) {
+                if (!lastHostPts.length) return;
+                const cx = canvas.clientWidth * 0.5;
+                const cy = canvas.clientHeight * 0.5;
+                const a = lastHostPts.find(n => n.device && n.device.ip === srcIp) || lastHostPts[Math.floor(Math.random() * lastHostPts.length)];
+                let b = lastHostPts.find(n => n.device && n.device.ip === dstIp);
+                if (!b || b === a) b = lastHostPts[(lastHostPts.indexOf(a) + 1) % lastHostPts.length] || { x: cx, y: cy };
+                const mx = (a.x + b.x) * 0.5 + (cx - (a.x + b.x) * 0.5) * 0.35 + (Math.random() - 0.5) * 38;
+                const my = (a.y + b.y) * 0.5 + (cy - (a.y + b.y) * 0.5) * 0.35 + (Math.random() - 0.5) * 38;
+                comets.push({
+                    x0: a.x, y0: a.y, cpx: mx, cpy: my, x1: b.x, y1: b.y,
+                    t: 0,
+                    speed: isThreat ? 0.032 : 0.024,
+                    hot: !!isThreat,
+                    theater: true,
+                    trail: []
+                });
+                if (isThreat) {
+                    shockwaves.push({ x: b.x, y: b.y, r: 4, maxR: 46, life: 1.0 });
+                }
+            };
             function spawnComet(nodes, cx, cy) {
                 if (nodes.length < 2) return;
                 const a = nodes[Math.floor(Math.random() * nodes.length)];
@@ -4741,6 +4815,19 @@
                     ctx.arc(px, py, 10, 0, Math.PI * 2);
                     ctx.fill();
                     if (c.t >= 1) comets.splice(i, 1);
+                }
+
+                // Expanding crimson Attack Theater shockwave rings
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.r += 1.45;
+                    sw.life -= 0.028;
+                    if (sw.life <= 0 || sw.r >= sw.maxR) { shockwaves.splice(i, 1); continue; }
+                    ctx.strokeStyle = `rgba(239, 68, 68, ${(sw.life * 0.85).toFixed(2)})`;
+                    ctx.lineWidth = 2.0 * sw.life;
+                    ctx.beginPath();
+                    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+                    ctx.stroke();
                 }
 
                 // Trailing sparkle embers
@@ -6567,6 +6654,7 @@
                             <button onclick="noteAlert('${uid}')">Add note</button>
                             <button onclick="suppressAlert('${uid}')">Suppress rule</button>
                             ${a.src ? `<button onclick="blockHostPrompt('${escapeHtml(a.src)}','${escapeHtml(a.rule_id || a.title || 'Alert containment')}')">Block ${escapeHtml(a.src)}</button>` : ''}
+                            <button style="border-color:rgba(0,212,255,.5);color:#7dd3fc;" onclick="runAIInvestigate('${uid}','${escapeHtml(a.src || '')}')">✦ AI Investigate</button>
                             ${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}
                         </div>` : `<div class="det-actions">${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}<span class="badge">read-only</span></div>`;
                     return `
@@ -7355,7 +7443,236 @@
                             <td class="mono" style="color:var(--text-3);">${escapeHtml(String(e.entry_hash || '').slice(0, 12))}…</td>
                         </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No audit events recorded yet.</div>';
                 }
+                loadFlightRecorder();
             } catch (e) { /* ignore */ }
+        }
+
+        // ---- FLIGHT RECORDER (AUTO-PCAP EVIDENCE SNAPSHOTS) ----
+        async function loadFlightRecorder() {
+            try {
+                const r = await apiFetch('/api/recorder/snapshots');
+                if (!r.ok) return;
+                const d = await r.json();
+                const snaps = d.snapshots || [];
+                const badge = document.getElementById('recorderCountBadge');
+                if (badge) badge.textContent = `${snaps.length} snapshots · min ${d.min_severity || 'critical'}`;
+                const el = document.getElementById('recorderContainer');
+                if (!el) return;
+                el.innerHTML = snaps.length ? `
+                    <table><thead><tr><th>Created</th><th>Rule / Reason</th><th>Severity</th><th>Packets</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead>
+                    <tbody>${snaps.map(s => `<tr>
+                        <td class="mono">${escapeHtml(String(s.created_at || '').slice(0, 19))}</td>
+                        <td><strong>${escapeHtml(s.rule_id || 'MANUAL')}</strong> <span style="color:var(--text-2);">${escapeHtml(s.reason || '')}</span></td>
+                        <td><span class="badge ${s.severity === 'critical' || s.severity === 'high' ? 'badge-rose' : 'badge-sky'}">${escapeHtml(s.severity || 'info')}</span></td>
+                        <td class="mono">${escapeHtml(s.packet_count)}</td>
+                        <td class="mono">${formatBytes(s.size_bytes || 0)}</td>
+                        <td class="mono" style="color:var(--text-3);" title="${escapeHtml(s.sha256 || '')}">${escapeHtml(String(s.sha256 || '').slice(0, 14))}…</td>
+                        <td style="white-space:nowrap;">
+                            <a class="icon-btn" href="/api/recorder/snapshots/${encodeURIComponent(s.filename)}/download">Download .pcap</a>
+                            <button class="icon-btn" onclick="deleteFlightSnapshotUI('${escapeHtml(s.filename)}')">Delete</button>
+                        </td>
+                    </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No evidence snapshots recorded yet. Click Capture Snapshot Now or trigger a CRITICAL alert.</div>';
+            } catch (e) { /* ignore */ }
+        }
+
+        async function captureFlightSnapshotUI() {
+            try {
+                const r = await apiFetch('/api/recorder/snapshot', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason: 'manual_soc_capture', severity: 'high' })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                loadFlightRecorder();
+            } catch (e) { alert('Snapshot failed: ' + e.message); }
+        }
+
+        async function deleteFlightSnapshotUI(filename) {
+            try {
+                const r = await apiFetch(`/api/recorder/snapshots/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadFlightRecorder();
+            } catch (e) { alert('Delete failed: ' + e.message); }
+        }
+
+        // ---- INTERACTIVE MITRE ATT&CK COVERAGE MATRIX ----
+        async function loadMitreMatrix() {
+            const grid = document.getElementById('mitreMatrixGrid');
+            try {
+                const r = await apiFetch('/api/mitre/matrix');
+                if (!r.ok) return;
+                const d = await r.json();
+                const ab = document.getElementById('mitreActiveBadge');
+                const tb = document.getElementById('mitreTotalBadge');
+                if (ab) ab.textContent = `${d.active_techniques || 0} active`;
+                if (tb) tb.textContent = `${d.total_techniques || 0} techniques`;
+                const cols = d.columns || [];
+                if (!cols.length) {
+                    grid.innerHTML = '<div class="empty-state">No MITRE ATT&amp;CK mappings loaded.</div>';
+                    return;
+                }
+                grid.innerHTML = cols.map(col => `
+                    <div style="background:rgba(13,15,24,0.85);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:7px;">
+                            <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#f1f5f9;">${escapeHtml(col.tactic)}</strong>
+                            <span class="mono" style="font-size:10px;color:${col.total_hits > 0 ? '#fca5a5' : 'var(--text-3)'};">${col.total_hits}</span>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:6px;">
+                            ${col.techniques.map(t => {
+                                const hot = t.hits > 0;
+                                const bg = t.max_severity === 'critical' ? 'rgba(239,68,68,0.24)'
+                                    : t.max_severity === 'high' ? 'rgba(245,158,11,0.18)'
+                                    : t.max_severity === 'medium' ? 'rgba(0,212,255,0.14)'
+                                    : 'rgba(255,255,255,0.03)';
+                                const bd = t.max_severity === 'critical' ? '#ef4444'
+                                    : t.max_severity === 'high' ? '#f59e0b'
+                                    : t.max_severity === 'medium' ? '#00d4ff'
+                                    : 'rgba(255,255,255,0.08)';
+                                const firstHost = (t.hosts && t.hosts.length) ? t.hosts[0] : '';
+                                return `<div onclick="${firstHost ? `wsFilterAlert('${escapeHtml(firstHost)}','')` : `showView('detections');loadDetections()`}"
+                                             style="cursor:pointer;background:${bg};border:1px solid ${bd};border-radius:4px;padding:6px 7px;transition:transform .12s;"
+                                             title="${escapeHtml(t.id)} · ${escapeHtml(t.name)} · Rules: ${escapeHtml((t.rules || []).join(', '))} · Click to inspect">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                                        <span class="mono" style="font-size:10px;font-weight:700;color:${hot ? '#fff' : 'var(--text-2)'};">${escapeHtml(t.id)}</span>
+                                        <span class="mono" style="font-size:10px;color:${hot ? '#fca5a5' : 'var(--text-3)'};">${hot ? `${t.hits} hit${t.hits === 1 ? '' : 's'}` : `${t.rule_count} rule${t.rule_count === 1 ? '' : 's'}`}</span>
+                                    </div>
+                                    <div style="font-size:10.5px;color:${hot ? '#f8fafc' : 'var(--text-3)'};margin-top:2px;line-height:1.25;">${escapeHtml(t.name)}</div>
+                                </div>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                `).join('');
+            } catch (e) { /* ignore */ }
+        }
+
+        // ---- 1-CLICK AI AUTO-INVESTIGATE -> CASE BUILDER ----
+        async function runAIInvestigate(alertUid, host) {
+            const btnStatus = document.getElementById('casesContainer');
+            try {
+                showView('cases');
+                if (btnStatus) btnStatus.innerHTML = '<div class="empty-state" style="color:#7dd3fc;">✦ AI Tier-1 Investigator correlating alerts, packets, DNS payloads, and MITRE kill-chain…</div>';
+                const r = await apiFetch('/api/ai/investigate', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ alert_uid: alertUid || '', host: host || '' })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                await loadCases();
+            } catch (e) {
+                alert('AI Investigation failed: ' + e.message);
+                loadCases();
+            }
+        }
+
+        // ---- LIVE THREAT REPLAY / ATTACK THEATER (TIME-TRAVEL MOVIE MODE) ----
+        const theaterState = {
+            playing: false,
+            speedIdx: 1,
+            speeds: [1, 2, 5, 10],
+            events: [],
+            cursor: 0,
+            timer: null
+        };
+
+        async function loadTheaterTimeline() {
+            try {
+                const r = await apiFetch('/api/packets/search?limit=350');
+                const pkts = r.ok ? ((await r.json()).packets || []) : [];
+                const alrts = (lastData && Array.isArray(lastData.alerts)) ? lastData.alerts : [];
+                const alertByHost = new Map();
+                for (const a of alrts) {
+                    if (a.src) alertByHost.set(a.src, a);
+                }
+                const evs = pkts.map(p => {
+                    const al = alertByHost.get(p.src_ip);
+                    const isThreat = !!(al && (p.protocol === 'ARP' || p.dst_port === 21 || p.dst_port === 23 || p.dst_port === 25 || p.dst_port === 161 || (p.dns_query && p.dns_query.length > 30) || (p.tcp_flags && String(p.tcp_flags).includes('S'))));
+                    return {
+                        src: p.src_ip || '',
+                        dst: p.dst_ip || '',
+                        proto: p.protocol || 'PKT',
+                        threat: isThreat,
+                        label: isThreat
+                            ? `🔴 ${al.rule_id || 'ALERT'} ${p.src_ip || '?'} → ${p.dst_ip || '?'} (${p.protocol || ''})`
+                            : `${p.protocol || 'PKT'} ${p.src_ip || '?'} → ${p.dst_ip || '?'}`
+                    };
+                });
+                for (const a of alrts) {
+                    evs.push({
+                        src: a.src || '',
+                        dst: a.dst || '',
+                        proto: a.rule_id || 'ALERT',
+                        threat: true,
+                        label: `🔴 ${a.rule_id || 'ALERT'} ${a.title || a.type || ''} (${a.src || '?'} → ${a.dst || '?'})`
+                    });
+                }
+                theaterState.events = evs;
+                const scrub = document.getElementById('theaterScrub');
+                if (scrub) { scrub.max = Math.max(1, evs.length - 1); }
+            } catch (e) { /* ignore */ }
+        }
+
+        function stepAttackTheater() {
+            if (!theaterState.playing || !theaterState.events.length) return;
+            const ev = theaterState.events[theaterState.cursor % theaterState.events.length];
+            const scrub = document.getElementById('theaterScrub');
+            const ticker = document.getElementById('theaterTicker');
+            if (scrub) scrub.value = theaterState.cursor;
+            if (ticker) {
+                ticker.textContent = `[${theaterState.cursor + 1}/${theaterState.events.length}] ${ev.label}`;
+                ticker.style.color = ev.threat ? '#fca5a5' : '#7dd3fc';
+            }
+            if (typeof window.attackTheaterFire === 'function') {
+                window.attackTheaterFire(ev.src, ev.dst, ev.threat);
+            }
+            theaterState.cursor = (theaterState.cursor + 1) % theaterState.events.length;
+        }
+
+        async function toggleAttackTheater() {
+            const btn = document.getElementById('theaterPlayBtn');
+            if (theaterState.playing) {
+                theaterState.playing = false;
+                if (theaterState.timer) { clearInterval(theaterState.timer); theaterState.timer = null; }
+                if (btn) btn.textContent = '▶ Theater';
+                return;
+            }
+            if (!theaterState.events.length) await loadTheaterTimeline();
+            if (!theaterState.events.length) {
+                const tk = document.getElementById('theaterTicker');
+                if (tk) tk.textContent = 'No packets captured yet';
+                return;
+            }
+            theaterState.playing = true;
+            if (btn) btn.textContent = '⏸ Pause';
+            const spd = theaterState.speeds[theaterState.speedIdx];
+            theaterState.timer = setInterval(stepAttackTheater, Math.max(45, Math.round(450 / spd)));
+            stepAttackTheater();
+        }
+
+        function cycleTheaterSpeed() {
+            theaterState.speedIdx = (theaterState.speedIdx + 1) % theaterState.speeds.length;
+            const spd = theaterState.speeds[theaterState.speedIdx];
+            const btn = document.getElementById('theaterSpeedBtn');
+            if (btn) btn.textContent = `${spd}×`;
+            if (theaterState.playing) {
+                clearInterval(theaterState.timer);
+                theaterState.timer = setInterval(stepAttackTheater, Math.max(45, Math.round(450 / spd)));
+            }
+        }
+
+        function scrubAttackTheater(val) {
+            const idx = Math.max(0, Math.min(theaterState.events.length - 1, parseInt(val, 10) || 0));
+            theaterState.cursor = idx;
+            if (theaterState.events.length) {
+                const ev = theaterState.events[idx];
+                const ticker = document.getElementById('theaterTicker');
+                if (ticker) {
+                    ticker.textContent = `[${idx + 1}/${theaterState.events.length}] ${ev.label}`;
+                    ticker.style.color = ev.threat ? '#fca5a5' : '#7dd3fc';
+                }
+                if (typeof window.attackTheaterFire === 'function') {
+                    window.attackTheaterFire(ev.src, ev.dst, ev.threat);
+                }
+            }
         }
 
         async function refreshThreatIntelUI() {
