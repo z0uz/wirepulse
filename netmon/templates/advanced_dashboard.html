@@ -2419,6 +2419,14 @@
                     <span>Detections</span>
                     <span class="nav-badge" id="navDetCount">0</span>
                 </div>
+                <div class="nav-item" data-view="cases" onclick="showView('cases');loadCases()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                    <span>Cases</span>
+                </div>
+                <div class="nav-item" data-view="audit" onclick="showView('audit');loadAuditIntel()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span>Audit &amp; Intel</span>
+                </div>
                 <div class="nav-item" data-view="ai" onclick="showView('ai');loadAIStatus()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.2L21 10l-6.6 1.8L12 18l-2.4-6.2L3 10l6.6-1.8z"/></svg>
                     <span>AI Analyst</span>
@@ -2438,6 +2446,10 @@
                 <div class="nav-item" data-view="history" onclick="showView('history');loadHistory()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     <span>History</span>
+                </div>
+                <div class="nav-item" data-view="fleet" onclick="showView('fleet');loadFleet()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/><line x1="14.2" y1="9.8" x2="17.5" y2="6.5"/><line x1="9.8" y1="14.2" x2="6.5" y2="17.5"/><line x1="14.2" y1="14.2" x2="17.5" y2="17.5"/><line x1="9.8" y1="9.8" x2="6.5" y2="6.5"/></svg>
+                    <span>Fleet &amp; Scale</span>
                 </div>
                 <div class="nav-item" data-view="settings" onclick="showView('settings');loadSettings()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -3383,6 +3395,123 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- INCIDENT CASES VIEW -->
+                <section id="view-cases" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">C1</span> INCIDENT CASE LOCKER</div>
+                            <span class="badge badge-sky">STIX 2.1 · Markdown · SHA-256 Digest</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <input class="input" type="text" id="caseTitle" placeholder="Case title (e.g. Suspected C2 Beaconing)" size="32">
+                                <select id="caseSeverity">
+                                    <option value="critical">Critical</option>
+                                    <option value="high" selected>High</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="low">Low</option>
+                                </select>
+                                <input class="input" type="text" id="caseHosts" placeholder="Hosts (comma-separated IPs)" size="22">
+                                <input class="input" type="text" id="caseIocs" placeholder="IOCs (IPs/domains)" size="22">
+                                <button class="icon-btn primary" onclick="createCaseUI()">Create Case</button>
+                                <button class="icon-btn" onclick="loadCases()">Refresh</button>
+                            </div>
+                            <div id="casesContainer"><div class="empty-state">Loading incident cases...</div></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- AUDIT & THREAT INTEL VIEW -->
+                <section id="view-audit" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">A1</span> THREAT INTEL FEEDS (ABUSE.CH)</div>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="badge" id="tiTotalBadge">0 IOCs</span>
+                                <button class="icon-btn primary" onclick="refreshThreatIntelUI()">Sync Feeds</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="tiStatusGrid" class="settings-grid"><div class="empty-state">Loading threat intel status...</div></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">A2</span> ACTIVE CONTAINMENT / BLOCKED HOSTS</div>
+                            <span class="badge badge-rose" id="blocksBadge">0 blocked</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <input class="input" type="text" id="blockIpInput" placeholder="Target IP (e.g. 203.0.113.55)" size="24">
+                                <input class="input" type="text" id="blockReasonInput" placeholder="Reason (e.g. Port scan / C2)" size="28">
+                                <input class="input" type="number" id="blockMinsInput" value="60" style="width:86px;" title="Duration (minutes)">
+                                <button class="icon-btn primary" onclick="blockIpFromUI()">Block IP</button>
+                            </div>
+                            <div class="table-wrap" id="blocksContainer"><div class="empty-state">No hosts currently quarantined.</div></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">A3</span> SURICATA &amp; SIGMA RULE IMPORTER</div>
+                            <span class="badge badge-sky">Validate &amp; Convert</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <select id="importRuleFmt">
+                                    <option value="suricata">Suricata (.rules)</option>
+                                    <option value="sigma">Sigma (YAML)</option>
+                                </select>
+                                <button class="icon-btn primary" onclick="importRulesUI()">Parse &amp; Validate</button>
+                                <span id="importRuleStatus" style="color:var(--text-2);font-size:11px;"></span>
+                            </div>
+                            <textarea class="code-input" id="importRuleText" spellcheck="false" placeholder='alert http any any -> any 80 (msg:"ET TROJAN Suspicious Gate"; content:"/gate.php"; sid:2099001;)'></textarea>
+                            <pre id="importRulePreview" style="display:none;background:#06070a;border:1px solid var(--border);padding:10px;margin-top:8px;max-height:240px;overflow:auto;font-size:10.5px;color:#d1d5db;"></pre>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">A4</span> IMMUTABLE AUDIT LOG (SHA-256 CHAIN)</div>
+                            <span class="badge badge-emerald" id="auditChainBadge">verifying...</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-wrap" id="auditLogContainer"><div class="empty-state">Loading audit trail...</div></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- DISTRIBUTED FLEET & SCALE VIEW -->
+                <section id="view-fleet" class="view">
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">F1</span> DISTRIBUTED EDGE SENSORS</div>
+                            <span class="badge" id="fleetCountBadge">0 sensors</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-row">
+                                <input class="input" type="text" id="sensorNameInput" placeholder="Sensor name (e.g. nyc-edge-01)" size="26">
+                                <input class="input" type="text" id="sensorSiteInput" placeholder="Site / VPC (e.g. us-east)" size="20">
+                                <button class="icon-btn primary" onclick="registerSensorUI()">Register Sensor</button>
+                                <button class="icon-btn" onclick="loadFleet()">Refresh</button>
+                            </div>
+                            <div id="newSensorBox"></div>
+                            <div class="table-wrap" id="fleetSensorsContainer"><div class="empty-state">No remote edge sensors registered yet.</div></div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx">F2</span> STORAGE BACKEND, BASELINES &amp; EBPF READINESS</div>
+                            <span class="badge badge-sky">Scale &amp; Kernel Telemetry</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="settings-grid" id="scaleStatusGrid"><div class="empty-state">Loading runtime capabilities...</div></div>
+                        </div>
+                    </div>
+                </section>
             </main>
         </div>
 
@@ -3455,7 +3584,10 @@
             ai: ['AI Analyst', 'Provider-agnostic security analyst chat grounded in live capture context'],
             reports: ['Incident Reports', 'Generate Markdown, HTML or JSON incident reports from live state'],
             settings: ['Settings & Rules', 'Runtime configuration, detection rules, notifications and integrations'],
-            tokens: ['API Tokens', 'Hashed bearer tokens for API automation and integrations']
+            tokens: ['API Tokens', 'Hashed bearer tokens for API automation and integrations'],
+            cases: ['Incident Cases', 'Correlated incident case locker with STIX 2.1 and Markdown export'],
+            audit: ['Audit & Threat Intel', 'Abuse.ch IOC feeds, active host containment, rule importer, and SHA-256 audit log'],
+            fleet: ['Fleet & Scale', 'Distributed edge sensors, pluggable storage backends, behavioral baselines, and eBPF readiness']
         };
 
         let csrfToken = '';
@@ -3577,6 +3709,9 @@
             if (name === 'ai') loadAIStatus();
             if (name === 'settings') loadSettings();
             if (name === 'tokens') loadTokens();
+            if (name === 'cases') loadCases();
+            if (name === 'audit') loadAuditIntel();
+            if (name === 'fleet') loadFleet();
         }
 
         async function togglePause() {
@@ -3666,6 +3801,9 @@
                 { label: 'Overview — Zero-Scroll SOC Wallboard', sub: 'View', run: () => showView('overview') },
                 { label: 'Packets — 3-Pane Wireshark Workbench', sub: 'View', run: () => showView('packets') },
                 { label: 'Detections & Alerts', sub: 'View', run: () => { showView('detections'); loadDetections(); } },
+                { label: 'Incident Case Locker (STIX 2.1)', sub: 'View', run: () => { showView('cases'); loadCases(); } },
+                { label: 'Audit Log, Threat Intel & Containment', sub: 'View', run: () => { showView('audit'); loadAuditIntel(); } },
+                { label: 'Distributed Fleet, Storage & eBPF', sub: 'View', run: () => { showView('fleet'); loadFleet(); } },
                 { label: 'Secret & Encryption Hygiene Audit', sub: 'View', run: () => showView('secrets') },
                 { label: 'Devices & Passive OS Inventory', sub: 'View', run: () => showView('devices') },
                 { label: 'Connections & Active Flows', sub: 'View', run: () => showView('connections') },
@@ -6916,6 +7054,249 @@
             } catch (e) {
                 body.innerHTML = `<div class="empty-state" style="color:#fca5a5;">Failed to load packet #${escapeHtml(packetId)}: ${escapeHtml(e.message)}</div>`;
             }
+        }
+
+        // ---- Phase 1-3 UI Loaders: Cases, Audit & Intel, Fleet & Scale ----
+        async function loadCases() {
+            const el = document.getElementById('casesContainer');
+            if (!el) return;
+            try {
+                const r = await apiFetch('/api/cases');
+                const d = await r.json();
+                const list = d.cases || [];
+                el.innerHTML = list.length ? list.map(c => `
+                    <div class="det-alert sev-${escapeHtml(c.severity || 'high')}">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                                <span class="badge badge-${c.severity === 'critical' || c.severity === 'high' ? 'rose' : 'amber'}">${escapeHtml((c.severity || '').toUpperCase())}</span>
+                                <span class="badge badge-sky">${escapeHtml(c.status || 'open')}</span>
+                                <span class="mono" style="color:#fca5a5;font-weight:700;">${escapeHtml(c.id)}</span>
+                                <strong>${escapeHtml(c.title)}</strong>
+                            </div>
+                            <div class="det-actions" style="margin-top:0;">
+                                <a class="icon-btn" href="/api/cases/${encodeURIComponent(c.id)}/export?format=stix" target="_blank">STIX 2.1</a>
+                                <a class="icon-btn" href="/api/cases/${encodeURIComponent(c.id)}/export?format=md" target="_blank">Markdown</a>
+                                ${c.status !== 'closed' ? `<button onclick="updateCaseStatusUI('${escapeHtml(c.id)}','closed')">Close</button>` : ''}
+                            </div>
+                        </div>
+                        <div class="mono" style="font-size:10.5px;color:var(--text-2);margin-top:5px;">
+                            Hosts: ${escapeHtml((c.hosts || []).join(', ') || '—')} · IOCs: ${escapeHtml((c.iocs || []).join(', ') || '—')} · Notes: ${(c.notes || []).length}
+                        </div>
+                    </div>`).join('') : '<div class="empty-state">No incident cases created yet.</div>';
+            } catch (e) {
+                el.innerHTML = `<div class="empty-state">Could not load cases: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function createCaseUI() {
+            const title = (document.getElementById('caseTitle')?.value || '').trim();
+            if (!title) { alert('Enter a case title'); return; }
+            const severity = document.getElementById('caseSeverity')?.value || 'high';
+            const hosts = (document.getElementById('caseHosts')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+            const iocs = (document.getElementById('caseIocs')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+            try {
+                const r = await apiFetch('/api/cases', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title, severity, hosts, iocs })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                document.getElementById('caseTitle').value = '';
+                document.getElementById('caseHosts').value = '';
+                document.getElementById('caseIocs').value = '';
+                loadCases();
+            } catch (e) { alert('Could not create case: ' + e.message); }
+        }
+
+        async function updateCaseStatusUI(cid, status) {
+            try {
+                const r = await apiFetch(`/api/cases/${encodeURIComponent(cid)}`, {
+                    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status })
+                });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadCases();
+            } catch (e) { alert('Update failed: ' + e.message); }
+        }
+
+        async function loadAuditIntel() {
+            try {
+                const [rt, rb, ra] = await Promise.all([
+                    apiFetch('/api/threat-intel/status'),
+                    apiFetch('/api/respond/blocks'),
+                    apiFetch('/api/audit-log?limit=100')
+                ]);
+                if (rt.ok) {
+                    const ti = await rt.json();
+                    const c = ti.counts || {};
+                    const b = document.getElementById('tiTotalBadge');
+                    if (b) b.textContent = `${c.total || 0} IOCs`;
+                    document.getElementById('tiStatusGrid').innerHTML = [
+                        kvCard('Total IOCs', `${c.total || 0}`),
+                        kvCard('C2 IPs (Feodo)', `${c.ips || 0}`),
+                        kvCard('Malicious Domains (URLhaus)', `${c.domains || 0}`),
+                        kvCard('Malicious JA3 (SSLBL)', `${c.ja3s || 0}`),
+                        kvCard('Last Refresh', escapeHtml(ti.last_refresh || 'Never (click Sync Feeds)'))
+                    ].join('');
+                }
+                if (rb.ok) {
+                    const bd = await rb.json();
+                    const blocks = bd.blocks || [];
+                    document.getElementById('blocksBadge').textContent = `${blocks.length} blocked`;
+                    document.getElementById('blocksContainer').innerHTML = blocks.length ? `
+                        <table><thead><tr><th>IP</th><th>Mode</th><th>Reason</th><th>Expires</th><th></th></tr></thead>
+                        <tbody>${blocks.map(x => `<tr>
+                            <td class="mono" style="color:#fca5a5;">${escapeHtml(x.ip)}</td>
+                            <td><span class="badge">${escapeHtml(x.mode)}</span></td>
+                            <td>${escapeHtml(x.reason)}</td>
+                            <td class="mono">${escapeHtml(String(x.expires_at || '').slice(0, 19))}</td>
+                            <td><button class="icon-btn" onclick="unblockIpUI('${escapeHtml(x.ip)}')">Unblock</button></td>
+                        </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No hosts currently quarantined.</div>';
+                }
+                if (ra.ok) {
+                    const ad = await ra.json();
+                    const chain = ad.chain || {};
+                    const cb = document.getElementById('auditChainBadge');
+                    if (cb) {
+                        cb.textContent = chain.valid ? `CHAIN VALID ✓ (${chain.checked || 0})` : `CHAIN BROKEN #${chain.broken_id}`;
+                        cb.className = 'badge ' + (chain.valid ? 'badge-emerald' : 'badge-rose');
+                    }
+                    const rows = ad.entries || [];
+                    document.getElementById('auditLogContainer').innerHTML = rows.length ? `
+                        <table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th><th>Hash</th></tr></thead>
+                        <tbody>${rows.map(e => `<tr>
+                            <td class="mono">${escapeHtml(String(e.ts || '').slice(0, 19))}</td>
+                            <td>${escapeHtml(e.actor)} (${escapeHtml(e.role)})</td>
+                            <td class="mono" style="color:#fca5a5;">${escapeHtml(e.action)}</td>
+                            <td class="mono">${escapeHtml(e.target)}</td>
+                            <td class="mono" style="color:var(--text-2);">${escapeHtml(e.detail)}</td>
+                            <td class="mono" style="color:var(--text-3);">${escapeHtml(String(e.entry_hash || '').slice(0, 12))}…</td>
+                        </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No audit events recorded yet.</div>';
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        async function refreshThreatIntelUI() {
+            await refreshThreatIntel();
+            loadAuditIntel();
+        }
+
+        async function blockIpFromUI() {
+            const ip = (document.getElementById('blockIpInput')?.value || '').trim();
+            const reason = (document.getElementById('blockReasonInput')?.value || '').trim() || 'Manual SOC containment';
+            const mins = parseInt(document.getElementById('blockMinsInput')?.value || '60', 10) || 60;
+            if (!ip) { alert('Enter a target IP'); return; }
+            try {
+                const r = await apiFetch('/api/respond/block', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip, reason, duration_minutes: mins })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                document.getElementById('blockIpInput').value = '';
+                document.getElementById('blockReasonInput').value = '';
+                loadAuditIntel();
+            } catch (e) { alert('Block failed: ' + e.message); }
+        }
+
+        async function unblockIpUI(ip) {
+            try {
+                const r = await apiFetch(`/api/respond/block/${encodeURIComponent(ip)}`, { method: 'DELETE' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadAuditIntel();
+            } catch (e) { alert('Unblock failed: ' + e.message); }
+        }
+
+        async function importRulesUI() {
+            const format = document.getElementById('importRuleFmt')?.value || 'suricata';
+            const content = document.getElementById('importRuleText')?.value || '';
+            const st = document.getElementById('importRuleStatus');
+            const pre = document.getElementById('importRulePreview');
+            if (!content.trim()) { if (st) st.textContent = 'Paste a Suricata or Sigma rule first.'; return; }
+            try {
+                const r = await apiFetch('/api/rules/import', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ format, content })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                if (st) st.textContent = `Parsed ${d.count} valid rule(s)${d.errors?.length ? ` · ${d.errors.length} error(s)` : ''}`;
+                if (pre) { pre.style.display = 'block'; pre.textContent = JSON.stringify(d.rules, null, 2); }
+            } catch (e) { if (st) st.textContent = 'Import failed: ' + e.message; }
+        }
+
+        async function loadFleet() {
+            try {
+                const [rf, rs, re, rb] = await Promise.all([
+                    apiFetch('/api/fleet/sensors'),
+                    apiFetch('/api/storage/status'),
+                    apiFetch('/api/ebpf/status'),
+                    apiFetch('/api/baselines?limit=20')
+                ]);
+                if (rf.ok) {
+                    const fd = await rf.json();
+                    const sensors = fd.sensors || [];
+                    document.getElementById('fleetCountBadge').textContent = `${sensors.length} sensors`;
+                    document.getElementById('fleetSensorsContainer').innerHTML = sensors.length ? `
+                        <table><thead><tr><th>ID</th><th>Name</th><th>Site</th><th>Status</th><th>Host / OS</th><th>Packets</th><th>Alerts</th><th></th></tr></thead>
+                        <tbody>${sensors.map(s => `<tr>
+                            <td class="mono">${escapeHtml(s.id)}</td>
+                            <td><strong>${escapeHtml(s.name)}</strong></td>
+                            <td>${escapeHtml(s.site)}</td>
+                            <td><span class="badge ${s.status === 'online' ? 'badge-emerald' : 'badge-amber'}">${escapeHtml(s.status)}</span></td>
+                            <td class="mono">${escapeHtml(s.hostname || '—')} ${escapeHtml(s.os || '')}</td>
+                            <td class="mono">${escapeHtml((s.stats || {}).total_packets ?? 0)}</td>
+                            <td class="mono">${escapeHtml((s.stats || {}).alerts ?? 0)}</td>
+                            <td><button class="icon-btn" onclick="removeSensorUI('${escapeHtml(s.id)}')">Remove</button></td>
+                        </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No remote edge sensors registered yet.</div>';
+                }
+                const cards = [];
+                if (rs.ok) {
+                    const st = await rs.json();
+                    cards.push(kvCard('Storage Backend', `<span class="mono">${escapeHtml(st.backend)}</span> · ${st.configured ? 'configured' : 'unconfigured'}`));
+                }
+                if (re.ok) {
+                    const eb = await re.json();
+                    cards.push(kvCard('eBPF / TLS Uprobe', `${escapeHtml(eb.platform)} ${escapeHtml(eb.kernel)} · BTF ${eb.btf_available ? 'yes' : 'no'} · ${eb.ready ? 'READY' : 'standby'}`));
+                }
+                if (rb.ok) {
+                    const bl = await rb.json();
+                    const hosts = bl.hosts || [];
+                    const mature = hosts.filter(h => h.mature).length;
+                    cards.push(kvCard('Behavioral Baselines', `${hosts.length} hosts profiled · ${mature} mature baselines`));
+                }
+                document.getElementById('scaleStatusGrid').innerHTML = cards.join('') || '<div class="empty-state">Unavailable</div>';
+            } catch (e) { /* ignore */ }
+        }
+
+        async function registerSensorUI() {
+            const name = (document.getElementById('sensorNameInput')?.value || '').trim() || 'edge-sensor';
+            const site = (document.getElementById('sensorSiteInput')?.value || '').trim() || 'default';
+            try {
+                const r = await apiFetch('/api/fleet/register', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, site })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                document.getElementById('newSensorBox').innerHTML = `
+                    <div class="token-box">
+                        <strong>Sensor ${escapeHtml(d.sensor_id)} (${escapeHtml(d.name)}) key (shown once):</strong><br>
+                        <span id="newSensorKey">${escapeHtml(d.sensor_key)}</span>
+                        <button class="icon-btn" style="margin-left:8px;" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('newSensorKey').textContent)">Copy</button>
+                    </div>`;
+                document.getElementById('sensorNameInput').value = '';
+                loadFleet();
+            } catch (e) { alert('Registration failed: ' + e.message); }
+        }
+
+        async function removeSensorUI(sid) {
+            if (!confirm(`Remove sensor ${sid}?`)) return;
+            try {
+                const r = await apiFetch(`/api/fleet/sensors/${encodeURIComponent(sid)}`, { method: 'DELETE' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                loadFleet();
+            } catch (e) { alert('Remove failed: ' + e.message); }
         }
 
         // ---- Collapsible Sidebar Menu ----

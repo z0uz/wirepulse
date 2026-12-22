@@ -136,6 +136,8 @@ def main():
                         help=f'Web server bind address (default {config.HOST}; use 0.0.0.0 for remote access, which enables a password)')
     parser.add_argument('--password', help='Dashboard password (or NETMON_PASSWORD / NETMON_PASSWORD_HASH); auto-generated for non-local binds')
     parser.add_argument('--no-auth', action='store_true', help='Disable the dashboard password (not recommended)')
+    parser.add_argument('--demo', action='store_true',
+                        help='Run in public read-only demo mode (no auth, blocks all write APIs, defaults to samples/demo.pcap)')
     parser.add_argument('--pcap', metavar='FILE',
                         help='Analyze a pcap/pcapng file and print EVERYTHING as raw text (see --pcap --help)')
     parser.add_argument('--replay', metavar='FILE', help='Load a pcap/pcapng into the live dashboard instead of sniffing')
@@ -156,6 +158,15 @@ def main():
     args = parser.parse_args()
     if bool(args.tls_cert) != bool(args.tls_key):
         parser.error('--tls-cert and --tls-key must be provided together')
+    if args.demo:
+        os.environ['NETMON_DEMO_MODE'] = '1'
+        args.no_auth = True
+        if not args.replay and not args.interface:
+            candidate = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', 'demo.pcap')
+            if os.path.isfile(candidate):
+                args.replay = candidate
+            elif os.path.isfile('samples/demo.pcap'):
+                args.replay = 'samples/demo.pcap'
     if args.no_detections:
         config.DETECTIONS = False
     if args.bpf:
@@ -183,7 +194,9 @@ def main():
     scheme = 'https' if (args.tls_cert and args.tls_key) else 'http'
     shown = 'localhost' if args.host in ('127.0.0.1', 'localhost', '::1') else args.host
     print(f"[+] Web dashboard: {scheme}://{shown}:{args.port}")
-    if password:
+    if args.demo or str(os.environ.get('NETMON_DEMO_MODE', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
+        print("[+] DEMO MODE: read-only public sandbox (all write/mutating API calls return 403)")
+    elif password:
         if AUTH.get('hashed'):
             print(f"[+] Dashboard login: user '{AUTH['user']}', password from NETMON_PASSWORD_HASH")
         else:

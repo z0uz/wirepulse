@@ -151,7 +151,13 @@ def configure_auth(host, password=None, no_auth=False):
 
 
 def _auth_required():
+    if _is_demo_mode():
+        return False
     return bool(AUTH.get('password'))
+
+
+def _is_demo_mode():
+    return str(os.environ.get('NETMON_DEMO_MODE', '')).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
 def _verify_credentials(username, password):
@@ -215,7 +221,9 @@ def _csrf_from_request():
 def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
-    g.auth_role = 'admin'
+    g.auth_role = 'viewer' if _is_demo_mode() else 'admin'
+    if _is_demo_mode() and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        return jsonify({'error': 'read-only demo mode'}), 403
     # Cross-origin state-changing requests are always blocked (even in no-password mode).
     # Browsers send `Origin: null` for form submissions under a strict Referrer-Policy
     # (e.g. no-referrer) or from opaque origins; that carries no cross-origin signal, so it

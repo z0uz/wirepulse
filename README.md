@@ -6,8 +6,8 @@
 
 [![CI](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml)
 [![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Version 3.0.0](https://img.shields.io/badge/version-3.0.0-ffb000)](CHANGELOG.md)
-[![Tests: 186 passing](https://img.shields.io/badge/tests-186%20passing-00e68a)](#development)
+[![Version 4.0.0](https://img.shields.io/badge/version-4.0.0-ffb000)](CHANGELOG.md)
+[![Tests: 187 passing](https://img.shields.io/badge/tests-187%20passing-00e68a)](#development)
 [![Docker ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-00d4ff)](LICENSE)
 
@@ -38,6 +38,9 @@ pip install -r requirements.txt
 # Launch against the bundled demo capture (no root required)
 python3 advanced_packet_monitor.py --replay samples/demo.pcap --password demo
 # Open http://localhost:9000   →   user: admin · password: demo
+
+# Or launch a public read-only demo sandbox (no login, all write APIs return 403)
+python3 advanced_packet_monitor.py --demo
 ```
 
 <details>

@@ -22,7 +22,7 @@ def seed_state():
 def test_build_context_and_markdown():
     seed_state()
     ctx = incident.build_context(include_ai=False)
-    assert ctx['version'] == '3.0.0'
+    assert ctx['version'] == '4.0.0'
     assert ctx['total_alerts'] >= 1
     assert ctx['severity_counts']['high'] >= 1
     assert any(m['id'] == 'T1046' for m in ctx['mitre'])
@@ -59,7 +59,7 @@ def test_render_html_escapes_and_renders_ai():
 
 def test_render_empty_context(monkeypatch):
     empty = {
-        'title': 'NetMon Incident Report', 'generated_at': 'now', 'version': '3.0.0',
+        'title': 'NetMon Incident Report', 'generated_at': 'now', 'version': '4.0.0',
         'stats': {'total_packets': 0}, 'severity_counts': {}, 'status_counts': {}, 'total_alerts': 0,
         'alerts': [], 'mitre': [], 'hygiene': {'grade': 'A+', 'status': 'clear', 'encryption_pct': 100,
         'encrypted_packets': 0, 'cleartext_http_packets': 0}, 'secret_leaks': [], 'devices_count': 0,

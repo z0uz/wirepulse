@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "advanced-packet-monitor"
-version = "3.0.0"
+version = "4.0.0"
 description = "Live network security monitor with detections, alerting, AI analyst, web dashboard and raw-text PCAP analyzer"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -39,11 +39,11 @@ def test_healthz_and_metrics_public(client):
     r = client.get('/healthz', base_url='http://localhost')
     assert r.status_code == 200
     body = r.get_json()
-    assert body['status'] == 'ok' and body['version'] == '3.0.0' and 'paused' in body
+    assert body['status'] == 'ok' and body['version'] == '4.0.0' and 'paused' in body
     r = client.get('/metrics', base_url='http://localhost')
     assert r.status_code == 200
     text = r.get_data(as_text=True)
-    assert 'netmon_build_info{version="3.0.0"} 1' in text
+    assert 'netmon_build_info{version="4.0.0"} 1' in text
     assert 'netmon_packets_total' in text
     assert 'netmon_http_requests_total' in text
 
@@ -52,7 +52,7 @@ def test_session_endpoint_no_auth(client):
     r = client.get('/api/session', base_url='http://localhost')
     assert r.status_code == 200
     d = r.get_json()
-    assert d['auth_required'] is False and d['authenticated'] is True and d['version'] == '3.0.0'
+    assert d['auth_required'] is False and d['authenticated'] is True and d['version'] == '4.0.0'
 
 
 def test_login_flow_cookie_csrf_and_logout(authed_client):
@@ -320,7 +320,7 @@ def test_ai_status_and_config(client):
     r = client.get('/api/config', base_url='http://localhost')
     assert r.status_code == 200
     cfg = r.get_json()
-    assert cfg['version'] == '3.0.0'
+    assert cfg['version'] == '4.0.0'
     for key in ('host', 'port', 'detections', 'rules_loaded', 'llm', 'notify', 'thresholds', 'auth'):
         assert key in cfg
     assert 'api_key' not in json.dumps(cfg).lower()
@@ -344,7 +344,7 @@ def test_incident_report_endpoints(client):
     assert 'attachment; filename="netmon_incident_' in r.headers['Content-Disposition']
     assert b'<!DOCTYPE html>' in r.data
     r = client.get('/api/incident?format=json', base_url='http://localhost')
-    assert r.status_code == 200 and r.get_json()['version'] == '3.0.0'
+    assert r.status_code == 200 and r.get_json()['version'] == '4.0.0'
     r = client.post('/api/incident', base_url='http://localhost', json={'format': 'md', 'ai': True})
     assert r.status_code == 200
     assert client.get('/api/incident?format=pdf', base_url='http://localhost').status_code == 400

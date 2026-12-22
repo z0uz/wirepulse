@@ -4,10 +4,40 @@ All notable changes to **Advanced Packet Monitor** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.0.0] - 2026-12-22
+
+The NDR & Open-Source Platform release: upgrades NetMon from a single-host packet monitor into a
+full zero-scroll SOC wallboard with live threat intel, active response, case management, multi-sensor
+fleet aggregation, pluggable storage, eBPF kernel telemetry, and a read-only `--demo` mode.
 
 ### Added
 
+- **Obsidian & Crimson Zero-Scroll `100vh` SOC Wallboard**: all 14 operational panels fit on one
+  screen without scrolling, with a collapsible sidebar (`Hide`/`Menu` + `[`), 4-arm 3D spiral galaxy
+  Wire Topology with shooting-star packet comets and host hover tooltips, interactive 6×10 Attack
+  Surface vector heatmap with hover cards, right-hand slide-over Packet Inspector Drawer, and `⌘K`
+  Command Palette.
+- **Dedicated Phase 1–3 Dashboard Views**:
+  - **Cases**: full incident case management with status transitions (`open` / `investigating` /
+    `resolved` / `closed`), IOC tracking, and 1-click **STIX 2.1 JSON** bundle export.
+  - **Audit & Intel**: hash-chained tamper-evident audit log viewer with live chain integrity
+    verification, Abuse.ch / CISA KEV / Spamhaus threat feed refresh, Active Response IP
+    block/unblock (`iptables`/`nftables`/webhook with dry-run & TTL), and Sigma/Suricata rule
+    importer.
+  - **Fleet & Scale**: multi-sensor fleet registration & health table, pluggable storage backend
+    status (SQLite / ClickHouse / DuckDB), and Linux eBPF/BPF socket telemetry status.
+- **Public Read-Only Demo Mode (`--demo` / `NETMON_DEMO_MODE=1`)**: runs without auth, replays
+  `samples/demo.pcap` by default, and enforces read-only access (`403` on all write/mutating APIs)
+  for safe public sandbox hosting.
+- **Phase 1–3 Backend Modules**:
+  - Live Threat Intel Feeds (`netmon/threat_feeds.py`), HASSH/DHCP/HTTP2/TCP OS Fingerprinting
+    (`netmon/fingerprint.py`, `NETMON-019`), Tamper-Evident Audit Log (`netmon/audit_log.py`),
+    Active Response (`netmon/respond.py`), and multi-arch `ghcr.io` release workflow.
+  - Zeek / Suricata EVE Ingestion (`netmon/ingest.py`), Behavioral Host Baselines
+    (`netmon/baseline.py`, `NETMON-020`), Case Management & STIX 2.1 (`netmon/cases.py`),
+    Sigma/Suricata Rule Importer (`netmon/rule_import.py`), and OIDC SSO (`netmon/oidc.py`).
+  - Multi-Sensor Fleet Aggregation (`netmon/fleet.py`), Pluggable Storage Backends
+    (`netmon/storage_backends.py`), and Optional Linux eBPF Telemetry (`netmon/ebpf_probe.py`).
 - **Trusted-asset allowlists** (`netmon/allowlist.py`, `allowlist:` config section /
   `NETMON_ALLOWLIST_*`): suppress noise for trusted CIDRs, domains, MACs and rule IDs while still
   alerting on internal→external flows.

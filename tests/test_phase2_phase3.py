@@ -203,3 +203,25 @@ def test_phase2_phase3_web_apis():
     # Storage & eBPF status
     assert client.get('/api/storage/status', base_url='http://localhost').status_code == 200
     assert client.get('/api/ebpf/status', base_url='http://localhost').status_code == 200
+
+
+def test_demo_mode_read_only_guard(tmp_path, monkeypatch):
+    monkeypatch.setenv('NETMON_DEMO_MODE', '1')
+    web.configure_auth('0.0.0.0', password='should-be-bypassed-in-demo', no_auth=False)
+    web.app.config['TESTING'] = True
+    c = web.app.test_client()
+    # Read endpoints work without auth
+    assert c.get('/api/full-stats', base_url='http://localhost').status_code == 200
+    assert c.get('/api/cases', base_url='http://localhost').status_code == 200
+    assert c.get('/api/fleet/sensors', base_url='http://localhost').status_code == 200
+    assert c.get('/api/audit-log', base_url='http://localhost').status_code == 200
+    # Mutating endpoints are blocked with 403
+    for method, path, payload in [
+        ('post', '/api/cases', {'title': 'Blocked'}),
+        ('post', '/api/respond/block', {'ip': '198.51.100.9'}),
+        ('post', '/api/fleet/register', {'name': 'blocked-sensor'}),
+        ('post', '/api/rules/import', {'format': 'suricata', 'content': ''}),
+    ]:
+        resp = getattr(c, method)(path, base_url='http://localhost', json=payload)
+        assert resp.status_code == 403
+        assert 'demo' in resp.get_json().get('error', '').lower()
