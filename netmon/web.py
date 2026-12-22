@@ -853,15 +853,20 @@ def api_ai_explain_packet():
             safe_meta = {
                 'id': pkt_info.get('id'), 'protocol': pkt_info.get('protocol'), 'size': pkt_info.get('size'),
                 'src_ip': pkt_info.get('src_ip'), 'dst_ip': pkt_info.get('dst_ip'),
+                'src_port': pkt_info.get('src_port'), 'dst_port': pkt_info.get('dst_port'),
+                'tcp_flags': pkt_info.get('tcp_flags'),
+                'dns_query': pkt_info.get('dns_query'), 'tls_sni': pkt_info.get('tls_sni'),
+                'ja3': pkt_info.get('ja3'), 'ja4': pkt_info.get('ja4'),
+                'hassh': pkt_info.get('hassh'), 'os_guess': pkt_info.get('os_guess'),
                 'details': pkt_info.get('details'), 'http_info': {
                     k: v for k, v in (pkt_info.get('http_info') or {}).items() if k != 'headers'
                 } if pkt_info.get('http_info') else None,
                 'frame_redacted': bool(pkt_info.get('frame_redacted')),
             }
             llm_out = ai_analyzer.chat([
-                {'role': 'system', 'content': 'You are a concise network security analyst. Explain what this packet is doing and any security/performance implications in 2-3 sentences.'},
+                {'role': 'system', 'content': 'You are a concise network security analyst. Explain what this packet is doing, any security or performance implications, and recommended next checks in 3-5 clear sentences.'},
                 {'role': 'user', 'content': json.dumps(safe_meta)},
-            ], temperature=0.2, max_tokens=220).strip()
+            ], temperature=0.2, max_tokens=1500).strip()
             if llm_out:
                 explanation = llm_out
                 engine = f"{st.get('provider')}/{st.get('model')}"
@@ -1433,7 +1438,7 @@ def _chat_system_prompt():
         sites = [dom for dom, _ in sorted(monitor_data['visited_sites'].items(),
                                           key=lambda kv: kv[1].get('last_seen') or '', reverse=True)[:10]]
     lines = [
-        'You are NetMon AI, an expert network security analyst embedded in the Advanced Packet Monitor dashboard.',
+        'You are WirePulse AI, an expert network security analyst embedded in the WirePulse SOC dashboard.',
         'Answer concisely and practically. Reference concrete IPs, ports, rules and MITRE ATT&CK techniques from the context.',
         'Never invent telemetry that is not in the context. Secret values are redacted by design.',
         '',
@@ -1720,8 +1725,8 @@ def api_notify_test():
     if not notifier.channels:
         return jsonify({'error': 'no notification channels configured', 'notify': notifier.info()}), 400
     alert = {
-        'title': 'NetMon test notification',
-        'type': 'NetMon test notification',
+        'title': 'WirePulse test notification',
+        'type': 'WirePulse test notification',
         'severity': notifier.min_severity,
         'message': 'If you can read this, alert notifications are configured correctly.',
         'src': 'netmon', 'dst': 'operator', 'rule_id': 'TEST',
@@ -1901,7 +1906,7 @@ def audit_report():
             'findings': leaks,
         })
     lines = [
-        '# NetMon Network Hygiene & Cleartext Exposure Report',
+        '# WirePulse Network Hygiene & Cleartext Exposure Report',
         '',
         f'- **Generated:** {generated_at}',
         f'- **Hygiene Grade:** {hygiene["grade"]} ({hygiene["status"].replace("_", " ").upper()})',

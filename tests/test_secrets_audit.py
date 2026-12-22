@@ -217,6 +217,6 @@ def test_hygiene_posture_and_audit_report_endpoint():
     web.AUTH['password'] = None
     client = web.app.test_client()
     r_md = client.get('/api/audit/report', base_url='http://localhost')
-    assert r_md.status_code == 200 and b'NetMon Network Hygiene' in r_md.data
+    assert r_md.status_code == 200 and b'WirePulse Network Hygiene' in r_md.data
     r_json = client.get('/api/audit/report?format=json', base_url='http://localhost')
     assert r_json.status_code == 200 and 'hygiene' in r_json.get_json()

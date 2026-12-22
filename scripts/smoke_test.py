@@ -198,7 +198,7 @@ def main():
 
         # 12. Incident report (markdown) + packet search + pause/resume
         status, headers, raw = request(base, '/api/incident?format=md', opener=opener)
-        assert status == 200 and b'# NetMon Incident Report' in raw and b'NETMON-006' in raw
+        assert status == 200 and b'# WirePulse Incident Report' in raw and b'NETMON-006' in raw
         status, _h, found = get_json(base, '/api/packets/search?q=demo&limit=5', opener=opener)
         assert status == 200 and 'packets' in found
         status, _h, paused = get_json(base, '/api/capture/pause', method='POST',

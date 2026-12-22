@@ -115,19 +115,19 @@ def main():
     import argparse
 
     if '--version' in sys.argv[1:] or '-V' in sys.argv[1:]:
-        print(f"Advanced Packet Monitor {__version__}")
+        print(f"WirePulse {__version__}")
         return
 
     # Offline mode: full raw-text analysis of a capture file, no dashboard, no root needed
     if '--pcap' in sys.argv or any(a.startswith('--pcap=') for a in sys.argv):
-        p = argparse.ArgumentParser(description='Advanced Packet Monitor - offline PCAP analysis')
+        p = argparse.ArgumentParser(description='WirePulse - offline PCAP analysis')
         p.add_argument('--pcap', required=True, metavar='FILE', help='pcap/pcapng file to analyze')
         pcap_analyzer.add_cli_args(p)
         args = p.parse_args()
         pcap_analyzer.run_cli(args, args.pcap)
         return
 
-    parser = argparse.ArgumentParser(description='Advanced Packet Monitor - live network security console')
+    parser = argparse.ArgumentParser(description='WirePulse - live network security console')
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--config', metavar='FILE', help='YAML/JSON config file (also NETMON_CONFIG env var)')
     parser.add_argument('--interface', '-i', default=config.INTERFACE or None, help='Network interface')
@@ -185,7 +185,7 @@ def main():
         return
 
     print("\n" + "=" * 80)
-    print(f"Advanced Packet Monitor v{__version__} - Complete Network Analysis & Detection")
+    print(f"WirePulse v{__version__} - Complete Network Analysis & Detection")
     print("=" * 80)
 
     start_monitor(interface=args.interface, replay=args.replay, write=args.write, bpf=args.bpf, rules=args.rules)

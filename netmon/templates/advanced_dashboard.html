@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetMon — Threat &amp; Packet Intelligence Deck</title>
+    <title>WirePulse — Threat &amp; Packet Intelligence Deck</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23ef4444'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' font-family='monospace' font-weight='bold' fill='%23050507'%3EN%3C/text%3E%3C/svg%3E">
     <style>
         :root {
@@ -2352,7 +2352,7 @@
                         </svg>
                     </div>
                     <div>
-                        <div class="brand-name">NetMon</div>
+                        <div class="brand-name">WirePulse</div>
                         <div class="brand-tag">Security &amp; Traffic Console</div>
                     </div>
                 </div>
@@ -2763,7 +2763,7 @@
                                         <div>
                                             <div class="brief-quote-mark">“</div>
                                             <div class="brief-text" id="briefSummary">Monitoring live wire traffic for cleartext credentials, scans, and behavioral threats.</div>
-                                            <div class="brief-attr" id="briefAttr">— NETMON · ENGINE</div>
+                                            <div class="brief-attr" id="briefAttr">— WIREPULSE · ENGINE</div>
                                         </div>
                                         <div class="brief-foot" id="briefFoot">0 active alerts · nominal</div>
                                     </div>
@@ -3748,7 +3748,7 @@
             document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + name));
             const mainArea = document.getElementById('mainArea');
             if (mainArea) mainArea.classList.toggle('soc-lock', name === 'overview');
-            const [t, s] = VIEW_META[name] || ['NetMon', ''];
+            const [t, s] = VIEW_META[name] || ['WirePulse', ''];
             document.getElementById('viewTitle').textContent = t;
             document.getElementById('viewSub').textContent = s;
             if (name === 'overview') setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
@@ -5881,7 +5881,10 @@
             const pkt = wsPackets.find(p => p.id === pid);
             if (!pkt) return;
             wsSelectPacket(pid);
-            const items = [];
+            const items = [
+                { label: '✦ Analyze this packet with AI', fn: () => wsExplainSelected(pid) },
+                '-'
+            ];
             if (pkt.src_ip) items.push({ label: `Apply Filter: ip.src == ${pkt.src_ip}`, fn: () => wsApplyFilter(`ip.src == ${pkt.src_ip}`) });
             if (pkt.dst_ip) items.push({ label: `Apply Filter: ip.dst == ${pkt.dst_ip}`, fn: () => wsApplyFilter(`ip.dst == ${pkt.dst_ip}`) });
             if (pkt.src_ip && pkt.dst_ip) items.push({ label: 'Apply Conversation Filter', fn: () => wsApplyFilter(`ip.addr == ${pkt.src_ip} && ip.addr == ${pkt.dst_ip}`) });
@@ -6162,19 +6165,24 @@
             }
         }
 
-        async function wsExplainSelected() {
-            if (wsSelectedId == null) return;
+        async function wsExplainSelected(explicitPid) {
+            const pid = explicitPid != null ? explicitPid : wsSelectedId;
+            if (pid == null) return;
             const box = document.getElementById('wsExplainBox');
             box.style.display = 'block';
-            box.textContent = 'Analyzing packet...';
+            box.innerHTML = `<span style="color:#00d4ff;">✦ Analyzing Packet #${escapeHtml(String(pid))} with AI…</span>`;
+            box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             try {
                 const r = await apiFetch('/api/ai/explain-packet', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ packet_id: wsSelectedId, session_id: wsActiveSession }),
+                    body: JSON.stringify({ packet_id: pid, session_id: wsActiveSession }),
                 });
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-                box.innerHTML = `<strong style="color:#00d4ff;">[${escapeHtml(d.engine)}]</strong> ${escapeHtml(d.explanation)}`;
+                box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">` +
+                    `<strong style="color:#00d4ff;">✦ AI Packet Analysis · #${escapeHtml(String(pid))} [${escapeHtml(d.engine)}]</strong>` +
+                    `<button type="button" onclick="document.getElementById('wsExplainBox').style.display='none'" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:13px;padding:0 4px;">×</button>` +
+                    `</div><div style="white-space:pre-wrap;">${escapeHtml(d.explanation)}</div>`;
             } catch (e) {
                 box.textContent = 'Explain failed: ' + e.message;
             }

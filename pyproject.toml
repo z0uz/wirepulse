@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "advanced-packet-monitor"
+name = "wirepulse"
 version = "4.0.0"
-description = "Live network security monitor with detections, alerting, AI analyst, web dashboard and raw-text PCAP analyzer"
+description = "WirePulse — Wireshark-class 3-pane packet workbench, Zero-Scroll SOC wallboard, MITRE ATT&CK NDR, AI analyst, and offline PCAP analyzer"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -41,12 +41,13 @@ dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.6"]
 tls = ["cryptography>=42"]
 
 [project.urls]
-Homepage = "https://github.com/z0uz/advanced-packet-monitor"
-Repository = "https://github.com/z0uz/advanced-packet-monitor"
-Issues = "https://github.com/z0uz/advanced-packet-monitor/issues"
-Changelog = "https://github.com/z0uz/advanced-packet-monitor/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/z0uz/wirepulse"
+Repository = "https://github.com/z0uz/wirepulse"
+Issues = "https://github.com/z0uz/wirepulse/issues"
+Changelog = "https://github.com/z0uz/wirepulse/blob/main/CHANGELOG.md"
 
 [project.scripts]
+wirepulse = "netmon.cli:main"
 netmon = "netmon.cli:main"
 pcap-analyzer = "netmon.pcap_analyzer:main"
 netmon-intel = "netmon.enrich:_cli"

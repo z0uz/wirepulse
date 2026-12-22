@@ -279,7 +279,7 @@ def test_chat_endpoints(client, monkeypatch):
     assert r.status_code == 200
     d = r.get_json()
     assert d['reply'] == 'Investigate 10.0.0.5 first.'
-    assert calls and calls[0][0]['role'] == 'system' and 'NetMon AI' in calls[0][0]['content']
+    assert calls and calls[0][0]['role'] == 'system' and 'WirePulse AI' in calls[0][0]['content']
 
     def fake_stream(messages, **kwargs):
         yield 'Hello '
@@ -338,7 +338,7 @@ def test_incident_report_endpoints(client):
     r = client.get('/api/incident?format=md', base_url='http://localhost')
     assert r.status_code == 200 and 'text/markdown' in r.mimetype
     text = r.get_data(as_text=True)
-    assert '# NetMon Incident Report' in text and 'ARP Spoof' in text and 'T1557.002' in text
+    assert '# WirePulse Incident Report' in text and 'ARP Spoof' in text and 'T1557.002' in text
     r = client.get('/api/incident?format=html&download=1', base_url='http://localhost')
     assert r.status_code == 200 and 'text/html' in r.mimetype
     assert 'attachment; filename="netmon_incident_' in r.headers['Content-Disposition']

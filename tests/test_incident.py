@@ -27,7 +27,7 @@ def test_build_context_and_markdown():
     assert ctx['severity_counts']['high'] >= 1
     assert any(m['id'] == 'T1046' for m in ctx['mitre'])
     md = incident.render_markdown(ctx)
-    assert '# NetMon Incident Report' in md
+    assert '# WirePulse Incident Report' in md
     assert '## MITRE ATT&CK Coverage' in md
     assert 'T1046' in md
     assert 'NETMON-001' in md
@@ -47,7 +47,7 @@ def test_render_html_escapes_and_renders_ai():
     ctx = incident.build_context(include_ai=True)
     html = incident.render_html(ctx, ai_text='## Verdict\n- **High** risk <script>evil()</script>\n1. Isolate host')
     assert html.startswith('<!DOCTYPE html>')
-    assert 'NetMon Incident Report' in html
+    assert 'WirePulse Incident Report' in html
     assert '<script>alert(1)</script>' not in html
     assert '&lt;script&gt;alert(1)&lt;/script&gt;' in html
     assert '<script>evil()</script>' not in html
@@ -59,7 +59,7 @@ def test_render_html_escapes_and_renders_ai():
 
 def test_render_empty_context(monkeypatch):
     empty = {
-        'title': 'NetMon Incident Report', 'generated_at': 'now', 'version': '4.0.0',
+        'title': 'WirePulse Incident Report', 'generated_at': 'now', 'version': '4.0.0',
         'stats': {'total_packets': 0}, 'severity_counts': {}, 'status_counts': {}, 'total_alerts': 0,
         'alerts': [], 'mitre': [], 'hygiene': {'grade': 'A+', 'status': 'clear', 'encryption_pct': 100,
         'encrypted_packets': 0, 'cleartext_http_packets': 0}, 'secret_leaks': [], 'devices_count': 0,

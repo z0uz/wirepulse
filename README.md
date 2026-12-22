@@ -1,17 +1,17 @@
 <div align="center">
 
-# Advanced Packet Monitor · NetMon
+# WirePulse
 
-**Wireshark-class 3-pane packet inspection meets continuous live NDR, MITRE ATT&CK detections, redacted credential auditing, and AI-assisted triage — in one self-hosted Python console.**
+**Wireshark-class 3-pane packet inspection meets a Zero-Scroll Obsidian &amp; Crimson SOC wallboard, MITRE ATT&CK NDR, multi-provider AI triage (Ollama · Groq · Gemini · ChatGPT · DeepSeek · Custom API), and distributed fleet orchestration — in one self-hosted Python console.**
 
-[![CI](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml)
+[![CI](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml/badge.svg)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Version 4.0.0](https://img.shields.io/badge/version-4.0.0-ffb000)](CHANGELOG.md)
-[![Tests: 187 passing](https://img.shields.io/badge/tests-187%20passing-00e68a)](#development)
+[![Tests: 188 passing](https://img.shields.io/badge/tests-188%20passing-00e68a)](#development)
 [![Docker ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-00d4ff)](LICENSE)
 
-[60-Second Quick Start](#-60-second-quick-start) · [Screenshots](#-visual-tour) · [Why NetMon?](#-why-netmon) · [Architecture](#-architecture) · [Features](#-features) · [API](#-api--integrations) · [Security](#-security)
+[60-Second Quick Start](#-60-second-quick-start) · [Live Demo Clip](#-visual-tour) · [Why WirePulse?](#-why-wirepulse) · [Architecture](#-architecture) · [Features](#-features) · [API](#-api--integrations) · [Security](#-security)
 
 </div>
 
@@ -20,18 +20,20 @@
 > use ARP spoofing (MITM). Read [SECURITY.md](SECURITY.md) before deploying.
 
 <p align="center">
-  <img src="docs/dashboard-overview.png" alt="NetMon — Obsidian &amp; Crimson Zero-Scroll SOC Wallboard with Galactic Wire Topology" width="100%">
+  <img src="docs/demo.gif" alt="WirePulse — Live SOC Wallboard, Galactic Wire Topology, Right-Click AI Packet Analysis, Cases, Audit &amp; Fleet Demo" width="100%">
+  <br>
+  <em>Full 1280×720 HD walkthrough: <a href="docs/demo.mp4"><code>docs/demo.mp4</code></a> · Static hero: <a href="docs/dashboard-overview.png"><code>docs/dashboard-overview.png</code></a></em>
 </p>
 
 ---
 
 ## ⚡ 60-Second Quick Start
 
-Try the entire console — 3-pane Wireshark workbench, AI filter bar, diagnostics, detections, and live topology map — **without root** using the bundled synthetic capture (`samples/demo.pcap`):
+Try the entire **WirePulse** console — Zero-Scroll SOC wallboard, 3-pane Wireshark workbench, right-click AI packet analysis, detections, cases, and live galactic topology — **without root** using the bundled synthetic capture (`samples/demo.pcap`):
 
 ```bash
-git clone https://github.com/z0uz/advanced-packet-monitor.git
-cd advanced-packet-monitor
+git clone https://github.com/z0uz/wirepulse.git
+cd wirepulse
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -86,11 +88,11 @@ docker run --rm -v "$PWD":/cap netmon --pcap /cap/capture.pcap -o /cap/report.tx
 
 ---
 
-## 🔥 Why NetMon?
+## 🔥 Why WirePulse?
 
-Wireshark is the gold standard for opening a file on your desktop and inspecting one protocol. NetMon brings **Wireshark's 3-pane inspection workflow into the browser** and wraps it with everything Wireshark doesn't do: **continuous live monitoring, MITRE ATT&CK detections, redacted secret auditing, AI filtering, interactive topology, and multi-user operations**.
+Wireshark is the gold standard for opening a file on your desktop and inspecting one protocol. **WirePulse** brings **Wireshark's 3-pane inspection workflow into the browser** and wraps it with everything Wireshark doesn't do: **a zero-scroll SOC wallboard, continuous live NDR, MITRE ATT&CK detections, redacted secret auditing, multi-provider AI triage, active containment, case management, and distributed fleet orchestration**.
 
-| Capability | NetMon | Wireshark |
+| Capability | WirePulse | Wireshark |
 |---|---|---|
 | **3-pane packet workbench** (packet list + protocol tree + byte-linked Hex/ASCII) | ✅ Browser (virtualized grid, `j`/`k`/`/` nav) | ✅ Desktop GUI |
 | **Display filters + autocomplete + syntax validation + coloring rules** | ✅ `tshark -Y` + cached Python fallback | ✅ Native |
@@ -431,7 +433,7 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest -q                                                          # 187 tests
+python3 -m pytest -q                                                          # 188 tests
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 ```
@@ -475,7 +477,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (187 tests across Python 3.10–3.13)
+tests/                       pytest suite (188 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        architecture, rules, API, OpenAPI, deployment, screenshots
