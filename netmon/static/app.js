@@ -843,7 +843,7 @@
 
             function resize() {
                 const rect = canvas.parentElement.getBoundingClientRect();
-                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
                 canvas.width = Math.max(280, Math.floor(rect.width * dpr));
                 canvas.height = Math.max(220, Math.floor(rect.height * dpr));
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2716,8 +2716,8 @@
             const canvas = document.getElementById('fullTopoCanvas');
             const W = (canvas && canvas.clientWidth) ? canvas.clientWidth : 960;
             const H = (canvas && canvas.clientHeight) ? canvas.clientHeight : 540;
-            const cx = W * 0.5, cy = H * 0.5;
-            const rx = Math.min(W * 0.37, 360), ry = Math.min(H * 0.36, 220);
+            const cx = W * 0.5, cy = H * 0.52;
+            const rx = Math.min(W * 0.39, 430), ry = Math.min(H * 0.35, 245);
 
             const gateway = nodes.find(n => n.scope === 'internal' && /\.1$/.test(n.id));
             const internal = nodes.filter(n => n !== gateway && n.scope === 'internal');
@@ -2727,13 +2727,13 @@
             const builtNodes = [];
             const place = (n, bx, by, role) => {
                 const saved = fullTopo.customPos.get(n.id);
-                const r = role === 'gateway' ? 17 : Math.min(18, Math.max(9, 8 + Math.log10(Math.max(n.bytes || 10, 10)) * 1.45));
+                const r = role === 'gateway' ? 15 : Math.min(15, Math.max(8, 7 + Math.log10(Math.max(n.bytes || 10, 10)) * 1.25));
                 const obj = {
                     ...n, role, r,
-                    x: saved ? saved.x : bx,
-                    y: saved ? saved.y : by,
+                    x: bx, y: by,
                     baseX: bx, baseY: by,
-                    peers: 0
+                    peers: 0,
+                    pinned: Boolean(saved)
                 };
                 builtNodes.push(obj);
                 nodeMap.set(n.id, obj);
@@ -2741,12 +2741,45 @@
             if (gateway) place(gateway, cx, cy, 'gateway');
             internal.forEach((n, i) => {
                 const a = (i / Math.max(1, internal.length)) * Math.PI * 2 - Math.PI * 0.5;
-                place(n, cx + Math.cos(a) * rx * 0.54, cy + Math.sin(a) * ry * 0.56, 'internal');
+                place(n, cx + Math.cos(a) * rx * 0.60, cy + Math.sin(a) * ry * 0.62, 'internal');
             });
             external.forEach((n, i) => {
                 const a = (i / Math.max(1, external.length)) * Math.PI * 2 - Math.PI * 0.32;
                 place(n, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 'external');
             });
+
+            // Iterative collision relaxation keeps nodes (and their labels) breathable.
+            const bounds = { minX: cx - rx - 18, maxX: cx + rx + 18, minY: cy - ry - 26, maxY: cy + ry + 26 };
+            for (let pass = 0; pass < 36; pass++) {
+                let moved = false;
+                for (let i = 0; i < builtNodes.length; i++) {
+                    for (let j = i + 1; j < builtNodes.length; j++) {
+                        const a = builtNodes[i], b = builtNodes[j];
+                        const minDist = a.r + b.r + 44;
+                        let dx = b.x - a.x, dy = b.y - a.y;
+                        let dist = Math.hypot(dx, dy);
+                        if (dist >= minDist) continue;
+                        if (dist < 0.01) {
+                            const ang = (i + 1) * 1.7 + (j + 1) * 0.9;
+                            dx = Math.cos(ang); dy = Math.sin(ang); dist = 1;
+                        }
+                        const push = (minDist - dist) * 0.52;
+                        const ux = dx / dist, uy = dy / dist;
+                        if (!a.pinned) { a.x -= ux * push; a.y -= uy * push; moved = true; }
+                        if (!b.pinned) { b.x += ux * push; b.y += uy * push; moved = true; }
+                    }
+                }
+                for (const n of builtNodes) {
+                    n.x = Math.max(bounds.minX, Math.min(bounds.maxX, n.x));
+                    n.y = Math.max(bounds.minY, Math.min(bounds.maxY, n.y));
+                }
+                if (!moved) break;
+            }
+            // Restore user-dragged positions after relaxation.
+            for (const n of builtNodes) {
+                const saved = fullTopo.customPos.get(n.id);
+                if (saved) { n.x = saved.x; n.y = saved.y; }
+            }
 
             const builtEdges = [];
             for (const e of edges) {
@@ -2774,7 +2807,7 @@
             const resize = () => {
                 const rect = canvas.parentElement.getBoundingClientRect();
                 if (!rect.width || !rect.height) return;
-                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
                 canvas.width = Math.floor(rect.width * dpr);
                 canvas.height = Math.floor(rect.height * dpr);
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2782,7 +2815,7 @@
             window.addEventListener('resize', resize);
             resize();
 
-            const topoStars = Array.from({ length: 150 }, (_, i) => ({
+            const topoStars = Array.from({ length: 105 }, (_, i) => ({
                 x: ((i * 73.37) % 1000) / 1000,
                 y: ((i * 197.13) % 1000) / 1000,
                 r: 0.35 + ((i * 31) % 100) / 100 * 1.45,
@@ -2790,7 +2823,7 @@
                 speed: 0.35 + ((i * 17) % 100) / 100 * 1.35,
                 tint: i % 7 === 0 ? '255,120,120' : (i % 5 === 0 ? '255,210,130' : '170,220,255')
             }));
-            const topoDust = Array.from({ length: 36 }, (_, i) => ({
+            const topoDust = Array.from({ length: 20 }, (_, i) => ({
                 x: ((i * 149.7) % 1000) / 1000,
                 y: ((i * 251.3) % 1000) / 1000,
                 vx: (((i * 19) % 21) - 10) * 0.000018,
@@ -2991,11 +3024,8 @@
                         d.x = (d.x + d.vx * 60 + 1) % 1;
                         d.y = (d.y + d.vy * 60 + 1) % 1;
                         const dx = d.x * w, dy = d.y * h;
-                        const dg = ctx.createRadialGradient(dx, dy, 0, dx, dy, d.r * 4);
-                        dg.addColorStop(0, 'rgba(120, 210, 255, 0.32)');
-                        dg.addColorStop(1, 'rgba(0,0,0,0)');
-                        ctx.fillStyle = dg;
-                        ctx.beginPath(); ctx.arc(dx, dy, d.r * 4, 0, Math.PI * 2); ctx.fill();
+                        ctx.fillStyle = 'rgba(120, 210, 255, 0.16)';
+                        ctx.beginPath(); ctx.arc(dx, dy, d.r * 2.4, 0, Math.PI * 2); ctx.fill();
                     }
                     ctx.restore();
 
@@ -3123,15 +3153,10 @@
                         ctx.stroke();
                     }
 
-                    // Azimuth & Zone telemetry labels
-                    ctx.font = '700 9.5px ui-monospace, Menlo, Consolas, monospace';
-                    ctx.textAlign = 'center';
-                    ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
-                    ctx.fillText('SECTOR 01 · INTERNAL LAN', cx, cy - ry * 0.56 - 8);
-                    ctx.fillStyle = 'rgba(245, 158, 11, 0.6)';
-                    ctx.fillText('SECTOR 02 · EXTERNAL PERIMETER', cx, cy - ry - 10);
-                    ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
+                    // Azimuth ticks (zone legend lives in the HUD to keep the mesh uncluttered)
                     ctx.font = '600 8.5px ui-monospace, Menlo, Consolas, monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = 'rgba(148, 163, 184, 0.34)';
                     ctx.fillText('090°', cx + rx + 20, cy + 3);
                     ctx.fillText('270°', cx - rx - 20, cy + 3);
                     ctx.fillText('180°', cx, cy + ry + 14);
@@ -3145,8 +3170,8 @@
                         const { cpx, cpy } = edgeCtrl(e, cx, cy);
                         const linked = (hn && (e.a === hn || e.b === hn)) || he === e;
                         const dim = (hn || he) && !linked;
-                        const alpha = dim ? 0.06 : (linked ? 0.98 : (e.alerted ? 0.78 : 0.38));
-                        const lw = Math.min(3.8, (e.alerted ? 1.8 : 1.0) + Math.log10(Math.max(e.bytes || 10, 10)) * 0.28);
+                        const alpha = dim ? 0.045 : (linked ? 0.96 : (e.alerted ? 0.42 : 0.20));
+                        const lw = Math.min(3.1, (e.alerted ? 1.25 : 0.8) + Math.log10(Math.max(e.bytes || 10, 10)) * 0.22);
 
                         ctx.save();
                         // Soft outer conduit bloom
@@ -3157,7 +3182,7 @@
                             ctx.strokeStyle = e.alerted
                                 ? `rgba(239, 68, 68, ${(alpha * 0.26).toFixed(2)})`
                                 : `rgba(56, 189, 248, ${(alpha * 0.22).toFixed(2)})`;
-                            ctx.lineWidth = lw + 5;
+                            ctx.lineWidth = lw + 4;
                             ctx.stroke();
                         }
                         // Crisp inner laser core
@@ -3196,7 +3221,7 @@
                     }
 
                     // 5. High-Speed Comet Photon Packets Streaming Along Live Conduits
-                    if (fullTopo.edges.length && fullTopo.packets.length < 24 && Math.random() < 0.22) {
+                    if (fullTopo.edges.length && fullTopo.packets.length < 15 && Math.random() < 0.16) {
                         const e = fullTopo.edges[Math.floor(Math.random() * fullTopo.edges.length)];
                         fullTopo.packets.push({
                             e, u: 0,
@@ -3215,7 +3240,7 @@
                         const px = inv * inv * p.e.a.x + 2 * inv * p.u * cpx + p.u * p.u * p.e.b.x;
                         const py = inv * inv * p.e.a.y + 2 * inv * p.u * cpy + p.u * p.u * p.e.b.y;
                         p.trail.push({ x: px, y: py });
-                        if (p.trail.length > 12) p.trail.shift();
+                        if (p.trail.length > 8) p.trail.shift();
                         for (let j = 1; j < p.trail.length; j++) {
                             const fr = j / p.trail.length;
                             ctx.strokeStyle = p.e.alerted
@@ -3342,20 +3367,60 @@
                             ctx.fillText(String(n.alerts), n.x + n.r * 0.85, n.y - n.r * 0.85 + 3);
                         }
 
-                        // High-tech IP telemetry pill with left status accent bar
-                        ctx.font = '600 10.5px ui-monospace, Menlo, Consolas, monospace';
+                    }
+
+                    // Decluttered telemetry pills: try below/above/left/right and avoid node/label collisions.
+                    const labelBoxes = [];
+                    const occupied = fullTopo.nodes.map(n => ({
+                        x: n.x - n.r - 4, y: n.y - n.r - 4, w: (n.r + 4) * 2, h: (n.r + 4) * 2
+                    }));
+                    const overlaps = (a, b) => !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+                    const labelOrder = fullTopo.nodes.slice().sort((a, b) => {
+                        const score = n => (hn === n ? 1000 : 0) + (n.role === 'gateway' ? 200 : 0) + (n.alerts > 0 ? 100 : 0) + (n.peers || 0);
+                        return score(b) - score(a);
+                    });
+                    ctx.font = '600 9.5px ui-monospace, Menlo, Consolas, monospace';
+                    for (const n of labelOrder) {
+                        const isAlert = n.alerts > 0;
+                        const col = isAlert ? '#ef4444' : (n.scope === 'internal' ? '#38bdf8' : '#f59e0b');
                         const lbl = n.role === 'gateway' ? `GW · ${n.id}` : n.id;
-                        const tw = ctx.measureText(lbl).width + 16;
-                        const px = n.x - tw / 2, py = n.y + n.r + 9;
-                        ctx.fillStyle = isAlert ? 'rgba(69, 10, 10, 0.92)' : 'rgba(6, 9, 16, 0.9)';
-                        ctx.strokeStyle = isAlert ? 'rgba(239, 68, 68, 0.8)' : 'rgba(56, 189, 248, 0.35)';
-                        ctx.lineWidth = 0.9;
-                        ctx.fillRect(px, py, tw, 17);
-                        ctx.strokeRect(px, py, tw, 17);
+                        const tw = ctx.measureText(lbl).width + 14;
+                        const th = 16;
+                        const pad = 6;
+                        const candidates = [
+                            { x: n.x - tw / 2, y: n.y + n.r + 8, align: 'center', tx: n.x },
+                            { x: n.x - tw / 2, y: n.y - n.r - th - 8, align: 'center', tx: n.x },
+                            { x: n.x + n.r + 8, y: n.y - th / 2, align: 'left', tx: n.x + n.r + 14 },
+                            { x: n.x - n.r - 8 - tw, y: n.y - th / 2, align: 'right', tx: n.x - n.r - 14 },
+                        ];
+                        const important = hn === n || n.role === 'gateway' || isAlert;
+                        let chosen = null;
+                        for (const cand of candidates) {
+                            const box = { x: cand.x - pad, y: cand.y - pad, w: tw + pad * 2, h: th + pad * 2 };
+                            if (!occupied.some(o => overlaps(box, o)) && !labelBoxes.some(o => overlaps(box, o))) {
+                                chosen = { ...cand, box }; break;
+                            }
+                        }
+                        if (!chosen && important) {
+                            const cand = candidates[0];
+                            chosen = { ...cand, box: { x: cand.x - pad, y: cand.y - pad, w: tw + pad * 2, h: th + pad * 2 } };
+                        }
+                        if (!chosen) continue;
+                        labelBoxes.push(chosen.box);
+                        const linked = !hn || hn === n || fullTopo.edges.some(e => (e.a === hn && e.b === n) || (e.b === hn && e.a === n));
+                        ctx.globalAlpha = linked ? 1 : 0.24;
+                        const px = chosen.x, py = chosen.y;
+                        ctx.fillStyle = isAlert ? 'rgba(69, 10, 10, 0.94)' : 'rgba(6, 9, 16, 0.92)';
+                        ctx.strokeStyle = hn === n ? '#ffffff' : (isAlert ? 'rgba(239, 68, 68, 0.82)' : 'rgba(56, 189, 248, 0.36)');
+                        ctx.lineWidth = hn === n ? 1.4 : 0.9;
+                        ctx.fillRect(px, py, tw, th);
+                        ctx.strokeRect(px, py, tw, th);
                         ctx.fillStyle = col;
-                        ctx.fillRect(px, py, 3, 17);
+                        ctx.fillRect(px, py, 3, th);
                         ctx.fillStyle = isAlert ? '#fecaca' : '#f1f5f9';
-                        ctx.fillText(lbl, n.x + 1.5, py + 12);
+                        ctx.textAlign = chosen.align;
+                        ctx.fillText(lbl, chosen.tx, py + 11.5);
+                        ctx.textAlign = 'center';
                     }
                     ctx.globalAlpha = 1;
                     ctx.textAlign = 'left';
