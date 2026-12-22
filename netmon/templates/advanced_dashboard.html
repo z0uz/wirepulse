@@ -1784,6 +1784,83 @@
         .pkt-hex-b { color: #fca5a5; }
         .pkt-hex-a { color: #9ca3af; }
 
+        /* Cmd+K Command Palette & Active Cross-Filter Chip */
+        .filter-chip {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(239, 68, 68, 0.55);
+            color: #fca5a5;
+            font-size: 9px;
+            font-weight: 700;
+            padding: 3px 7px;
+            border-radius: 2px;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .filter-chip.active { display: inline-flex; }
+        .filter-chip:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
+        .cmd-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 4, 7, 0.72);
+            backdrop-filter: blur(4px);
+            z-index: 980;
+            display: none;
+            align-items: flex-start;
+            justify-content: center;
+            padding-top: 11vh;
+        }
+        .cmd-backdrop.open { display: flex; }
+        .cmd-modal {
+            width: min(560px, 92vw);
+            background: #090a0f;
+            border: 1px solid #262938;
+            border-top: 2px solid var(--crimson);
+            border-radius: 3px;
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.9);
+            overflow: hidden;
+            font-family: var(--font-mono);
+        }
+        .cmd-input-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 11px 14px;
+            border-bottom: 1px solid #1a1c26;
+            background: #0c0d13;
+        }
+        .cmd-input-wrap input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: #f3f4f6;
+            font-family: var(--font-mono);
+            font-size: 12.5px;
+            outline: none;
+        }
+        .cmd-list { max-height: 360px; overflow-y: auto; padding: 6px; }
+        .cmd-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 7px 10px;
+            border-radius: 2px;
+            cursor: pointer;
+            font-size: 11px;
+            color: #d1d5db;
+            border-left: 2px solid transparent;
+        }
+        .cmd-item:hover, .cmd-item.selected {
+            background: rgba(239, 68, 68, 0.14);
+            border-left-color: var(--crimson);
+            color: #fff;
+        }
+        .cmd-item-sub { font-size: 9px; color: #7c8194; text-transform: uppercase; letter-spacing: 0.06em; }
+
         /* 06 FLOWS & RISK MATRIX (like 04 WHAT RUNS ON IT) */
         .risk-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
         .risk-table th {
@@ -2435,11 +2512,13 @@
                 </div>
 
                 <div class="deck-controls">
+                    <span class="filter-chip" id="activeFilterChip" onclick="clearGlobalFilter()" title="Clear active cross-filter"></span>
                     <div class="search-wrap">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                         <input type="text" id="globalFilter" placeholder="Filter IPs, proto..." oninput="applyFilter()">
                         <span class="kbd">/</span>
                     </div>
+                    <button class="icon-btn" onclick="openCmdPalette()" title="Command Palette (Ctrl+K / Cmd+K)">⌘K</button>
                     <span class="badge" id="roleBadge" style="display:none"></span>
                     <button class="icon-btn" onclick="toggleAI()" title="Toggle AI Traffic Analysis">✦ AI</button>
                     <button class="icon-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
@@ -3341,6 +3420,18 @@
                 <div class="empty-state">Select a packet to inspect...</div>
             </div>
         </aside>
+
+        <!-- Cmd+K Command Palette -->
+        <div class="cmd-backdrop" id="cmdBackdrop" onclick="if(event.target===this)closeCmdPalette()">
+            <div class="cmd-modal" role="dialog" aria-label="Command Palette">
+                <div class="cmd-input-wrap">
+                    <span style="color:var(--crimson);font-weight:800;">⌘</span>
+                    <input type="text" id="cmdInput" placeholder="Jump to view, filter host IP, refresh threat intel, block IP..." oninput="renderCmdList()">
+                    <span class="kbd">ESC</span>
+                </div>
+                <div class="cmd-list" id="cmdList"></div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -3517,7 +3608,122 @@
         }
 
         function applyFilter() {
+            const q = (document.getElementById('globalFilter')?.value || '').trim();
+            const chip = document.getElementById('activeFilterChip');
+            if (chip) {
+                chip.classList.toggle('active', !!q);
+                if (q) chip.textContent = `FILTER: ${q.slice(0, 18)} ×`;
+            }
             if (lastData) updateDashboard(lastData);
+        }
+
+        function setCrossFilter(q) {
+            const inp = document.getElementById('globalFilter');
+            if (inp) inp.value = q || '';
+            applyFilter();
+        }
+
+        function clearGlobalFilter() {
+            setCrossFilter('');
+        }
+
+        async function blockHostPrompt(ip, reason = 'Manual SOC containment') {
+            if (!ip) return;
+            const mins = prompt(`Quarantine / block ${ip} for how many minutes?`, '60');
+            if (mins === null) return;
+            try {
+                const r = await apiFetch('/api/respond/block', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip, reason, duration_minutes: parseInt(mins, 10) || 60 })
+                });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                alert(`Contained ${d.ip} (${d.mode}): ${d.note}`);
+                if (document.getElementById('view-settings')?.classList.contains('active')) loadSettings();
+            } catch (e) {
+                alert('Containment failed: ' + e.message);
+            }
+        }
+
+        async function refreshThreatIntel() {
+            try {
+                const r = await apiFetch('/api/threat-intel/refresh', { method: 'POST' });
+                const d = await r.json();
+                if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                alert(`Threat Intel synced: ${(d.counts || {}).total || 0} IOCs loaded.`);
+            } catch (e) {
+                alert('Threat Intel refresh failed: ' + e.message);
+            }
+        }
+
+        // ---- Cmd+K Command Palette ----
+        let cmdSelectedIdx = 0;
+        let cmdCurrentItems = [];
+
+        function getCmdItems() {
+            const items = [
+                { label: 'Overview — Zero-Scroll SOC Wallboard', sub: 'View', run: () => showView('overview') },
+                { label: 'Packets — 3-Pane Wireshark Workbench', sub: 'View', run: () => showView('packets') },
+                { label: 'Detections & Alerts', sub: 'View', run: () => { showView('detections'); loadDetections(); } },
+                { label: 'Secret & Encryption Hygiene Audit', sub: 'View', run: () => showView('secrets') },
+                { label: 'Devices & Passive OS Inventory', sub: 'View', run: () => showView('devices') },
+                { label: 'Connections & Active Flows', sub: 'View', run: () => showView('connections') },
+                { label: 'AI Analyst Chat', sub: 'View', run: () => { showView('ai'); loadAIStatus(); } },
+                { label: 'PCAP Deep Analysis Lab', sub: 'View', run: () => showView('pcap') },
+                { label: 'Settings, Rules & Audit Log', sub: 'View', run: () => { showView('settings'); loadSettings(); } },
+                { label: 'Toggle Sidebar Menu (Hide / Show)', sub: 'Action · [', run: () => toggleSidebar() },
+                { label: 'Pause / Resume Live Capture', sub: 'Action', run: () => togglePause() },
+                { label: 'Refresh Threat Intel Feeds (Abuse.ch)', sub: 'Threat Intel', run: () => refreshThreatIntel() },
+                { label: 'Clear Active Cross-Filter', sub: 'Filter', run: () => clearGlobalFilter() },
+            ];
+            if (lastData && lastData.devices) {
+                lastData.devices.slice(0, 12).forEach(d => {
+                    const os = d.os_guess ? ` · ${d.os_guess}` : '';
+                    items.push({
+                        label: `Cross-filter host ${d.ip}${os}`,
+                        sub: 'Host',
+                        run: () => { showView('overview'); setCrossFilter(d.ip); }
+                    });
+                });
+            }
+            return items;
+        }
+
+        function openCmdPalette() {
+            const bd = document.getElementById('cmdBackdrop');
+            const inp = document.getElementById('cmdInput');
+            if (!bd || !inp) return;
+            bd.classList.add('open');
+            inp.value = '';
+            cmdSelectedIdx = 0;
+            renderCmdList();
+            setTimeout(() => inp.focus(), 20);
+        }
+
+        function closeCmdPalette() {
+            const bd = document.getElementById('cmdBackdrop');
+            if (bd) bd.classList.remove('open');
+        }
+
+        function renderCmdList() {
+            const list = document.getElementById('cmdList');
+            const q = (document.getElementById('cmdInput')?.value || '').trim().toLowerCase();
+            if (!list) return;
+            cmdCurrentItems = getCmdItems().filter(it => !q || `${it.label} ${it.sub}`.toLowerCase().includes(q));
+            if (cmdSelectedIdx >= cmdCurrentItems.length) cmdSelectedIdx = 0;
+            list.innerHTML = cmdCurrentItems.length ? cmdCurrentItems.map((it, idx) => `
+                <div class="cmd-item ${idx === cmdSelectedIdx ? 'selected' : ''}" onclick="execCmdItem(${idx})">
+                    <span>${escapeHtml(it.label)}</span>
+                    <span class="cmd-item-sub">${escapeHtml(it.sub)}</span>
+                </div>
+            `).join('') : '<div class="empty-state">No matching commands.</div>';
+        }
+
+        function execCmdItem(idx) {
+            const it = cmdCurrentItems[idx];
+            closeCmdPalette();
+            if (it && it.run) it.run();
         }
 
         function matchesFilter(text) {
@@ -3691,9 +3897,9 @@
                 const rawName = String(d.name || d.ip);
                 const cleanName = /^Unknown\s*\(/i.test(rawName) ? d.ip : rawName;
                 const sub = cleanName === d.ip
-                    ? (d.vendor ? String(d.vendor).replace(/\s*\([^)]*\)/g, '') : (d.mac || 'active host'))
-                    : d.ip;
-                return `<div class="fleet-cell ${flagged ? 'flagged' : ''}" onclick="showView('devices')" title="${rawName} · ${d.ip}">
+                    ? (d.os_guess || (d.vendor ? String(d.vendor).replace(/\s*\([^)]*\)/g, '') : (d.mac || 'active host')))
+                    : (d.os_guess ? `${d.ip} · ${d.os_guess}` : d.ip);
+                return `<div class="fleet-cell ${flagged ? 'flagged' : ''}" onclick="setCrossFilter('${d.ip}')" title="${rawName} · ${d.ip}${d.os_guess ? ' · ' + d.os_guess : ''} (click to cross-filter)">
                     <div style="min-width:0;">
                         <div class="fleet-cell-name">${cleanName}</div>
                         <div class="fleet-cell-sub">${sub}</div>
@@ -6167,6 +6373,7 @@
                             ${(a.status || 'new') !== 'new' ? `<button onclick="updateAlertStatus('${uid}','new')">Reopen</button>` : ''}
                             <button onclick="noteAlert('${uid}')">Add note</button>
                             <button onclick="suppressAlert('${uid}')">Suppress rule</button>
+                            ${a.src ? `<button onclick="blockHostPrompt('${escapeHtml(a.src)}','${escapeHtml(a.rule_id || a.title || 'Alert containment')}')">Block ${escapeHtml(a.src)}</button>` : ''}
                             ${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}
                         </div>` : `<div class="det-actions">${(a.src || a.dst) ? `<button onclick="wsFilterAlert('${escapeHtml(a.src || '')}','${escapeHtml(a.dst || '')}')">Packets →</button>` : ''}<span class="badge">read-only</span></div>`;
                     return `
@@ -6736,8 +6943,23 @@
             } catch (e) { /* ignore */ }
         })();
 
-        // Keyboard shortcuts: '/' focus search, '[' toggle menu, 'Escape' close packet drawer
+        // Keyboard shortcuts: Cmd/Ctrl+K command palette, '/' search, '[' toggle menu, 'Escape' close overlays
         document.addEventListener('keydown', e => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                const bd = document.getElementById('cmdBackdrop');
+                if (bd && bd.classList.contains('open')) closeCmdPalette();
+                else openCmdPalette();
+                return;
+            }
+            const cmdOpen = document.getElementById('cmdBackdrop')?.classList.contains('open');
+            if (cmdOpen) {
+                if (e.key === 'Escape') { closeCmdPalette(); return; }
+                if (e.key === 'ArrowDown') { e.preventDefault(); cmdSelectedIdx = Math.min(cmdCurrentItems.length - 1, cmdSelectedIdx + 1); renderCmdList(); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); cmdSelectedIdx = Math.max(0, cmdSelectedIdx - 1); renderCmdList(); return; }
+                if (e.key === 'Enter') { e.preventDefault(); execCmdItem(cmdSelectedIdx); return; }
+                return;
+            }
             if (e.key === 'Escape') { closePacketDrawer(); return; }
             if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
                 if (e.key === '/') {

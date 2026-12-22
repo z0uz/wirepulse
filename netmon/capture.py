@@ -11,7 +11,7 @@ import uuid
 
 from netmon.config import ALERT_COOLDOWN, MAX_CONNECTIONS, MAX_DNS_PER_IP, SCAN_PORT_THRESHOLD, SCAN_WINDOW
 from netmon.state import monitor_data
-from netmon import config
+from netmon import config, enrich, fingerprint
 
 log = logging.getLogger('netmon.capture')
 
@@ -89,7 +89,7 @@ def record_error(packet, exc):
         log.warning('%d packet processing errors so far; latest: %s at %s', n, entry['error'], where)
 from netmon.services import ActivityAnalyzer, ServiceMapper
 from netmon.rdns import reverse_dns
-from netmon import enrich, store, events
+from netmon import store, events
 from netmon.detections import DetectionEngine, set_active_engine
 from netmon.secrets_audit import (REDACTED_PAYLOAD_NOTICE, redact_http_headers, redact_path,
                                   scan_packet_for_leaks)
@@ -220,6 +220,7 @@ class AdvancedPacketMonitor:
             if mac and dev.get('mac') in (None, '', 'unknown'):
                 dev['mac'] = mac
             dev['last_seen'] = timestamp.isoformat()
+        fingerprint.fingerprint_device(dev, hostname=dev.get('name'), vendor=enrich.vendor(dev.get('mac')))
         return dev
     
     def format_hex_dump(self, data, bytes_per_line=16):

@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict, deque
 from datetime import datetime
 
-from netmon import allowlist, config, enrich, notify
+from netmon import allowlist, config, enrich, notify, threat_feeds
 from netmon.rules import RuleSet
 
 log = logging.getLogger('netmon.detections')
@@ -354,6 +354,29 @@ class DetectionEngine:
             events.append({'type': 'http_request', 'src': src, 'dst': dst, 'dport': dport or 80,
                            'method': http_info.get('method', ''), 'host': http_info.get('host', ''),
                            'path': http_info.get('path', ''), 'user_agent': http_info.get('user_agent', '')})
+
+        # --- Threat Intelligence IOC feed matching (IP / Domain / JA3)
+        ti = threat_feeds.get_manager()
+        for candidate_ip in (dst, src):
+            hit = ti.match_ip(candidate_ip)
+            if hit:
+                events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
+                               'indicator': hit['indicator'], 'kind': 'ip',
+                               'feed': hit['feed'], 'threat': hit['threat']})
+                break
+        for dom in (details.get('query'), details.get('sni'), (http_info or {}).get('host')):
+            hit = ti.match_domain(dom)
+            if hit:
+                events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
+                               'indicator': hit['indicator'], 'kind': 'domain',
+                               'feed': hit['feed'], 'threat': hit['threat']})
+                break
+        if isinstance(tls, dict) and tls.get('ja3'):
+            hit = ti.match_ja3(tls.get('ja3'))
+            if hit:
+                events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
+                               'indicator': hit['indicator'], 'kind': 'ja3',
+                               'feed': hit['feed'], 'threat': hit['threat']})
 
         # --- Data exfiltration (private -> public uploads)
         if src and dst and p.get('size'):

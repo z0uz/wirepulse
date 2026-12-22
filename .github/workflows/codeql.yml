@@ -31,3 +31,12 @@ jobs:
       - uses: github/codeql-action/analyze@v3
         with:
           category: "/language:python"
+          output: codeql-results
+          upload: ${{ !github.event.repository.private }}
+      - name: Upload SARIF artifact (private repo fallback)
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: codeql-results/*.sarif
+          if-no-files-found: ignore

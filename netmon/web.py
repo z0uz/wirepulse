@@ -18,8 +18,9 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, diagnostics, dissect, display_filter,
-                    enrich, events, incident, metrics, notify, pcap_analyzer, pcap_diff, proc_attrib, store, workbench)
+from netmon import (__version__, alerts, allowlist, audit_log, auth, capture, config, detections, diagnostics, dissect,
+                    display_filter, enrich, events, incident, metrics, notify, pcap_analyzer, pcap_diff, proc_attrib,
+                    respond, store, threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -1889,3 +1890,84 @@ def audit_report():
         mimetype='text/markdown; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="netmon_hygiene_report_{datetime.now().strftime("%Y%m%d_%H%M%S")}.md"'},
     )
+
+
+# ---- Phase 1: Threat Intel Feeds, Immutable Audit Log & Active Response ----
+
+def _audit(action, target='', detail=''):
+    try:
+        audit_log.get_audit_log().record(
+            action=action,
+            target=target,
+            detail=detail,
+            actor=AUTH.get('user', 'admin') if g.get('auth_via') != 'none' else 'local',
+            role=g.get('auth_role', 'admin'),
+            remote_ip=request.remote_addr or '',
+        )
+    except Exception:
+        pass
+
+
+@app.route('/api/threat-intel/status')
+def api_threat_intel_status():
+    return jsonify(threat_feeds.get_manager().status())
+
+
+@app.route('/api/threat-intel/refresh', methods=['POST'])
+def api_threat_intel_refresh():
+    status = threat_feeds.get_manager().refresh()
+    _audit('threat_intel.refresh', 'feeds', {'total': status.get('counts', {}).get('total', 0)})
+    return jsonify(status)
+
+
+@app.route('/api/audit-log')
+def api_audit_log():
+    limit = _int_value(request.args.get('limit'), 100, minimum=1, maximum=500)
+    action = request.args.get('action') or None
+    q = request.args.get('q') or None
+    alog = audit_log.get_audit_log()
+    return jsonify({
+        'entries': alog.query(limit=limit, action=action, q=q),
+        'chain': alog.verify_chain(),
+    })
+
+
+@app.route('/api/respond/blocks')
+def api_respond_blocks():
+    return jsonify({'blocks': respond.get_responder().list_blocks()})
+
+
+@app.route('/api/respond/block', methods=['POST'])
+def api_respond_block():
+    body = _json_body()
+    ip = (body.get('ip') or '').strip()
+    reason = body.get('reason') or 'Manual SOC containment'
+    duration = _int_value(body.get('duration_minutes'), 60, minimum=1, maximum=43200)
+    mode = body.get('mode') or None
+    try:
+        entry = respond.get_responder().block_ip(
+            ip, reason=reason, duration_minutes=duration,
+            actor=AUTH.get('user', 'admin'), mode=mode,
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except RuntimeError as exc:
+        return jsonify({'error': str(exc)}), 500
+    _audit('respond.block', entry['ip'], {'mode': entry['mode'], 'minutes': duration, 'reason': reason})
+    events.bus.publish('response', {'action': 'block', **entry})
+    return jsonify(entry), 201
+
+
+@app.route('/api/respond/block/<path:ip>', methods=['DELETE'])
+def api_respond_unblock(ip):
+    try:
+        removed = respond.get_responder().unblock_ip(ip, actor=AUTH.get('user', 'admin'))
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    if not removed:
+        return jsonify({'error': 'IP is not currently blocked'}), 404
+    _audit('respond.unblock', removed['ip'], {'mode': removed.get('mode', '')})
+    events.bus.publish('response', {'action': 'unblock', 'ip': removed['ip']})
+    return jsonify({'unblocked': True, 'ip': removed['ip']})

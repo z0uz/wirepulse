@@ -257,3 +257,19 @@ rules:
     tags: [dns, tunnel]
     remediation: Inspect the queried domain and the client process that generated it.
     references: [https://attack.mitre.org/techniques/T1071/004/]
+
+  - id: NETMON-019
+    title: Threat Intel IOC Match
+    description: Traffic matched a known malicious IP, domain, or JA3 fingerprint from threat intelligence feeds.
+    severity: critical
+    event: threat_intel_match
+    when:
+      all:
+        - field: indicator
+          exists: true
+    dedupe: [src, indicator]
+    message: "{src} matched {feed} IOC ({kind}: {indicator}) — {threat}"
+    mitre: [T1071]
+    tags: [threat-intel, ioc, c2]
+    remediation: Isolate the host, inspect process attribution and related flows, and block the indicator at the perimeter.
+    references: [https://feodotracker.abuse.ch/, https://urlhaus.abuse.ch/]

@@ -7,7 +7,7 @@
 [![CI](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/z0uz/advanced-packet-monitor/actions/workflows/ci.yml)
 [![Python 3.10–3.13](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Version 3.0.0](https://img.shields.io/badge/version-3.0.0-ffb000)](CHANGELOG.md)
-[![Tests: 172 passing](https://img.shields.io/badge/tests-172%20passing-00e68a)](#development)
+[![Tests: 178 passing](https://img.shields.io/badge/tests-178%20passing-00e68a)](#development)
 [![Docker ready](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-00d4ff)](LICENSE)
 
