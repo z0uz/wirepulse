@@ -55,10 +55,12 @@ def test_replay_has_layers_raw_frame_and_redaction():
     AdvancedPacketMonitor().replay_file(DEMO)
     with monitor_data['lock']:
         pkts = {p['id']: p for p in monitor_data['packets']}
+        details = dict(monitor_data['packet_details'])
         assert list(monitor_data['raw_packet_ids'])[-1] == 104
-    assert pkts[1]['layers'] and pkts[1]['raw_hex']
-    assert any(layer['name'] in ('TCP', 'Transmission Control Protocol') for layer in pkts[1]['layers'])
-    assert pkts[3].get('frame_redacted') and not pkts[3].get('raw_hex') and pkts[3].get('layers') is None
+    assert 'layers' not in pkts[1] and 'raw_hex' not in pkts[1]  # verbose details live in bounded cache only
+    assert details[1]['layers'] and details[1]['raw_hex']
+    assert any(layer['name'] in ('TCP', 'Transmission Control Protocol') for layer in details[1]['layers'])
+    assert pkts[3].get('frame_redacted') and not details[3].get('raw_hex') and details[3].get('layers') is None
     # detail list endpoint strips verbose fields, detail endpoint keeps them
     client, saved = _client()
     try:

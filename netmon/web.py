@@ -79,7 +79,11 @@ def _find_packet_info(packet_id):
     with monitor_data['lock']:
         for pkt in monitor_data['packets']:
             if pkt.get('id') == packet_id:
-                return dict(pkt)
+                out = dict(pkt)
+                detail = monitor_data.get('packet_details', {}).get(packet_id)
+                if detail:
+                    out.update(detail)
+                return out
     return None
 
 
@@ -435,12 +439,11 @@ def get_ai_analysis():
 
 @app.route('/api/packet/<int:packet_id>')
 def get_packet_details(packet_id):
-    """API endpoint for individual packet details"""
-    with monitor_data['lock']:
-        for pkt in monitor_data['packets']:
-            if pkt['id'] == packet_id:
-                return jsonify(pkt)
+    """API endpoint for individual packet details (includes bounded detail cache)."""
+    pkt = _find_packet_info(packet_id)
+    if pkt is None:
         return jsonify({'error': 'Packet not found'}), 404
+    return jsonify(pkt)
 
 
 @app.route('/api/packet/<int:packet_id>/decode')

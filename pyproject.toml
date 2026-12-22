@@ -70,6 +70,10 @@ addopts = "-ra"
 source = ["netmon"]
 omit = ["netmon/cli.py", "netmon/pcap_analyzer.py"]
 
+[tool.coverage.report]
+fail_under = 70
+skip_covered = true
+
 [tool.ruff]
 line-length = 140
 target-version = "py310"

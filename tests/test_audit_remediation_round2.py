@@ -3,7 +3,10 @@ import io
 import os
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
+
+import pytest
 
 from conftest import DEMO
 from netmon import auth, dissect, display_filter, pcap_analyzer, respond, tshark_limit, web
@@ -260,3 +263,113 @@ def test_store_mirrors_external_backend(tmp_path, monkeypatch):
         assert written == [('alerts', 1), ('dns', 1)]
     finally:
         s.close()
+
+
+def test_packet_detail_cache_is_bounded_and_packets_stay_lean(monkeypatch):
+    from netmon import capture as capture_mod
+    from netmon.state import monitor_data
+    monkeypatch.setattr(capture_mod.config, 'DETAIL_PACKETS', 2)
+    with monitor_data['lock']:
+        old_details = dict(monitor_data.get('packet_details', {}))
+        monitor_data['packet_details'].clear()
+    try:
+        AdvancedPacketMonitor().replay_file(DEMO)
+        with monitor_data['lock']:
+            assert all('layers' not in p and 'raw_hex' not in p for p in monitor_data['packets'])
+            details = monitor_data['packet_details']
+            assert len(details) == 2
+            assert list(details.keys()) == [103, 104]
+            assert details[103]['layers'] and details[103]['raw_hex']
+    finally:
+        with monitor_data['lock']:
+            monitor_data['packet_details'].clear()
+            monitor_data['packet_details'].update(old_details)
+
+
+def test_clickhouse_backend_http_roundtrip():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from netmon import storage_backends
+
+    received = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length') or 0)
+            received['path'] = self.path
+            received['body'] = self.rfile.read(length)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'Ok')
+
+        def log_message(self, *_args):
+            pass
+
+    srv = HTTPServer(('127.0.0.1', 0), Handler)
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.handle_request, daemon=True)
+    thread.start()
+    try:
+        backend = storage_backends.ClickHouseHTTPBackend(url=f'http://127.0.0.1:{port}', database='netmon')
+        res = backend.write_events('alerts', [{'id': 1, 'sev': 'high'}])
+    finally:
+        thread.join(timeout=5)
+        srv.server_close()
+    assert res['written'] == 1 and res['http_status'] == 200
+    assert 'alerts' in received['path'] and 'JSONEachRow' in received['path']
+    assert b'"sev": "high"' in received['body']
+
+
+def test_oidc_es256_signature_verification():
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from netmon import oidc
+
+    def b64u(data):
+        return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    pub = key.public_key().public_numbers()
+    size = 32
+    jwks = {'keys': [{
+        'kty': 'EC', 'crv': 'P-256', 'kid': 'ec-1', 'use': 'sig', 'alg': 'ES256',
+        'x': b64u(pub.x.to_bytes(size, 'big')), 'y': b64u(pub.y.to_bytes(size, 'big')),
+    }]}
+    header = b64u(json.dumps({'alg': 'ES256', 'typ': 'JWT', 'kid': 'ec-1'}).encode())
+    payload = b64u(json.dumps({'iss': 'https://idp.example', 'aud': 'client', 'sub': 'u1',
+                               'exp': int(time.time()) + 300}).encode())
+    signing_input = f'{header}.{payload}'.encode('ascii')
+    der = key.sign(signing_input, ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    raw_sig = r.to_bytes(size, 'big') + s.to_bytes(size, 'big')
+    token = f'{header}.{payload}.{b64u(raw_sig)}'
+    claims = oidc.verify_jwt_signature(token, jwks)
+    assert claims['sub'] == 'u1'
+    assert oidc.decode_jwt_claims(token)['sub'] == 'u1'
+
+
+def test_containment_unblock_verification_failure_keeps_block(tmp_path, monkeypatch):
+    monkeypatch.setenv('NETMON_ALLOW_FIREWALL', '1')
+    monkeypatch.setenv('NETMON_FIREWALL_BACKEND', 'iptables')
+    monkeypatch.setattr(respond.shutil, 'which', lambda name: f'/usr/sbin/{name}' if name in ('iptables', 'ip6tables') else None)
+
+    def fake_run(cmd, **kwargs):
+        res = SimpleNamespace(returncode=0, stdout='', stderr='')
+        if cmd[0] in ('iptables', 'ip6tables') and cmd[1] == '-C':
+            res.returncode = 0  # simulate rule stubbornly remaining
+        return res
+
+    monkeypatch.setattr(respond.subprocess, 'run', fake_run)
+    mgr = respond.ResponseManager(state_path=str(tmp_path / 'blocks.json'))
+    # Seed an existing firewall-mode block so unblock tries to remove it.
+    mgr.blocks['198.51.100.45'] = {
+        'ip': '198.51.100.45', 'mode': 'firewall', 'created_at': '2026-01-01T00:00:00+00:00',
+        'expires_ts': time.time() + 600, 'duration_minutes': 10, 'reason': 'test',
+    }
+    with pytest.raises(RuntimeError, match='verification failed'):
+        mgr.unblock_ip('198.51.100.45')
+    assert mgr.is_blocked('198.51.100.45')

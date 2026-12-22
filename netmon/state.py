@@ -1,13 +1,14 @@
 """Shared in-memory state and limits"""
 from datetime import datetime
-from collections import deque, defaultdict
+from collections import deque, defaultdict, OrderedDict
 from threading import Lock
 
 from netmon.config import KEEP_PACKETS, REPORT_DIR, UI_PACKETS
 
 # Global data storage
 monitor_data = {
-    'packets': deque(maxlen=UI_PACKETS),  # Buffered decoded packets for live inspection & search
+    'packets': deque(maxlen=UI_PACKETS),  # Buffered decoded packets for live inspection & search (no raw hex/layers)
+    'packet_details': OrderedDict(),  # bounded packet_id -> {layers, raw_hex, raw_frame_len}
     'connections': defaultdict(lambda: {
         'packets': 0,
         'bytes': 0,

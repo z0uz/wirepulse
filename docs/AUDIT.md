@@ -554,3 +554,37 @@ These are known follow-ups and are not claimed as closed:
 - Audit hash chain remains tamper-evident but recomputable by a DB writer (external anchoring not implemented).
 
 **Updated verdict:** the P0 blockers from section 8 are now addressed with regression tests. The project is substantially hardened for a trusted lab / internal deployment. The remaining items are feature-wiring and production-maturity work (dumpcap/eBPF execution, memory/CPU tuning, supply-chain/fuzzing/coverage), not open P0 security holes from this audit.
+
+---
+
+## 10. Round-3 Hardening & Verification
+
+Verification after the follow-up hardening batch:
+
+- **224 tests passed** (`python -m pytest -q`)
+- **Coverage:** 76.94% (`--cov-fail-under=70`; CI gate added)
+- `ruff check ...` clean
+- `python -m compileall -q netmon tests` clean
+- `cargo test --locked` in `rust/wirepulse_core` — 3 Rust tests passed
+- `pip-audit -r requirements.txt` — no known vulnerabilities
+
+| Follow-up item | Status | Notes |
+|---|---|---|
+| Rust CI coverage | **Fixed** | CI now has a `rust` job: `cargo test --locked`, `maturin build --release`, wheel install, and a Python smoke assertion against `samples/demo.pcap`. Rust unit tests cover demo PCAP parsing, packet limits, and malformed frames. |
+| Supply-chain check | **Fixed (baseline)** | CI `security` job runs `pip-audit -r requirements.txt`; Dependabot config already covers pip, GitHub Actions, and Docker. Lockfile/SBOM generation remains future work. |
+| Coverage gate | **Fixed** | `pyproject.toml` and CI enforce `fail_under=70`; current total is ~77%. |
+| Fuzzing harness | **Fixed (smoke baseline)** | Added deterministic fuzz smoke tests for display filters, decompression, HTTP parsers, secret scanner, and diagnostics HTTP exchange parser. Not a long-running OSS-Fuzz campaign. |
+| Memory / packet detail cache | **Fixed** | `monitor_data['packets']` now stores only compact packet metadata. `layers`/`raw_hex`/`raw_frame_len` live in bounded `packet_details` (`NETMON_DETAIL_PACKETS`, default 200). `/api/packet/<id>`, `/decode`, `/tree`, search filters, and diagnostics still get details for cached packets; redaction also clears the cached detail. |
+| Storage integration test | **Improved** | Added a real localhost HTTP round-trip test for the ClickHouse HTTP backend; DuckDB/Postgres still require optional drivers/live servers for full integration. |
+| OIDC crypto coverage | **Improved** | Added ES256 JWKS/signature verification test alongside RS256 and negative tests. Real IdP end-to-end still needs a staging provider. |
+| Containment safety test | **Improved** | Added a test proving unblock fails closed and keeps the block record when firewall verification shows the rule still present. Real root firewall changes still require a disposable VM/container test. |
+
+### Remaining after round 3
+
+- Rust remains a classic-PCAP parsing MVP; live capture, pcapng/non-Ethernet, application-layer/stream parity, Flight Recorder ring writes, and `wirepulse-sensor` are not implemented.
+- Dumpcap is still an availability/command-builder probe (not the active live capture backend); eBPF remains a capability probe + manual bpftrace script.
+- CISA KEV/ThreatFox feeds are not implemented (README claims removed); Spamhaus DROP is via `enrich.py`.
+- `/proc` attribution still runs on the capture thread; workbench/LLM calls remain synchronous/background-job based.
+- OIDC pending state is process-memory only; no real IdP E2E test.
+- Viewer/demo can still read case/audit metadata by design; decide if that needs tightening.
+- Audit chain external anchoring, lockfile/SBOM, full fuzz/soak campaigns, and docs/OpenAPI route-vs-spec automation remain future work.

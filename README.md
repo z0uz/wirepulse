@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-216%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-224%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -333,6 +333,7 @@ Every setting can come from environment variables or a YAML/JSON file (`--config
 | `NETMON_HOST`, `NETMON_PORT` | Bind address (`127.0.0.1`) and port (`9000`). |
 | `NETMON_USER`, `NETMON_PASSWORD`, `NETMON_PASSWORD_HASH` | Dashboard login (prefer PBKDF2 hash). |
 | `NETMON_DEMO_MODE=1` | Enforce read-only public demo sandbox (raw packet/stream/tree/payload endpoints restricted). |
+| `NETMON_DETAIL_PACKETS` | Number of recent packets kept in the raw/layer detail cache (default `200`, bounded by `NETMON_UI_PACKETS`). |
 | `NETMON_THREAT_FEEDS=1` | Enable periodic Abuse.ch threat-feed refresh in the background. |
 | `NETMON_STORAGE_BACKEND=sqlite\|clickhouse\|duckdb\|postgres` | Optional external telemetry mirror for queued alerts/DNS/HTTP. |
 | `NETMON_DATA_DIR` | Data folder (`~/.local/share/netmon`): DB, reports, custom rules, keys. |
@@ -407,7 +408,7 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest -q                                                          # 216 tests
+python3 -m pytest -q                                                          # 224 tests
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 ```
@@ -447,7 +448,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (216 tests across Python 3.10–3.13)
+tests/                       pytest suite (224 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

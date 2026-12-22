@@ -214,3 +214,48 @@ fn wirepulse_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(backend_info, m)?)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn demo_pcap() -> String {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../samples/demo.pcap")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn parses_demo_pcap() {
+        let events = read_events(&demo_pcap(), 0).expect("demo pcap parses");
+        assert_eq!(events.len(), 104);
+        assert_eq!(events[0].id, 1);
+        assert_eq!(events[0].protocol, "HTTP");
+        assert_eq!(events[0].src_ip, "192.168.1.10");
+        assert_eq!(events[0].dst_ip, "93.184.216.34");
+        assert_eq!(events[0].dport, Some(80));
+        assert_eq!(events[0].tcp_flags.as_deref(), Some("S"));
+        assert_eq!(events[2].tcp_flags.as_deref(), Some("PA"));
+        assert!(!events[2].payload_hex.is_empty());
+        assert!(!events[2].raw_hex.is_empty());
+        let dns = events.iter().find(|e| e.protocol == "DNS").expect("DNS event");
+        assert!(dns.sport == Some(53) || dns.dport == Some(53));
+    }
+
+    #[test]
+    fn respects_packet_limit() {
+        let events = read_events(&demo_pcap(), 3).expect("demo pcap parses");
+        assert_eq!(events.len(), 3);
+        assert_eq!(events.last().unwrap().id, 3);
+    }
+
+    #[test]
+    fn malformed_frame_does_not_panic() {
+        let ev = parse_frame(9, 1.25, &[0u8; 12]);
+        assert_eq!(ev.id, 9);
+        assert_eq!(ev.protocol, "OTHER");
+        assert_eq!(ev.size, 12);
+    }
+}

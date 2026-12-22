@@ -1,6 +1,6 @@
 """Live capture, packet decoding and alerting"""
 from datetime import datetime
-from collections import defaultdict
+from collections import defaultdict, OrderedDict
 import os
 import time
 import logging
@@ -1073,8 +1073,17 @@ class AdvancedPacketMonitor:
                     if proc:
                         packet_info['process'] = proc
 
+        # Keep verbose raw frame/layer details out of the UI_PACKETS deque; store them
+        # only in the much smaller bounded detail cache used by packet inspection APIs.
+        detail = {k: packet_info.pop(k) for k in ('layers', 'raw_hex', 'raw_frame_len') if k in packet_info}
         with monitor_data['lock']:
             monitor_data['packets'].append(packet_info)
+            if detail and config.DETAIL_PACKETS > 0:
+                details = monitor_data.setdefault('packet_details', OrderedDict())
+                details[packet_id] = detail
+                details.move_to_end(packet_id)
+                while len(details) > config.DETAIL_PACKETS:
+                    details.popitem(last=False)
             monitor_data['stats']['total_packets'] += 1
             monitor_data['stats']['total_bytes'] += packet_info['size']
             monitor_data['protocols'][packet_info['protocol']] += 1
@@ -1112,8 +1121,14 @@ class AdvancedPacketMonitor:
                 packet_info['hex_dump'] = None
                 packet_info['payload_redacted'] = True
                 packet_info['frame_redacted'] = True
-                packet_info['raw_hex'] = None
-                packet_info['layers'] = None
+                packet_info.pop('raw_hex', None)
+                packet_info.pop('layers', None)
+                packet_info.pop('raw_frame_len', None)
+                if config.DETAIL_PACKETS > 0:
+                    cached_detail = monitor_data.get('packet_details', {}).get(packet_id)
+                    if cached_detail is not None:
+                        cached_detail['raw_hex'] = None
+                        cached_detail['layers'] = None
             for leak in packet_leaks:
                 dedupe = ('secret', leak['kind'], leak['src_ip'], leak['dst_ip'], leak['location'])
                 if self._alert_once(dedupe, now):
