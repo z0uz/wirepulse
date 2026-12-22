@@ -193,3 +193,14 @@ def test_audit_external_anchor_detects_recomputed_chain(tmp_path):
 def test_workbench_open_semaphore_present():
     assert isinstance(workbench.WORKBENCH_OPEN_SEM, threading.BoundedSemaphore)
     assert workbench.MAX_WORKBENCH_CONCURRENT_OPENS >= 1
+
+
+def test_audit_default_anchor_is_sibling_file(tmp_path):
+    db_path = str(tmp_path / 'audit.db')
+    alog = audit_log.AuditLog(path=db_path)
+    try:
+        alog.record('login', 'admin', {'ok': True})
+        assert (tmp_path / 'audit.db.anchor.json').exists()
+        assert alog.verify_chain()['valid'] is True
+    finally:
+        alog.close()

@@ -121,6 +121,7 @@ def _int_value(value, default, minimum=None, maximum=None):
 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; "
+       "frame-src 'none'; object-src 'none'; worker-src 'self'; manifest-src 'self'; "
        "base-uri 'self'; form-action 'self'")
 
 
@@ -242,6 +243,11 @@ def _is_privileged_raw_path(path):
         return True
     if path.startswith('/api/workbench/'):
         return True
+    # Case/audit metadata is admin-only too (contains analyst notes, IOCs, actor/IP trails)
+    if path == '/api/audit-log' or path.startswith('/api/audit-log/'):
+        return True
+    if path == '/api/cases' or path.startswith('/api/cases/'):
+        return True
     return False
 
 
@@ -307,6 +313,12 @@ def _security_headers(resp):
     resp.headers.setdefault('X-Frame-Options', 'DENY')
     resp.headers.setdefault('Referrer-Policy', 'same-origin')
     resp.headers.setdefault('Content-Security-Policy', CSP)
+    resp.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+    resp.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
+    resp.headers.setdefault('X-Permitted-Cross-Domain-Policies', 'none')
+    resp.headers.setdefault('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()')
+    if request.is_secure:
+        resp.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     if resp.mimetype != 'text/event-stream':
         resp.headers.setdefault('Cache-Control', 'no-store')
     try:
@@ -1218,6 +1230,11 @@ def get_full_stats():
             'suppressed': engine.stats.get('suppressed', 0),
             'allowlisted': engine.stats.get('allowlisted', 0),
             'rules_loaded': len(engine.ruleset),
+        }
+    else:
+        payload['detections'] = {
+            'evaluated': 0, 'events': 0, 'alerts': 0, 'suppressed': 0,
+            'allowlisted': 0, 'rules_loaded': 0,
         }
     return jsonify(payload)
 

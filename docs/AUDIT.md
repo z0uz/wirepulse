@@ -658,3 +658,32 @@ Verification after the round-5 batch:
 - OpenAPI additions are generic schemas for newer routes; richer request/response schemas are a documentation-quality follow-up.
 - Viewer/demo can still read case/audit metadata by design.
 - Continuous long-running fuzz/soak in CI (beyond smoke) and SBOM/lockfile policy enforcement remain operational decisions.
+
+---
+
+## 13. Round-6 Policy, Security & Operations Completion
+
+Verification after the final follow-up batch:
+
+- **239 tests passed, 5 opt-in external integration tests skipped by default**
+- Coverage gate 70% (current ~77%)
+- `ruff`, `compileall`, Rust tests, OpenAPI route check, fuzz/soak smoke, smoke test all clean
+- `pip-audit` clean
+
+| Remaining item from §12 | Status | Notes |
+|---|---|---|
+| Viewer/demo case/audit metadata policy | **Fixed** | `/api/cases*` and `/api/audit-log*` are now admin-only; viewer/demo receive `403`. Existing demo guard test updated. |
+| Audit anchoring default | **Improved** | If `NETMON_AUDIT_ANCHOR_FILE` is not set, an anchor file is created beside the DB (`<db>.anchor.json`, `0600`); external/shared path can still be configured. |
+| CSP / response hardening | **Improved** | Added `object-src 'none'`, `frame-src 'none'`, `worker-src 'self'`, `manifest-src 'self'`, COOP, CORP, `X-Permitted-Cross-Domain-Policies`, Permissions-Policy, and HSTS on HTTPS. `unsafe-inline` remains for existing inline template scripts; full nonce/external-script migration is still a frontend refactor. |
+| CISA KEV alerting | **Fixed** | HTTP paths/user-agents/payloads are scanned for `CVE-YYYY-NNNN` references and matched against CISA KEV/`match_cve()`, emitting the existing `NETMON-019` threat-intel alert event. |
+| `wirepulse-sensor` fleet integration | **Implemented** | Added `scripts/sensor_bridge.py` to consume sensor JSONL packet events, aggregate stats, and POST authenticated heartbeats to `/api/fleet/heartbeat` (with local HTTP round-trip test). |
+| Continuous soak | **Implemented** | Added scheduled weekly `Fuzz Soak` workflow (`.github/workflows/soak.yml`) plus short CI smoke. |
+| External integration staging | **Documented** | Added `docs/INTEGRATIONS.md` with concrete commands/checklists for OIDC, real firewall, ClickHouse/Postgres/DuckDB, Rust sensor, and dumpcap staging validation. |
+
+### Remaining after round 6
+
+- Full CSP nonce/external-script migration and removal of inline `innerHTML` usage in the large dashboard template.
+- True external audit anchoring (remote/WORM sink) beyond the configurable anchor file.
+- Real IdP/firewall/storage staging runs still require external services/root and are not part of default CI.
+- Continuous long fuzz/soak campaigns in CI (weekly workflow is a 3-minute smoke soak, not a dedicated fuzzing cluster).
+- Rust stream parity beyond TCP reassembly + HTTP request/status + TLS SNI; Rust live capture BPF filter and HTTPS fleet push (bridge uses Python stdlib HTTPS).

@@ -223,11 +223,13 @@ def test_demo_mode_read_only_guard(tmp_path, monkeypatch):
     web.configure_auth('0.0.0.0', password='should-be-bypassed-in-demo', no_auth=False)
     web.app.config['TESTING'] = True
     c = web.app.test_client()
-    # Read endpoints work without auth
+    # Read endpoints work without auth, except admin-only case/audit metadata
     assert c.get('/api/full-stats', base_url='http://localhost').status_code == 200
-    assert c.get('/api/cases', base_url='http://localhost').status_code == 200
     assert c.get('/api/fleet/sensors', base_url='http://localhost').status_code == 200
-    assert c.get('/api/audit-log', base_url='http://localhost').status_code == 200
+    assert c.get('/api/threat-intel/status', base_url='http://localhost').status_code == 200
+    assert c.get('/api/capture/engine', base_url='http://localhost').status_code == 200
+    assert c.get('/api/cases', base_url='http://localhost').status_code == 403
+    assert c.get('/api/audit-log', base_url='http://localhost').status_code == 403
     # Mutating endpoints are blocked with 403
     for method, path, payload in [
         ('post', '/api/cases', {'title': 'Blocked'}),

@@ -57,3 +57,65 @@ def test_cli_dumpcap_requires_interface():
     )
     assert proc.returncode == 2
     assert 'requires --interface' in (proc.stderr + proc.stdout)
+
+
+def test_cisa_kev_cve_matches_threat_intel_rule():
+    from netmon import detections, threat_feeds
+    ti = threat_feeds.get_manager()
+    ti.add_custom('cve', 'CVE-2024-9999', threat='Known exploited test CVE')
+    eng = detections.DetectionEngine(notify_alerts=False)
+    fired = eng.evaluate({
+        'protocol': 'HTTP', 'src_ip': '10.80.0.1', 'dst_ip': '10.80.0.2', 'size': 120,
+        'details': {'sport': 41000, 'dport': 80, 'flags': 'PA'},
+        'http_info': {'type': 'request', 'method': 'GET', 'host': 'target.test',
+                      'path': '/exploit/CVE-2024-9999'},
+        'payload': 'GET /exploit/CVE-2024-9999 HTTP/1.1',
+    })
+    assert any(a.get('rule_id') == 'NETMON-019' and 'CVE-2024-9999' in str(a) for a in fired)
+
+
+def test_sensor_bridge_stats_and_heartbeat_post():
+    import importlib.util
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / 'scripts' / 'sensor_bridge.py'
+    spec = importlib.util.spec_from_file_location('sensor_bridge', script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    agg = mod.StatsAggregator()
+    agg.add({'size': 100, 'protocol': 'TCP', 'src_ip': '10.0.0.1', 'dst_ip': '10.0.0.2'})
+    agg.add({'size': 50, 'protocol': 'DNS', 'src_ip': '10.0.0.1', 'dst_ip': '8.8.8.8'})
+    hb = agg.heartbeat('sns-test', hostname='host', os_name='Linux', interface='eth0')
+    assert hb['stats']['total_packets'] == 2 and hb['stats']['total_bytes'] == 150
+    assert hb['stats']['devices'] == 3 and hb['interface'] == 'eth0'
+
+    received = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length') or 0)
+            received['path'] = self.path
+            received['id'] = self.headers.get('X-NetMon-Sensor-Id')
+            received['key'] = self.headers.get('X-NetMon-Sensor-Key')
+            received['body'] = self.rfile.read(length)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"ok": true}')
+
+        def log_message(self, *_args):
+            pass
+
+    srv = HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=srv.handle_request, daemon=True)
+    thread.start()
+    try:
+        status, body = mod.post_heartbeat(f'http://127.0.0.1:{srv.server_address[1]}', 'sns-test', 'secret-key', hb)
+    finally:
+        thread.join(timeout=5)
+        srv.server_close()
+    assert status == 200 and body == {'ok': True}
+    assert received['path'].endswith('/api/fleet/heartbeat')
+    assert received['id'] == 'sns-test' and received['key'] == 'secret-key'

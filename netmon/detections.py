@@ -8,6 +8,7 @@ import ipaddress
 import logging
 import math
 import os
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -377,6 +378,17 @@ class DetectionEngine:
                 events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
                                'indicator': hit['indicator'], 'kind': 'ja3',
                                'feed': hit['feed'], 'threat': hit['threat']})
+        # CISA KEV / CVE references in HTTP paths or cleartext payloads
+        cve_text = ' '.join(str(x) for x in (
+            (http_info or {}).get('path', ''), (http_info or {}).get('user_agent', ''),
+            p.get('payload') or '') if x)
+        for cve in sorted({m.upper() for m in re.findall(r'\bCVE-\d{4}-\d{4,}\b', cve_text, re.I)}):
+            hit = ti.match_cve(cve)
+            if hit:
+                events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
+                               'indicator': hit['indicator'], 'kind': 'cve',
+                               'feed': hit['feed'],
+                               'threat': f"{hit.get('name') or 'Known exploited vulnerability'} ({hit.get('vendor', '')} {hit.get('product', '')})".strip()})
 
         # --- Behavioral baseline anomaly profiling
         if src:

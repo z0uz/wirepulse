@@ -47,6 +47,9 @@ class AuditLog:
         self.path = path or os.path.join(config.DATA_DIR, 'audit_log.db')
         if anchor_path is None:
             anchor_path = os.environ.get('NETMON_AUDIT_ANCHOR_FILE', '').strip()
+            if not anchor_path:
+                # Default to a sibling anchor file so DB-only chain recomputation is detected.
+                anchor_path = self.path + '.anchor.json'
         self.anchor_path = anchor_path or None
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self._lock = threading.Lock()

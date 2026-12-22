@@ -419,6 +419,11 @@ def test_security_headers_and_cross_origin(client):
     assert r.headers['X-Content-Type-Options'] == 'nosniff'
     assert r.headers['X-Frame-Options'] == 'DENY'
     assert 'Content-Security-Policy' in r.headers
+    assert "object-src 'none'" in r.headers['Content-Security-Policy']
+    assert r.headers['Cross-Origin-Opener-Policy'] == 'same-origin'
+    assert r.headers['Cross-Origin-Resource-Policy'] == 'same-origin'
+    assert r.headers['X-Permitted-Cross-Domain-Policies'] == 'none'
+    assert 'geolocation=()' in r.headers['Permissions-Policy']
     r = client.post('/api/capture/pause', base_url='http://localhost', headers={'Origin': 'http://evil.example'})
     assert r.status_code == 403
 
