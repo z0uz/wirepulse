@@ -36,7 +36,7 @@ dependencies = [
 
 [project.optional-dependencies]
 extras = ["maxminddb>=2.5", "brotli>=1.0"]
-dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.6"]
+dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.6", "cryptography>=42"]
 # Serving HTTPS uses Werkzeug's TLS server; waitress handles plain HTTP in production.
 tls = ["cryptography>=42"]
 
