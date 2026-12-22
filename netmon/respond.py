@@ -28,13 +28,60 @@ from netmon import config
 log = logging.getLogger('netmon.respond')
 
 
-def _validate_target_ip(ip_str):
+def _local_protected_ips():
+    """Return host's own primary IP and default gateway to prevent self-lockout."""
+    protected = set()
     try:
-        addr = ipaddress.ip_address(str(ip_str or '').strip())
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(('8.8.8.8', 80))
+            protected.add(s.getsockname()[0])
+        finally:
+            s.close()
+    except OSError:
+        pass
+    try:
+        with open('/proc/net/route', 'r', encoding='utf-8') as f:
+            for line in f.readlines()[1:]:
+                parts = line.strip().split()
+                if len(parts) >= 3 and parts[1] == '00000000':
+                    gw_hex = parts[2]
+                    if len(gw_hex) == 8:
+                        octets = [str(int(gw_hex[i:i + 2], 16)) for i in (6, 4, 2, 0)]
+                        protected.add('.'.join(octets))
+    except OSError:
+        pass
+    return protected
+
+
+_RFC1918_NETS = (
+    ipaddress.ip_network('10.0.0.0/8'),
+    ipaddress.ip_network('172.16.0.0/12'),
+    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.ip_network('fc00::/7'),
+)
+
+
+def _is_rfc1918(addr):
+    return any(addr.version == net.version and addr in net for net in _RFC1918_NETS)
+
+
+def _validate_target_ip(ip_str, allow_private=None):
+    if not isinstance(ip_str, str):
+        raise ValueError(f'IP address must be a string (got {type(ip_str).__name__})')
+    try:
+        addr = ipaddress.ip_address(ip_str.strip())
     except ValueError as exc:
         raise ValueError(f'invalid IP address: {ip_str!r}') from exc
-    if addr.is_loopback or addr.is_unspecified or addr.is_multicast:
+    if addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_link_local:
         raise ValueError(f'refusing to block protected address: {addr}')
+    if str(addr) in _local_protected_ips():
+        raise ValueError(f'refusing to block local host or default gateway: {addr}')
+    if allow_private is None:
+        allow_private = os.environ.get('NETMON_ALLOW_PRIVATE_BLOCK', '').lower() in ('1', 'true', 'yes')
+    if _is_rfc1918(addr) and not allow_private:
+        raise ValueError(f'refusing to block RFC1918 private address {addr} (set NETMON_ALLOW_PRIVATE_BLOCK=1 to allow)')
     return str(addr), addr.version
 
 
@@ -52,15 +99,15 @@ def _dispatch_webhook(url, secret, payload, timeout=8):
         return resp.status
 
 
-def _firewall_cmd(action, ip_str, ip_ver):
-    """Build a safe argv list for nft or iptables (never uses shell=True)."""
-    if shutil.which('iptables') and ip_ver == 4:
-        flag = '-A' if action == 'block' else '-D'
-        return ['iptables', flag, 'INPUT', '-s', ip_str, '-j', 'DROP']
-    if shutil.which('ip6tables') and ip_ver == 6:
-        flag = '-A' if action == 'block' else '-D'
-        return ['ip6tables', flag, 'INPUT', '-s', ip_str, '-j', 'DROP']
-    return None
+def _firewall_cmd(action, ip_str, ip_ver, chain='INPUT'):
+    """Build a safe argv list for iptables/ip6tables (never uses shell=True)."""
+    binary = 'iptables' if ip_ver == 4 else 'ip6tables'
+    if not shutil.which(binary):
+        return None
+    flag = {'check': '-C', 'block': '-I', 'unblock': '-D'}.get(action)
+    if not flag:
+        return None
+    return [binary, flag, chain, '-s', ip_str, '-j', 'DROP']
 
 
 class ResponseManager:
@@ -125,13 +172,17 @@ class ResponseManager:
         if chosen_mode == 'firewall':
             if not allow_fw:
                 raise PermissionError('local firewall actions require NETMON_ALLOW_FIREWALL=1')
-            cmd = _firewall_cmd('block', ip, ver)
-            if not cmd:
+            cmd_check = _firewall_cmd('check', ip, ver)
+            cmd_block = _firewall_cmd('block', ip, ver)
+            if not cmd_block:
                 raise RuntimeError('no supported firewall binary (iptables/ip6tables) found')
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
-            if res.returncode != 0:
-                raise RuntimeError(res.stderr.strip() or f'firewall exited {res.returncode}')
-            exec_note = f'firewall rule applied ({cmd[0]})'
+            # Idempotent: skip insertion if identical rule already exists
+            chk = subprocess.run(cmd_check, capture_output=True, text=True, timeout=10, check=False)
+            if chk.returncode != 0:
+                res = subprocess.run(cmd_block, capture_output=True, text=True, timeout=10, check=False)
+                if res.returncode != 0:
+                    raise RuntimeError(res.stderr.strip() or f'firewall exited {res.returncode}')
+            exec_note = f'firewall rule applied ({cmd_block[0]})'
         elif chosen_mode == 'webhook' and webhook_url:
             dispatch = webhook_fn or _dispatch_webhook
             status = dispatch(webhook_url, webhook_secret, {
@@ -157,9 +208,9 @@ class ResponseManager:
         return entry
 
     def unblock_ip(self, ip_str, actor='admin', webhook_fn=None):
-        ip, ver = _validate_target_ip(ip_str)
+        ip, ver = _validate_target_ip(ip_str, allow_private=True)
         with self._lock:
-            existing = self.blocks.pop(ip, None)
+            existing = self.blocks.get(ip)
         if not existing:
             return None
         allow_fw = os.environ.get('NETMON_ALLOW_FIREWALL', '').lower() in ('1', 'true', 'yes')
@@ -168,7 +219,9 @@ class ResponseManager:
         if existing.get('mode') == 'firewall' and allow_fw:
             cmd = _firewall_cmd('unblock', ip, ver)
             if cmd:
-                subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+                if res.returncode != 0:
+                    raise RuntimeError(res.stderr.strip() or f'firewall unblock failed (exit {res.returncode})')
         elif existing.get('mode') == 'webhook' and webhook_url:
             dispatch = webhook_fn or _dispatch_webhook
             try:
@@ -178,8 +231,10 @@ class ResponseManager:
                 })
             except Exception as exc:
                 log.warning('Unblock webhook failed: %s', exc)
+        with self._lock:
+            removed = self.blocks.pop(ip, None)
         self._save()
-        return existing
+        return removed
 
     def is_blocked(self, ip_str):
         self._prune_expired()

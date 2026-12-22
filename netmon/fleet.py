@@ -108,12 +108,23 @@ class FleetManager:
             rec['hostname'] = str(payload.get('hostname') or rec.get('hostname') or '')[:128]
             rec['os'] = str(payload.get('os') or rec.get('os') or '')[:64]
             rec['interface'] = str(payload.get('interface') or rec.get('interface') or '')[:64]
+            st = payload.get('stats') if isinstance(payload.get('stats'), dict) else {}
+            def _si(k):
+                try:
+                    return int(st.get(k, 0))
+                except (TypeError, ValueError):
+                    return 0
+            def _sf(k):
+                try:
+                    return float(st.get(k, 0.0))
+                except (TypeError, ValueError):
+                    return 0.0
             rec['stats'] = {
-                'total_packets': int((payload.get('stats') or {}).get('total_packets', 0)),
-                'total_bytes': int((payload.get('stats') or {}).get('total_bytes', 0)),
-                'packets_per_second': float((payload.get('stats') or {}).get('packets_per_second', 0.0)),
-                'devices': int((payload.get('stats') or {}).get('devices', 0)),
-                'alerts': int((payload.get('stats') or {}).get('alerts', 0)),
+                'total_packets': _si('total_packets'),
+                'total_bytes': _si('total_bytes'),
+                'packets_per_second': _sf('packets_per_second'),
+                'devices': _si('devices'),
+                'alerts': _si('alerts'),
             }
             sensor_name = rec['name']
         self._save()

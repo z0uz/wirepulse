@@ -217,13 +217,36 @@ def _csrf_from_request():
     return provided
 
 
+_UPLOAD_PATHS = ('/api/pcap/upload', '/api/workbench/open', '/api/tls/keylog')
+_MAX_NON_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB cap on non-PCAP-upload endpoints
+
+
+def _is_privileged_raw_path(path):
+    """True for endpoints returning raw PCAP frames, evidence downloads, host processes, or TLS keylogs."""
+    if path == '/api/export.pcap' or path == '/api/processes' or path.startswith('/api/tls/keylog'):
+        return True
+    if path.startswith('/api/recorder/snapshots/') and path.endswith('/download'):
+        return True
+    if path.startswith('/api/diagnostics/objects/') and path.endswith('/download'):
+        return True
+    return False
+
+
 @app.before_request
 def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
     g.auth_role = 'viewer' if _is_demo_mode() else 'admin'
-    if _is_demo_mode() and request.method not in ('GET', 'HEAD', 'OPTIONS'):
-        return jsonify({'error': 'read-only demo mode'}), 403
+    path = request.path
+    # Per-route body size guard (prevents 500 MB DoS on /login, /api/fleet/heartbeat, and JSON APIs)
+    if request.content_length and request.content_length > _MAX_NON_UPLOAD_BYTES:
+        if not any(path.startswith(p) for p in _UPLOAD_PATHS):
+            return jsonify({'error': 'request body too large'}), 413
+    if _is_demo_mode():
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            return jsonify({'error': 'read-only demo mode'}), 403
+        if _is_privileged_raw_path(path):
+            return jsonify({'error': 'raw capture/evidence download restricted in public demo mode'}), 403
     # Cross-origin state-changing requests are always blocked (even in no-password mode).
     # Browsers send `Origin: null` for form submissions under a strict Referrer-Policy
     # (e.g. no-referrer) or from opaque origins; that carries no cross-origin signal, so it
@@ -232,7 +255,6 @@ def _check_access():
         origin = request.headers.get('Origin')
         if origin and origin != 'null' and origin.split('://', 1)[-1] != request.host:
             return jsonify({'error': 'cross-origin request blocked'}), 403
-    path = request.path
     if path in PUBLIC_PATHS:
         return None
     if path == '/metrics' and config.METRICS_PUBLIC:
@@ -254,6 +276,8 @@ def _check_access():
         if role != 'admin':
             if path.startswith('/api/tokens') or path.startswith('/api/tokens/'):
                 return jsonify({'error': 'admin role required for token management'}), 403
+            if _is_privileged_raw_path(path):
+                return jsonify({'error': 'admin role required for raw capture/evidence access'}), 403
             if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                 return jsonify({'error': 'read-only viewer token cannot perform this action'}), 403
     elif request.host.rsplit(':', 1)[0] not in LOOPBACK_HOSTS:
@@ -749,7 +773,7 @@ def api_workbench_delete(sid):
 @app.route('/api/workbench/diff', methods=['POST'])
 def api_workbench_diff():
     """Compare any two captures: 'live' or an uploaded Workbench session ID."""
-    body = request.get_json(silent=True) or {}
+    body = _json_body()
     left_id = str(body.get('left') or 'live').strip()
     right_id = str(body.get('right') or '').strip()
     if not right_id:
@@ -850,14 +874,19 @@ def api_ai_explain_packet():
     try:
         st = ai_analyzer.status()
         if st.get('available'):
+            det = pkt_info.get('details') if isinstance(pkt_info.get('details'), dict) else {}
             safe_meta = {
                 'id': pkt_info.get('id'), 'protocol': pkt_info.get('protocol'), 'size': pkt_info.get('size'),
                 'src_ip': pkt_info.get('src_ip'), 'dst_ip': pkt_info.get('dst_ip'),
-                'src_port': pkt_info.get('src_port'), 'dst_port': pkt_info.get('dst_port'),
-                'tcp_flags': pkt_info.get('tcp_flags'),
-                'dns_query': pkt_info.get('dns_query'), 'tls_sni': pkt_info.get('tls_sni'),
-                'ja3': pkt_info.get('ja3'), 'ja4': pkt_info.get('ja4'),
-                'hassh': pkt_info.get('hassh'), 'os_guess': pkt_info.get('os_guess'),
+                'src_port': pkt_info.get('src_port') or det.get('sport'),
+                'dst_port': pkt_info.get('dst_port') or det.get('dport'),
+                'tcp_flags': pkt_info.get('tcp_flags') or det.get('flags'),
+                'dns_query': pkt_info.get('dns_query') or det.get('query') or det.get('dns_query'),
+                'tls_sni': pkt_info.get('tls_sni') or det.get('sni'),
+                'ja3': pkt_info.get('ja3') or det.get('ja3'),
+                'ja4': pkt_info.get('ja4') or det.get('ja4'),
+                'hassh': pkt_info.get('hassh') or det.get('hassh'),
+                'os_guess': pkt_info.get('os_guess') or det.get('os_guess'),
                 'details': pkt_info.get('details'), 'http_info': {
                     k: v for k, v in (pkt_info.get('http_info') or {}).items() if k != 'headers'
                 } if pkt_info.get('http_info') else None,
@@ -883,6 +912,22 @@ def api_topology():
         conns = dict(monitor_data['connections'])
         alrts = list(monitor_data['alerts'])
     return jsonify(workbench.build_topology(devices, conns, alrts))
+
+
+@app.route('/api/packet/<int:packet_id>/stream')
+def api_packet_stream_alias(packet_id):
+    """Convenience route for the Packet Slide-Over Drawer's Follow TCP/UDP Stream tab."""
+    with app.test_request_context(f'/api/stream?packet_id={packet_id}'):
+        resp = follow_stream()
+    if isinstance(resp, tuple):
+        return resp
+    data = resp.get_json(silent=True) or {}
+    dirs = data.get('directions') or {}
+    data.setdefault('client_to_server', dirs.get('c2s') or '')
+    data.setdefault('server_to_client', dirs.get('s2c') or '')
+    data.setdefault('c2s', dirs.get('c2s') or '')
+    data.setdefault('s2c', dirs.get('s2c') or '')
+    return jsonify(data), resp.status_code
 
 
 @app.route('/api/stream')
@@ -1996,6 +2041,11 @@ def api_audit_log():
     })
 
 
+@app.route('/api/audit-log/verify')
+def api_audit_log_verify():
+    return jsonify(audit_log.get_audit_log().verify_chain())
+
+
 @app.route('/api/respond/blocks')
 def api_respond_blocks():
     return jsonify({'blocks': respond.get_responder().list_blocks()})
@@ -2004,7 +2054,10 @@ def api_respond_blocks():
 @app.route('/api/respond/block', methods=['POST'])
 def api_respond_block():
     body = _json_body()
-    ip = (body.get('ip') or '').strip()
+    raw_ip = body.get('ip')
+    if not isinstance(raw_ip, str) or not raw_ip.strip():
+        return jsonify({'error': 'ip must be a non-empty string'}), 400
+    ip = raw_ip.strip()
     reason = body.get('reason') or 'Manual SOC containment'
     duration = _int_value(body.get('duration_minutes'), 60, minimum=1, maximum=43200)
     mode = body.get('mode') or None
@@ -2145,7 +2198,10 @@ def api_rules_import():
     for rdict in imported:
         _rule_obj, errs = validate_rule_dict(rdict)
         if errs:
-            errors.extend(errs)
+            if isinstance(errs, str):
+                errors.append(errs)
+            else:
+                errors.extend(errs)
         else:
             valid_rules.append(rdict)
     _audit('rules.import', fmt, {'parsed': len(imported), 'valid': len(valid_rules)})
@@ -2179,7 +2235,7 @@ def auth_oidc_callback():
         info = client.complete_login(code, state)
     except Exception as exc:
         return jsonify({'error': f'OIDC callback failed: {exc}'}), 400
-    tok = auth.issue_session(AUTH['user'], role=info['role'])
+    tok = auth.create_session(AUTH['user'], role=info['role'])
     _audit('auth.oidc_login', info['user'], {'role': info['role']})
     resp = redirect(_safe_next(info['next']))
     resp.set_cookie(auth.SESSION_COOKIE, tok, httponly=True, samesite='Lax',
@@ -2470,16 +2526,23 @@ def api_ai_investigate():
 
     focus_ip = target_host or (primary.get('src') if primary else '') or (primary.get('dst') if primary else '')
     related_alerts = [a for a in all_alerts if not focus_ip or a.get('src') == focus_ip or a.get('dst') == focus_ip][-20:]
-    related_pkts = [
-        {
+    related_pkts = []
+    for p in all_pkts:
+        if focus_ip and p.get('src_ip') != focus_ip and p.get('dst_ip') != focus_ip:
+            continue
+        det = p.get('details') if isinstance(p.get('details'), dict) else {}
+        related_pkts.append({
             'id': p.get('id'), 'protocol': p.get('protocol'), 'size': p.get('size'),
             'src_ip': p.get('src_ip'), 'dst_ip': p.get('dst_ip'),
-            'src_port': p.get('src_port'), 'dst_port': p.get('dst_port'),
-            'dns_query': p.get('dns_query'), 'tls_sni': p.get('tls_sni'),
-            'ja4': p.get('ja4'), 'hassh': p.get('hassh'), 'details': str(p.get('details') or '')[:160],
-        }
-        for p in all_pkts if not focus_ip or p.get('src_ip') == focus_ip or p.get('dst_ip') == focus_ip
-    ][-25:]
+            'src_port': p.get('src_port') or det.get('sport'),
+            'dst_port': p.get('dst_port') or det.get('dport'),
+            'dns_query': p.get('dns_query') or det.get('query') or det.get('dns_query'),
+            'tls_sni': p.get('tls_sni') or det.get('sni'),
+            'ja4': p.get('ja4') or det.get('ja4'),
+            'hassh': p.get('hassh') or det.get('hassh'),
+            'details': str(p.get('details') or '')[:160],
+        })
+    related_pkts = related_pkts[-25:]
 
     # Extract IOCs + deterministically decode any suspicious Base64 DNS labels
     iocs = []

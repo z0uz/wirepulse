@@ -153,3 +153,8 @@ def get_audit_log():
         if _audit is None:
             _audit = AuditLog()
         return _audit
+
+
+def record(action, target='', detail='', actor='system', role='system', remote_ip=''):
+    """Module-level convenience wrapper for recording an immutable audit entry."""
+    return get_audit_log().record(action, target=target, detail=detail, actor=actor, role=role, remote_ip=remote_ip)

@@ -1,5 +1,4 @@
 """Wireshark-grade deep diagnostics: TCP Expert Info, Export Objects, Protocol Hierarchy, IO Graphs & Flow Diagrams."""
-import gzip
 import hashlib
 import os
 import re
@@ -294,14 +293,21 @@ def _parse_http_exchanges(c2s_bytes, s2c_bytes):
                 pos = len(s2c_bytes)
 
         enc = headers.get('content-encoding', '').lower()
+        max_decomp = 5 * 1024 * 1024  # 5 MB cap to defeat decompression bombs
         if enc == 'gzip' and body:
             try:
-                body = gzip.decompress(body)
+                dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                out = dec.decompress(body, max_decomp + 1)
+                if len(out) <= max_decomp and not dec.unconsumed_tail:
+                    body = out
             except Exception:
                 pass
         elif enc == 'deflate' and body:
             try:
-                body = zlib.decompress(body)
+                dec = zlib.decompressobj()
+                out = dec.decompress(body, max_decomp + 1)
+                if len(out) <= max_decomp and not dec.unconsumed_tail:
+                    body = out
             except Exception:
                 pass
 

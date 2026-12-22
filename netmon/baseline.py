@@ -9,6 +9,7 @@ import json
 import math
 import os
 import threading
+import time
 from datetime import datetime, timezone
 
 from netmon import config
@@ -127,7 +128,12 @@ class BaselineProfiler:
                 h['peers'].add(str(dst_ip))
             h['hours'].add(int(hour))
             h['last_seen'] = datetime.now(timezone.utc).isoformat()
-
+            now_ep = time.time()
+            should_save = (now_ep - getattr(self, '_last_save', 0)) >= 60
+            if should_save:
+                self._last_save = now_ep
+        if should_save:
+            self.save()
         return anomalies
 
     def snapshot(self, limit=100):

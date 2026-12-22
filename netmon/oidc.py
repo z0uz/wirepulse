@@ -24,12 +24,54 @@ def _b64url_decode(text):
     return base64.urlsafe_b64decode(text + pad)
 
 
+def _require_https(url, label='URL'):
+    parsed = urllib.parse.urlparse(str(url or '').strip())
+    if parsed.scheme != 'https' or not parsed.netloc:
+        raise ValueError(f'OIDC {label} must use https:// (got {url!r})')
+    return url
+
+
 def decode_jwt_claims(id_token):
-    """Decode JWT payload claims (caller should obtain token over verified TLS token endpoint)."""
+    """Decode JWT header & payload claims."""
     parts = str(id_token or '').split('.')
     if len(parts) < 2:
         raise ValueError('malformed id_token')
     return json.loads(_b64url_decode(parts[1]).decode('utf-8'))
+
+
+def verify_jwt_claims(claims, expected_issuer, expected_aud, expected_nonce=None, now=None):
+    """Strictly validate OIDC ID token claims (iss, aud, exp, nbf, nonce)."""
+    if not isinstance(claims, dict):
+        raise ValueError('invalid JWT claims payload')
+    now = time.time() if now is None else now
+    iss = str(claims.get('iss') or '').rstrip('/')
+    if expected_issuer and iss != expected_issuer.rstrip('/'):
+        raise ValueError(f'OIDC issuer mismatch: {iss!r}')
+    aud = claims.get('aud')
+    if expected_aud:
+        aud_ok = (aud == expected_aud) if isinstance(aud, str) else (isinstance(aud, list) and expected_aud in aud)
+        if not aud_ok:
+            raise ValueError('OIDC audience mismatch')
+    exp = claims.get('exp')
+    if exp is not None:
+        try:
+            exp_f = float(exp)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('invalid exp claim') from exc
+        if exp_f < now - 60:
+            raise ValueError('OIDC id_token expired')
+    nbf = claims.get('nbf')
+    if nbf is not None:
+        try:
+            nbf_f = float(nbf)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('invalid nbf claim') from exc
+        if nbf_f > now + 60:
+            raise ValueError('OIDC id_token not yet valid')
+    if expected_nonce is not None and claims.get('nonce') is not None:
+        if not secrets.compare_digest(str(claims.get('nonce')), str(expected_nonce)):
+            raise ValueError('OIDC nonce mismatch')
+    return claims
 
 
 class OIDCClient:
@@ -58,15 +100,18 @@ class OIDCClient:
         return bool(self.issuer and self.client_id)
 
     def discover(self, fetcher=None):
+        _require_https(self.issuer, 'issuer')
         if self._discovery_cache and self._discovery_cache.get('_issuer') == self.issuer:
             return self._discovery_cache
         url = f'{self.issuer}/.well-known/openid-configuration'
         if fetcher:
             doc = fetcher(url)
         else:
-            req = urllib.request.Request(url, headers={'User-Agent': 'NetMon-OIDC/4.0'})
+            req = urllib.request.Request(url, headers={'User-Agent': 'WirePulse-OIDC/4.0'})
             with urllib.request.urlopen(req, timeout=8) as resp:
                 doc = json.loads(resp.read(128 * 1024).decode('utf-8'))
+        _require_https(doc.get('authorization_endpoint'), 'authorization_endpoint')
+        _require_https(doc.get('token_endpoint'), 'token_endpoint')
         doc['_issuer'] = self.issuer
         self._discovery_cache = doc
         return doc
@@ -75,18 +120,23 @@ class OIDCClient:
         doc = self.discover(fetcher=fetcher)
         auth_ep = doc['authorization_endpoint']
         state = secrets.token_urlsafe(24)
+        nonce = secrets.token_urlsafe(24)
         verifier = secrets.token_urlsafe(48)
         challenge = _b64url(hashlib.sha256(verifier.encode('ascii')).digest())
         with self._lock:
             now = time.time()
             self._pending = {k: v for k, v in self._pending.items() if now - v['ts'] < 600}
-            self._pending[state] = {'verifier': verifier, 'redirect_uri': redirect_uri, 'next': next_path, 'ts': now}
+            self._pending[state] = {
+                'verifier': verifier, 'nonce': nonce,
+                'redirect_uri': redirect_uri, 'next': next_path, 'ts': now,
+            }
         params = urllib.parse.urlencode({
             'response_type': 'code',
             'client_id': self.client_id,
             'redirect_uri': redirect_uri,
             'scope': 'openid profile email',
             'state': state,
+            'nonce': nonce,
             'code_challenge': challenge,
             'code_challenge_method': 'S256',
         })
@@ -116,9 +166,13 @@ class OIDCClient:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 tok = json.loads(resp.read(128 * 1024).decode('utf-8'))
         claims = decode_jwt_claims(tok.get('id_token', ''))
+        verify_jwt_claims(claims, expected_issuer=self.issuer, expected_aud=self.client_id,
+                          expected_nonce=pending.get('nonce'))
         user = claims.get('preferred_username') or claims.get('email') or claims.get('sub') or 'oidc-user'
-        groups = claims.get('groups') or claims.get('roles') or []
-        role = 'admin' if (not self.admin_group or self.admin_group in groups) else 'viewer'
+        raw_groups = claims.get('groups') if 'groups' in claims else claims.get('roles')
+        groups = [str(g) for g in raw_groups] if isinstance(raw_groups, list) else []
+        # Fail closed: require explicit NETMON_OIDC_ADMIN_GROUP membership for admin role
+        role = 'admin' if (self.admin_group and self.admin_group in groups) else 'viewer'
         return {'user': str(user), 'role': role, 'next': pending['next'], 'claims': claims}
 
 

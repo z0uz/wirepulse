@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-188%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-201%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -393,7 +393,7 @@ Full OpenAPI 3.0 spec: **[docs/API.md](docs/API.md)** · **[docs/openapi.yaml](d
 - **Localhost-first**: binds `127.0.0.1` by default; non-loopback binds automatically enforce authentication.
 - **Hardened auth**: PBKDF2/scrypt password hashes, HMAC-signed `HttpOnly`/`SameSite=Lax` cookies, CSRF protection, per-IP login lockout (`429` + `Retry-After`), SHA-256-hashed `admin`/`viewer` API tokens, OIDC SSO, and strict CSP/security headers.
 - **Redaction by design**: credential-bearing payloads are masked across live rows, PCAP Workbench, protocol trees, Hex dumps, Follow Stream, exported HTTP objects, incident reports, and LLM prompts.
-- **In-memory AI keys &amp; `--demo` guard**: UI-entered AI keys stay strictly in server RAM; `--demo` mode blocks all mutating API calls with `403`.
+- **In-memory AI keys, viewer isolation &amp; `--demo` guard**: UI-entered AI keys stay strictly in server RAM; `--demo` mode blocks all mutating APIs AND raw PCAP/evidence/process/keylog downloads with `403`; `viewer` tokens are blocked from raw capture &amp; evidence exports (admin-only).
 
 See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible disclosure policy.
 
@@ -405,7 +405,7 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest -q                                                          # 188 tests
+python3 -m pytest -q                                                          # 201 tests
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 ```
@@ -445,7 +445,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (188 tests across Python 3.10–3.13)
+tests/                       pytest suite (201 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

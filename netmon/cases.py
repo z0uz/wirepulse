@@ -39,9 +39,15 @@ class CaseManager:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         try:
             self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.execute('PRAGMA synchronous=NORMAL')
+            self.db.execute('PRAGMA busy_timeout=5000')
         except sqlite3.Error:
             pass
         self.db.executescript(SCHEMA)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
 
     def _row_to_dict(self, row):
         cols = ('id', 'title', 'severity', 'status', 'assignee', 'summary',

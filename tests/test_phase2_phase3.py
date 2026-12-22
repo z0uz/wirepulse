@@ -111,7 +111,10 @@ def test_oidc_pkce_flow(monkeypatch):
     url, state = client.start_login('https://netmon.local/auth/oidc/callback', next_path='/', fetcher=lambda u: disc)
     assert 'code_challenge_method=S256' in url
 
-    claims = {'preferred_username': 'alice', 'groups': ['soc-admins']}
+    claims = {
+        'iss': 'https://idp.example', 'aud': 'netmon-client',
+        'preferred_username': 'alice', 'groups': ['soc-admins'],
+    }
     fake_jwt = 'eyJhbGciOiJSUzI1NiJ9.' + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=') + '.sig'
     info = client.complete_login(
         'auth-code-123', state,

@@ -250,20 +250,37 @@ def dechunk(data, pos):
     return bytes(body), len(data), False
 
 
+MAX_DECOMP_BYTES = 10 * 1024 * 1024  # 10 MB output cap against decompression bombs
+
+
 def decode_body(body, encoding):
     enc = (encoding or '').lower().strip()
     if not body or not enc or enc == 'identity':
         return body, None
     try:
         if 'gzip' in enc:
-            return zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(body), 'gzip'
+            dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            out = dec.decompress(body, MAX_DECOMP_BYTES + 1)
+            if len(out) > MAX_DECOMP_BYTES or dec.unconsumed_tail:
+                return body, 'gzip (decompression limit exceeded)'
+            return out, 'gzip'
         if 'deflate' in enc:
             try:
-                return zlib.decompressobj().decompress(body), 'deflate'
+                dec = zlib.decompressobj()
+                out = dec.decompress(body, MAX_DECOMP_BYTES + 1)
             except zlib.error:
-                return zlib.decompressobj(-zlib.MAX_WBITS).decompress(body), 'deflate'
+                dec = zlib.decompressobj(-zlib.MAX_WBITS)
+                out = dec.decompress(body, MAX_DECOMP_BYTES + 1)
+            if len(out) > MAX_DECOMP_BYTES or dec.unconsumed_tail:
+                return body, 'deflate (decompression limit exceeded)'
+            return out, 'deflate'
         if enc == 'br' and brotli:
-            return brotli.decompress(body), 'br'
+            if len(body) > MAX_DECOMP_BYTES:
+                return body, 'br (input limit exceeded)'
+            out = brotli.decompress(body)
+            if len(out) > MAX_DECOMP_BYTES:
+                return body, 'br (decompression limit exceeded)'
+            return out, 'br'
     except Exception as e:
         return body, f'{enc} (decode failed: {e})'
     return body, f'{enc} (not decoded)'

@@ -159,9 +159,11 @@ def main():
     if bool(args.tls_cert) != bool(args.tls_key):
         parser.error('--tls-cert and --tls-key must be provided together')
     if args.demo:
+        if args.interface:
+            parser.error('--demo cannot be combined with live interface capture (-i); it replays samples/demo.pcap only')
         os.environ['NETMON_DEMO_MODE'] = '1'
         args.no_auth = True
-        if not args.replay and not args.interface:
+        if not args.replay:
             candidate = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', 'demo.pcap')
             if os.path.isfile(candidate):
                 args.replay = candidate

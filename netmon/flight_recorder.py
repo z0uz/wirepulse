@@ -65,6 +65,10 @@ class FlightRecorder:
 
     def _ensure_dir(self):
         os.makedirs(self.evidence_dir, exist_ok=True)
+        try:
+            os.chmod(self.evidence_dir, 0o700)
+        except OSError:
+            pass
 
     def _manifest_path(self):
         return os.path.join(self.evidence_dir, 'snapshots.json')
@@ -87,6 +91,10 @@ class FlightRecorder:
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(items, f, indent=2)
         os.replace(tmp, self._manifest_path())
+        try:
+            os.chmod(self._manifest_path(), 0o600)
+        except OSError:
+            pass
 
     def capture_snapshot(self, reason='manual', rule_id='', severity='info', alert_uid='',
                          src_ip='', dst_ip='', max_packets=500):
@@ -102,6 +110,10 @@ class FlightRecorder:
         filename = f'evidence_{tag}_{ts}_{int(time.time() * 1000) % 10000:04d}.pcap'
         fpath = os.path.join(self.evidence_dir, filename)
         wrpcap(fpath, raw_pkts)
+        try:
+            os.chmod(fpath, 0o600)
+        except OSError:
+            pass
 
         h = hashlib.sha256()
         with open(fpath, 'rb') as f:
@@ -137,7 +149,7 @@ class FlightRecorder:
             self._save_manifest(items)
 
         try:
-            audit_log.record('flight_recorder.snapshot', target=filename, details={
+            audit_log.record('flight_recorder.snapshot', target=filename, detail={
                 'rule_id': entry['rule_id'], 'severity': entry['severity'],
                 'packets': entry['packet_count'], 'sha256': entry['sha256'][:16],
             })

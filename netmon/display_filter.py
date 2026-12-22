@@ -578,6 +578,9 @@ def _cached_pcap_for(packets, raw_by_id):
         return tmp
 
 
+_TSHARK_SEM = threading.BoundedSemaphore(4)
+
+
 def filter_packets(packets, raw_by_id, expr, keylog_path=None):
     """Filter packet_info dicts by a Wireshark display filter.
 
@@ -602,7 +605,8 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
         len(packets),
         packets[0].get('id') if packets else None,
         packets[-1].get('id') if packets else None,
-        id(packets[0]) if packets else None,
+        packets[0].get('size') if packets else None,
+        packets[-1].get('size') if packets else None,
         len(raw_pkts),
         can_use_tshark,
     )
@@ -614,12 +618,16 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
         return [p for p in packets if p.get('id') in matched_ids], eng
 
     if can_use_tshark:
+        tmp = None
         try:
-            tmp = _cached_pcap_for(raw_pkts, raw_by_id)
+            fd, tmp = tempfile.mkstemp(suffix='.pcap')
+            os.close(fd)
+            wrpcap(tmp, [raw_by_id[p['id']] for p in raw_pkts])
             cmd = [tshark, '-n', '-r', tmp, '-Y', expr, '-T', 'fields', '-e', 'frame.number']
             if keylog_path and os.path.isfile(keylog_path):
                 cmd.extend(['-o', f'tls.keylog_file:{keylog_path}'])
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            with _TSHARK_SEM:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
             if res.returncode != 0:
                 err = (res.stderr or res.stdout or 'invalid display filter').strip().splitlines()
                 raise FilterError(err[0] if err else 'invalid display filter')
@@ -647,6 +655,12 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
             raise FilterError('tshark display filter timed out') from exc
         except OSError:
             pass
+        finally:
+            if tmp and os.path.exists(tmp):
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
     matched = [p for p in packets if match_packet_python(p, expr)]
     with _CACHE_LOCK:
         if len(_FILTER_RESULT_CACHE) >= _FILTER_CACHE_MAX:
