@@ -2672,14 +2672,25 @@
             animStarted: false, t: 0
         };
 
+        function updateTopoHud() {
+            const threats = fullTopo.edges.filter(e => e.alerted).length;
+            const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
+            set('topoHudHosts', fullTopo.nodes.length);
+            set('topoHudLinks', fullTopo.edges.length);
+            set('topoHudThreats', threats);
+            set('topoHudZoom', `ZOOM ${Math.round(fullTopo.zoom * 100)}%`);
+        }
+
         function topoMapZoom(factor) {
             fullTopo.zoom = Math.max(0.45, Math.min(2.8, fullTopo.zoom * factor));
+            updateTopoHud();
         }
 
         function topoMapReset() {
             fullTopo.zoom = 1; fullTopo.panX = 0; fullTopo.panY = 0;
             fullTopo.customPos.clear();
             renderFullTopologyFilter();
+            updateTopoHud();
         }
 
         function renderFullTopologyFilter() {
@@ -2749,6 +2760,7 @@
             fullTopo.packets = [];
             const badge = document.getElementById('topoBadge');
             if (badge) badge.textContent = `${builtNodes.length} hosts · ${builtEdges.length} links`;
+            updateTopoHud();
         }
 
         function startFullTopoLoop() {
@@ -2769,6 +2781,22 @@
             };
             window.addEventListener('resize', resize);
             resize();
+
+            const topoStars = Array.from({ length: 150 }, (_, i) => ({
+                x: ((i * 73.37) % 1000) / 1000,
+                y: ((i * 197.13) % 1000) / 1000,
+                r: 0.35 + ((i * 31) % 100) / 100 * 1.45,
+                phase: (i * 1.7) % (Math.PI * 2),
+                speed: 0.35 + ((i * 17) % 100) / 100 * 1.35,
+                tint: i % 7 === 0 ? '255,120,120' : (i % 5 === 0 ? '255,210,130' : '170,220,255')
+            }));
+            const topoDust = Array.from({ length: 36 }, (_, i) => ({
+                x: ((i * 149.7) % 1000) / 1000,
+                y: ((i * 251.3) % 1000) / 1000,
+                vx: (((i * 19) % 21) - 10) * 0.000018,
+                vy: (((i * 23) % 19) - 9) * 0.000018,
+                r: 0.8 + ((i * 13) % 7) * 0.35
+            }));
 
             const toWorld = (sx, sy) => {
                 const w = canvas.clientWidth || 960, h = canvas.clientHeight || 540;
@@ -2939,6 +2967,59 @@
                     ctx.fillStyle = neb2;
                     ctx.fillRect(0, 0, w, h);
 
+                    // Twinkling holographic starfield + drifting ion dust (screen space)
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'lighter';
+                    for (const star of topoStars) {
+                        const sx = ((star.x * w + fullTopo.panX * 0.06) % w + w) % w;
+                        const sy = ((star.y * h + fullTopo.panY * 0.04) % h + h) % h;
+                        const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * star.speed + star.phase));
+                        ctx.fillStyle = `rgba(${star.tint}, ${(0.18 + tw * 0.48).toFixed(2)})`;
+                        ctx.beginPath();
+                        ctx.arc(sx, sy, star.r * (0.75 + tw * 0.45), 0, Math.PI * 2);
+                        ctx.fill();
+                        if (star.r > 1.35) {
+                            ctx.strokeStyle = `rgba(${star.tint}, ${(tw * 0.18).toFixed(2)})`;
+                            ctx.lineWidth = 0.6;
+                            ctx.beginPath();
+                            ctx.moveTo(sx - star.r * 4, sy); ctx.lineTo(sx + star.r * 4, sy);
+                            ctx.moveTo(sx, sy - star.r * 4); ctx.lineTo(sx, sy + star.r * 4);
+                            ctx.stroke();
+                        }
+                    }
+                    for (const d of topoDust) {
+                        d.x = (d.x + d.vx * 60 + 1) % 1;
+                        d.y = (d.y + d.vy * 60 + 1) % 1;
+                        const dx = d.x * w, dy = d.y * h;
+                        const dg = ctx.createRadialGradient(dx, dy, 0, dx, dy, d.r * 4);
+                        dg.addColorStop(0, 'rgba(120, 210, 255, 0.32)');
+                        dg.addColorStop(1, 'rgba(0,0,0,0)');
+                        ctx.fillStyle = dg;
+                        ctx.beginPath(); ctx.arc(dx, dy, d.r * 4, 0, Math.PI * 2); ctx.fill();
+                    }
+                    ctx.restore();
+
+                    // Subtle aurora ribbons breathing behind the mesh
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'lighter';
+                    for (let band = 0; band < 3; band++) {
+                        const phase = t * (0.16 + band * 0.05) + band * 1.7;
+                        const yBase = h * (0.2 + band * 0.27);
+                        const grad = ctx.createLinearGradient(0, yBase - 40, 0, yBase + 40);
+                        grad.addColorStop(0, 'rgba(0,0,0,0)');
+                        grad.addColorStop(0.5, band === 1 ? 'rgba(239,68,68,0.035)' : 'rgba(56,189,248,0.038)');
+                        grad.addColorStop(1, 'rgba(0,0,0,0)');
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.moveTo(0, yBase);
+                        for (let x = 0; x <= w; x += 24) {
+                            ctx.lineTo(x, yBase + Math.sin(x * 0.007 + phase) * 18 + Math.sin(x * 0.019 - phase * 1.6) * 7);
+                        }
+                        ctx.lineTo(w, yBase + 70); ctx.lineTo(0, yBase + 70); ctx.closePath();
+                        ctx.fill();
+                    }
+                    ctx.restore();
+
                     ctx.save();
                     ctx.translate(cx + fullTopo.panX, cy + fullTopo.panY);
                     ctx.scale(fullTopo.zoom, fullTopo.zoom);
@@ -2997,6 +3078,31 @@
                     ctx.lineWidth = 1.6;
                     ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.54, ry * 0.56, 0, t * 0.35, t * 0.35 + 0.85); ctx.stroke();
                     ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.54, ry * 0.56, 0, t * 0.35 + Math.PI, t * 0.35 + Math.PI + 0.85); ctx.stroke();
+
+                    // Central singularity reactor rings + counter-rotating plasma arcs
+                    const corePulse = 0.5 + 0.5 * Math.sin(t * 2.4);
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    for (let ring = 0; ring < 4; ring++) {
+                        const rr = 16 + ring * 11 + corePulse * 3;
+                        ctx.save();
+                        ctx.rotate((ring % 2 === 0 ? 1 : -1) * t * (0.4 + ring * 0.17));
+                        ctx.strokeStyle = ring % 2 === 0
+                            ? `rgba(56, 189, 248, ${0.28 - ring * 0.045})`
+                            : `rgba(239, 68, 68, ${0.26 - ring * 0.04})`;
+                        ctx.lineWidth = ring === 0 ? 1.8 : 1;
+                        ctx.setLineDash(ring === 0 ? [8, 5] : [3, 7]);
+                        ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.restore();
+                    }
+                    const coreGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, 70 + corePulse * 14);
+                    coreGlow.addColorStop(0, `rgba(239, 68, 68, ${0.11 + corePulse * 0.07})`);
+                    coreGlow.addColorStop(0.45, 'rgba(56, 189, 248, 0.035)');
+                    coreGlow.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = coreGlow;
+                    ctx.beginPath(); ctx.arc(0, 0, 84, 0, Math.PI * 2); ctx.fill();
+                    ctx.restore();
 
                     // Outer EXTERNAL ring + degree tick marks
                     ctx.strokeStyle = 'rgba(245, 158, 11, 0.18)';
@@ -3162,6 +3268,20 @@
                         ctx.setLineDash([]);
                         ctx.restore();
 
+                        // Orbiting micro-satellites on gateway nodes
+                        if (n.role === 'gateway') {
+                            for (let k = 0; k < 3; k++) {
+                                const sa = t * 1.35 + k * (Math.PI * 2 / 3);
+                                const sxp = n.x + Math.cos(sa) * (n.r + 12);
+                                const syp = n.y + Math.sin(sa) * (n.r + 12);
+                                ctx.fillStyle = k === 0 ? '#fca5a5' : '#7dd3fc';
+                                ctx.beginPath(); ctx.arc(sxp, syp, 1.9, 0, Math.PI * 2); ctx.fill();
+                                ctx.strokeStyle = k === 0 ? 'rgba(239,68,68,0.28)' : 'rgba(56,189,248,0.25)';
+                                ctx.lineWidth = 0.7;
+                                ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(sxp, syp); ctx.stroke();
+                            }
+                        }
+
                         // Soft optical bloom
                         const ng = ctx.createRadialGradient(n.x, n.y, 1, n.x, n.y, n.r * 2.6);
                         ng.addColorStop(0, isAlert ? 'rgba(239,68,68,0.62)' : (n.scope === 'internal' ? 'rgba(56,189,248,0.44)' : 'rgba(245,158,11,0.44)'));
@@ -3242,6 +3362,49 @@
                     ctx.restore();
 
                     // 7. Screen-space Holographic HUD Frame Brackets & Live Telemetry Overlay
+                    // Expanding threat pulse rings when any threat link exists
+                    const threatCount = fullTopo.edges.filter(e => e.alerted).length;
+                    if (threatCount > 0) {
+                        ctx.save();
+                        ctx.globalCompositeOperation = 'lighter';
+                        for (let k = 0; k < 3; k++) {
+                            const pr = ((t * 42 + k * 130) % Math.max(w, h) * 0.72) + 40;
+                            const pa = Math.max(0, 0.16 - pr / Math.max(w, h) * 0.16);
+                            ctx.strokeStyle = `rgba(239, 68, 68, ${pa.toFixed(3)})`;
+                            ctx.lineWidth = 1.4;
+                            ctx.beginPath(); ctx.arc(cx, cy, pr, 0, Math.PI * 2); ctx.stroke();
+                        }
+                        ctx.restore();
+                    }
+
+                    // Horizontal holographic scan beam sweeping the canvas
+                    const beamY = ((t * 46) % (h + 180)) - 90;
+                    const beam = ctx.createLinearGradient(0, beamY - 70, 0, beamY + 70);
+                    beam.addColorStop(0, 'rgba(0,0,0,0)');
+                    beam.addColorStop(0.48, 'rgba(56, 189, 248, 0.035)');
+                    beam.addColorStop(0.5, 'rgba(125, 211, 252, 0.16)');
+                    beam.addColorStop(0.52, 'rgba(56, 189, 248, 0.035)');
+                    beam.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = beam;
+                    ctx.fillRect(0, beamY - 70, w, 140);
+
+                    // Bottom signal oscilloscope trace
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'lighter';
+                    const waveW = Math.min(260, w * 0.24);
+                    const waveX = w * 0.5 - waveW * 0.5;
+                    const waveY = h - 28;
+                    ctx.strokeStyle = threatCount > 0 ? 'rgba(248, 113, 113, 0.55)' : 'rgba(56, 189, 248, 0.5)';
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    for (let x = 0; x <= waveW; x += 4) {
+                        const env = Math.sin((x / waveW) * Math.PI);
+                        const y = waveY + Math.sin(x * 0.11 + t * 5.2) * 5 * env + Math.sin(x * 0.31 - t * 3.1) * 2.2 * env;
+                        if (x === 0) ctx.moveTo(waveX + x, y); else ctx.lineTo(waveX + x, y);
+                    }
+                    ctx.stroke();
+                    ctx.restore();
+
                     const pad = 12, bl = 16;
                     ctx.strokeStyle = 'rgba(239, 68, 68, 0.48)';
                     ctx.lineWidth = 1.4;
@@ -3252,13 +3415,6 @@
                     ctx.moveTo(w - pad - bl, h - pad); ctx.lineTo(w - pad, h - pad); ctx.lineTo(w - pad, h - pad - bl);
                     ctx.stroke();
 
-                    const threatEdges = fullTopo.edges.filter(e => e.alerted).length;
-                    ctx.font = '600 10px ui-monospace, Menlo, Consolas, monospace';
-                    ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
-                    ctx.fillText(`WIREPULSE // TACTICAL MESH · ZOOM ${Math.round(fullTopo.zoom * 100)}%`, pad + 22, pad + 11);
-                    ctx.textAlign = 'right';
-                    ctx.fillStyle = threatEdges > 0 ? 'rgba(248, 113, 113, 0.9)' : 'rgba(52, 211, 153, 0.8)';
-                    ctx.fillText(`NODES: ${fullTopo.nodes.length} · LINKS: ${fullTopo.edges.length} · THREATS: ${threatEdges}`, w - pad - 22, pad + 11);
                     ctx.textAlign = 'left';
                 }
                 requestAnimationFrame(frame);

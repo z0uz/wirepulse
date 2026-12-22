@@ -1670,6 +1670,42 @@
         .orb-tt-row b { color: #e5e7eb; font-weight: 600; }
         .orb-tt-alert { margin-top: 5px; padding-top: 4px; border-top: 1px solid #1e202b; color: #fca5a5; font-size: 9px; }
 
+        /* T1 FULL TOPOLOGY STAGE */
+        .topo-stage {
+            position: relative; width: 100%; height: 72vh; min-height: 500px;
+            background: radial-gradient(ellipse at 50% 45%, #12101f 0%, #070810 48%, #020306 100%);
+            border: 1px solid rgba(239, 68, 68, 0.28);
+            border-radius: 4px; overflow: hidden;
+            box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.06) inset, 0 0 34px rgba(239, 68, 68, 0.12), 0 18px 48px rgba(0, 0, 0, 0.55);
+            isolation: isolate;
+        }
+        #fullTopoCanvas { position: relative; z-index: 1; width: 100%; height: 100%; display: block; cursor: grab; }
+        .topo-scanlines { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 4px); mix-blend-mode: screen; opacity: .55; }
+        .topo-vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 100px 24px rgba(0, 0, 0, 0.72); }
+        .topo-scanbar { position: absolute; left: 0; right: 0; height: 90px; z-index: 3; pointer-events: none; background: linear-gradient(to bottom, transparent, rgba(56,189,248,0.055), transparent); animation: topoScan 7s linear infinite; }
+        @keyframes topoScan { 0% { transform: translateY(-120px); opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateY(78vh); opacity: 0; } }
+        .topo-hud { position: absolute; z-index: 5; pointer-events: none; font-family: var(--font-mono); color: #dbeafe; background: linear-gradient(135deg, rgba(5,7,14,0.82), rgba(10,8,18,0.62)); border: 1px solid rgba(56,189,248,0.22); box-shadow: 0 0 20px rgba(0,0,0,0.45), inset 0 0 18px rgba(56,189,248,0.04); backdrop-filter: blur(5px); }
+        .topo-hud::before { content: ''; position: absolute; inset: -1px; pointer-events: none; background: linear-gradient(90deg, rgba(239,68,68,0.7), transparent 30%, transparent 70%, rgba(56,189,248,0.7)); height: 1px; opacity: .75; }
+        .topo-hud-tl { top: 14px; left: 14px; padding: 8px 12px 7px; min-width: 190px; }
+        .topo-hud-tr { top: 14px; right: 14px; padding: 8px 12px 7px; display: flex; gap: 14px; align-items: center; }
+        .topo-hud-bl { bottom: 14px; left: 14px; padding: 7px 10px; display: flex; gap: 12px; align-items: center; font-size: 9px; letter-spacing: .04em; }
+        .topo-hud-br { bottom: 14px; right: 14px; padding: 7px 10px; font-size: 9px; color: #8fa3bd; letter-spacing: .05em; }
+        .topo-hud-kicker { font-size: 8px; letter-spacing: .18em; color: #ef4444; font-weight: 800; text-transform: uppercase; display: flex; align-items: center; gap: 6px; }
+        .topo-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: topoPulse 1.4s ease-in-out infinite; }
+        @keyframes topoPulse { 0%, 100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.25); } }
+        .topo-hud-title { font-size: 11px; font-weight: 800; letter-spacing: .08em; margin-top: 3px; color: #f8fafc; }
+        .topo-hud-sub { font-size: 8.5px; color: #7c8aa5; margin-top: 2px; }
+        .topo-hud-stat { display: flex; flex-direction: column; gap: 1px; }
+        .topo-hud-stat span:first-child { font-size: 8px; color: #6f7f99; letter-spacing: .1em; text-transform: uppercase; }
+        .topo-hud-stat b { font-size: 12px; color: #f8fafc; font-weight: 800; }
+        .topo-hud-stat b.rose { color: #fca5a5; } .topo-hud-stat b.sky { color: #7dd3fc; } .topo-hud-stat b.amber { color: #fcd34d; }
+        .topo-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+        .topo-chip i { width: 7px; height: 7px; display: inline-block; border-radius: 50%; }
+        .topo-chip.int i { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+        .topo-chip.ext i { background: #f59e0b; transform: rotate(45deg); border-radius: 1px; box-shadow: 0 0 8px rgba(245, 158, 11, .8); }
+        .topo-chip.thr i { background: #ef4444; box-shadow: 0 0 9px #ef4444; }
+        @media (max-width: 900px) { .topo-hud-tl, .topo-hud-tr, .topo-hud-br { display: none; } }
+
         /* Slide-over Packet Inspector Drawer (from right) */
         .pkt-drawer-backdrop {
             position: fixed;
@@ -3215,8 +3251,29 @@
                                 </div>
                                 <span class="mono" style="font-size:10px;">Drag nodes · Scroll to zoom · Drag backdrop to pan · Click host or link to inspect packets</span>
                             </div>
-                            <div id="topologyContainer" style="position:relative;width:100%;height:70vh;min-height:460px;background:#05060b;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;">
-                                <canvas id="fullTopoCanvas" style="width:100%;height:100%;display:block;"></canvas>
+                            <div id="topologyContainer" class="topo-stage">
+                                <canvas id="fullTopoCanvas"></canvas>
+                                <div class="topo-scanlines"></div>
+                                <div class="topo-scanbar"></div>
+                                <div class="topo-vignette"></div>
+                                <div class="topo-hud topo-hud-tl">
+                                    <div class="topo-hud-kicker"><span class="topo-live-dot"></span> T1 · Tactical Mesh · Live</div>
+                                    <div class="topo-hud-title">WIREPULSE // NETWORK SINGULARITY</div>
+                                    <div class="topo-hud-sub">Holographic topology · real-time packet conduits</div>
+                                </div>
+                                <div class="topo-hud topo-hud-tr">
+                                    <div class="topo-hud-stat"><span>Hosts</span><b class="sky" id="topoHudHosts">0</b></div>
+                                    <div class="topo-hud-stat"><span>Links</span><b class="amber" id="topoHudLinks">0</b></div>
+                                    <div class="topo-hud-stat"><span>Threats</span><b class="rose" id="topoHudThreats">0</b></div>
+                                </div>
+                                <div class="topo-hud topo-hud-bl">
+                                    <span class="topo-chip int"><i></i>INTERNAL LAN</span>
+                                    <span class="topo-chip ext"><i></i>EXTERNAL</span>
+                                    <span class="topo-chip thr"><i></i>ALERT / THREAT</span>
+                                </div>
+                                <div class="topo-hud topo-hud-br">
+                                    <span id="topoHudZoom">ZOOM 100%</span> · DRAG / SCROLL / CLICK HOST OR LINK
+                                </div>
                                 <div id="fullTopoTooltip" class="orb-tooltip" style="display:none;pointer-events:none;"></div>
                             </div>
                         </div>
