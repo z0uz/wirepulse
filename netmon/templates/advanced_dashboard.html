@@ -4386,137 +4386,135 @@
                 <polyline points="${pts.join(' ')}" fill="none" stroke="#ef4444" stroke-width="1.3" stroke-opacity="0.85"/>`;
         }
 
-        // ---- 05 WIRE TOPOLOGY: PRECISION TIERED LIVE CYBER-GRAPH & ATTACK THEATER ----
+        // ---- 05 WIRE TOPOLOGY: CINEMATIC GALACTIC NETWORK & SHOOTING-STAR DATA STREAM ----
         (function initTopologyOrb() {
             const canvas = document.getElementById('topologyCanvas');
             if (!canvas) return;
             const ctx = canvas.getContext('2d');
 
-            // Subtle deep-space background stars (clean, non-cluttering)
-            const stars = Array.from({ length: 85 }, () => ({
+            // 1. Deep-space 3-layer parallax starfield
+            const stars = Array.from({ length: 260 }, () => ({
                 x: Math.random(),
                 y: Math.random(),
-                r: 0.4 + Math.random() * 1.1,
+                r: 0.35 + Math.pow(Math.random(), 2.3) * 1.75,
                 phase: Math.random() * Math.PI * 2,
-                speed: 0.02 + Math.random() * 0.04
+                speed: 0.015 + Math.random() * 0.045,
+                flare: Math.random() < 0.055,
+                tint: Math.random() < 0.24 ? '#fda4af' : (Math.random() < 0.2 ? '#c7d2fe' : '#f8fafc')
             }));
 
+            // 2. 4-Arm Logarithmic Spiral Galaxy (560 stars + 28 glowing spiral nebula knots)
+            const ARMS = 4;
+            const galaxyStars = [];
+            for (let i = 0; i < 560; i++) {
+                const arm = i % ARMS;
+                const dist = Math.pow(Math.random(), 0.78);
+                const baseAngle = (arm / ARMS) * Math.PI * 2 + dist * 4.8;
+                const scatter = (Math.random() - 0.5) * (0.22 + dist * 0.62);
+                const radialJitter = (Math.random() - 0.5) * 0.12;
+                const huePick = Math.random();
+                galaxyStars.push({
+                    angle: baseAngle + scatter,
+                    dist: Math.max(0.025, Math.min(1.12, dist + radialJitter)),
+                    zOff: (Math.random() - 0.5) * 0.1 * (1 - dist * 0.45),
+                    size: (0.65 + Math.random() * 1.7) * (1.28 - dist * 0.45),
+                    color: dist < 0.25 ? 'core' : (huePick < 0.58 ? 'crimson' : (huePick < 0.8 ? 'star' : 'violet')),
+                    twinkle: Math.random() * Math.PI * 2
+                });
+            }
+            const nebulaKnots = [];
+            for (let i = 0; i < 28; i++) {
+                const arm = i % ARMS;
+                const dist = 0.18 + (i / 28) * 0.76;
+                nebulaKnots.push({
+                    angle: (arm / ARMS) * Math.PI * 2 + dist * 4.8 + (Math.random() - 0.5) * 0.2,
+                    dist,
+                    rad: 0.16 + Math.random() * 0.14,
+                    isViolet: i % 5 === 0
+                });
+            }
+
+            // 3. Background shooting stars (deep-space meteors)
+            const meteors = [];
+            function spawnMeteor(w, h) {
+                const fromLeft = Math.random() < 0.55;
+                const sx = fromLeft ? Math.random() * w * 0.65 : w * (0.35 + Math.random() * 0.65);
+                const sy = Math.random() * h * 0.42;
+                const ang = fromLeft ? (0.32 + Math.random() * 0.48) : (Math.PI - 0.32 - Math.random() * 0.48);
+                const spd = 6.5 + Math.random() * 7.5;
+                meteors.push({
+                    x: sx, y: sy,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    life: 1.0,
+                    decay: 0.018 + Math.random() * 0.018,
+                    len: 42 + Math.random() * 58,
+                    hot: Math.random() < 0.45
+                });
+            }
+
+            // 4. Network data comets + trailing sparkle embers + Attack Theater shockwaves
             const comets = [];
+            const embers = [];
             const shockwaves = [];
-            const draggedOffsets = new Map(); // ip -> {dx, dy}
-            let t = 0;
-            let mouseX = -999, mouseY = -999;
-            let lastHostPts = [];
-            let lastEdges = [];
-            let hoveredNode = null;
-            let draggingNode = null;
-            let dragMoved = false;
-            const tooltipEl = document.getElementById('orbTooltip');
-
-            function isPrivateIp(ip) {
-                if (!ip) return false;
-                return /^10\./.test(ip) || /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip) || /^127\./.test(ip) || /^fe80:/i.test(ip);
-            }
-
-            function shortIp(ip) {
-                if (!ip) return '?';
-                if (/^192\.168\.1\./.test(ip)) return '.' + ip.split('.')[3];
-                return ip.length > 15 ? ip.slice(0, 14) + '…' : ip;
-            }
-
-            function drawHex(x, y, r) {
-                ctx.beginPath();
-                for (let i = 0; i < 6; i++) {
-                    const a = (Math.PI / 3) * i - Math.PI / 6;
-                    const px = x + Math.cos(a) * r;
-                    const py = y + Math.sin(a) * r;
-                    if (i === 0) ctx.moveTo(px, py);
-                    else ctx.lineTo(px, py);
-                }
-                ctx.closePath();
-            }
-
-            function edgeCurve(a, b, cx, cy) {
-                const mx = (a.x + b.x) * 0.5;
-                const my = (a.y + b.y) * 0.5;
-                // Gentle outward curve away from center for crisp separation
-                const vx = mx - cx, vy = my - cy;
-                const len = Math.hypot(vx, vy) || 1;
-                const bend = 16;
-                return { cpx: mx + (vx / len) * bend, cpy: my + (vy / len) * bend };
-            }
-
-            function spawnFlowComet(edge, forceThreat) {
-                if (!edge || !edge.a || !edge.b) return;
-                const isThreat = forceThreat !== undefined ? !!forceThreat : !!edge.alerted;
+            window.attackTheaterFire = function(srcIp, dstIp, isThreat) {
+                if (!lastHostPts.length) return;
+                const cx = canvas.clientWidth * 0.5;
+                const cy = canvas.clientHeight * 0.5;
+                const a = lastHostPts.find(n => n.device && n.device.ip === srcIp) || lastHostPts[Math.floor(Math.random() * lastHostPts.length)];
+                let b = lastHostPts.find(n => n.device && n.device.ip === dstIp);
+                if (!b || b === a) b = lastHostPts[(lastHostPts.indexOf(a) + 1) % lastHostPts.length] || { x: cx, y: cy };
+                const mx = (a.x + b.x) * 0.5 + (cx - (a.x + b.x) * 0.5) * 0.35 + (Math.random() - 0.5) * 38;
+                const my = (a.y + b.y) * 0.5 + (cy - (a.y + b.y) * 0.5) * 0.35 + (Math.random() - 0.5) * 38;
                 comets.push({
-                    x0: edge.a.x, y0: edge.a.y,
-                    cpx: edge.cpx, cpy: edge.cpy,
-                    x1: edge.b.x, y1: edge.b.y,
+                    x0: a.x, y0: a.y, cpx: mx, cpy: my, x1: b.x, y1: b.y,
                     t: 0,
-                    speed: isThreat ? 0.028 : (0.016 + Math.random() * 0.012),
-                    hot: isThreat,
+                    speed: isThreat ? 0.032 : 0.024,
+                    hot: !!isThreat,
+                    theater: true,
+                    trail: []
+                });
+                if (isThreat) {
+                    shockwaves.push({ x: b.x, y: b.y, r: 4, maxR: 46, life: 1.0 });
+                }
+            };
+            function spawnComet(nodes, cx, cy) {
+                if (nodes.length < 2) return;
+                const a = nodes[Math.floor(Math.random() * nodes.length)];
+                let b = nodes[Math.floor(Math.random() * nodes.length)];
+                if (b === a) b = nodes[(nodes.indexOf(a) + 1) % nodes.length];
+                const mx = (a.x + b.x) * 0.5 + (cx - (a.x + b.x) * 0.5) * 0.4 + (Math.random() - 0.5) * 48;
+                const my = (a.y + b.y) * 0.5 + (cy - (a.y + b.y) * 0.5) * 0.4 + (Math.random() - 0.5) * 48;
+                comets.push({
+                    x0: a.x, y0: a.y, cpx: mx, cpy: my, x1: b.x, y1: b.y,
+                    t: 0,
+                    speed: 0.013 + Math.random() * 0.018,
+                    hot: a.flagged || b.flagged || Math.random() < 0.55,
                     trail: []
                 });
             }
 
-            window.attackTheaterFire = function(srcIp, dstIp, isThreat) {
-                if (!lastHostPts.length) return;
-                const cx = (canvas.clientWidth || 440) * 0.5;
-                const cy = (canvas.clientHeight || 320) * 0.46;
-                const a = lastHostPts.find(n => n.ip === srcIp) || lastHostPts[0];
-                let b = lastHostPts.find(n => n.ip === dstIp);
-                if (!b || b === a) b = lastHostPts.find(n => n !== a) || { x: cx, y: cy };
-                const { cpx, cpy } = edgeCurve(a, b, cx, cy);
-                comets.push({
-                    x0: a.x, y0: a.y, cpx, cpy, x1: b.x, y1: b.y,
-                    t: 0, speed: isThreat ? 0.036 : 0.026, hot: !!isThreat, trail: []
-                });
-                if (isThreat) {
-                    shockwaves.push({ x: b.x, y: b.y, r: 6, maxR: 48, life: 1.0 });
-                }
-            };
+            let t = 0;
+            let mouseX = -999, mouseY = -999;
+            let lastHostPts = [];
+            let hoveredNode = null;
+            const tooltipEl = document.getElementById('orbTooltip');
 
-            canvas.addEventListener('mousedown', e => {
-                const rect = canvas.getBoundingClientRect();
-                mouseX = e.clientX - rect.left;
-                mouseY = e.clientY - rect.top;
-                dragMoved = false;
-                if (hoveredNode && hoveredNode.ip) {
-                    draggingNode = hoveredNode;
-                    canvas.style.cursor = 'grabbing';
-                }
-            });
-            window.addEventListener('mouseup', () => {
-                if (draggingNode) {
-                    draggingNode = null;
-                    canvas.style.cursor = hoveredNode ? 'pointer' : 'default';
-                }
-            });
             canvas.addEventListener('mousemove', e => {
                 const rect = canvas.getBoundingClientRect();
                 mouseX = e.clientX - rect.left;
                 mouseY = e.clientY - rect.top;
-                if (draggingNode && draggingNode.ip) {
-                    dragMoved = true;
-                    draggedOffsets.set(draggingNode.ip, {
-                        dx: mouseX - draggingNode.baseX,
-                        dy: mouseY - draggingNode.baseY
-                    });
-                }
             });
             canvas.addEventListener('mouseleave', () => {
-                mouseX = -999; mouseY = -999;
-                if (!draggingNode) {
-                    hoveredNode = null;
-                    canvas.style.cursor = 'default';
-                    if (tooltipEl) tooltipEl.style.display = 'none';
-                }
+                mouseX = -999;
+                mouseY = -999;
+                hoveredNode = null;
+                canvas.style.cursor = 'default';
+                if (tooltipEl) tooltipEl.style.display = 'none';
             });
             canvas.addEventListener('click', () => {
-                if (dragMoved) { dragMoved = false; return; }
-                if (hoveredNode && hoveredNode.ip) {
-                    const ip = hoveredNode.ip;
+                if (hoveredNode && hoveredNode.device && hoveredNode.device.ip) {
+                    const ip = hoveredNode.device.ip;
                     showView('packets');
                     const srcEl = document.getElementById('pktSrc');
                     if (srcEl) { srcEl.value = ip; searchPackets(); }
@@ -4537,329 +4535,208 @@
                 const w = canvas.clientWidth || 440;
                 const h = canvas.clientHeight || 320;
                 const cx = w * 0.5;
-                const cy = h * 0.455; // Leave clean breathing room for Attack Theater bar + footer
-                const rx = Math.min(w * 0.41, 210);
-                const ry = Math.min(h * 0.35, 130);
-                t += 0.016;
+                const cy = h * 0.5;
+                const R = Math.min(w, h) * 0.44;
+                const tiltY = 0.52;
+                const rotZ = -0.26;
+                const cosR = Math.cos(rotZ), sinR = Math.sin(rotZ);
 
-                // 1. Clean Obsidian Deep-Space Backdrop
-                const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.78);
-                bg.addColorStop(0, '#140910');
-                bg.addColorStop(0.42, '#0a0b12');
-                bg.addColorStop(1, '#050609');
+                t += 0.0042 + Math.min(0.009, (orbState.pps || 0) * 0.00016);
+
+                // Deep cosmic gradient backdrop
+                const bg = ctx.createRadialGradient(cx, cy, R * 0.04, cx, cy, Math.max(w, h) * 0.8);
+                bg.addColorStop(0, '#1c080e');
+                bg.addColorStop(0.32, '#100712');
+                bg.addColorStop(0.68, '#06060b');
+                bg.addColorStop(1, '#030305');
                 ctx.fillStyle = bg;
                 ctx.fillRect(0, 0, w, h);
 
-                // Subtle starfield
+                // Background cosmic nebula haze
+                const drawNebula = (ox, oy, rad, c0, c1) => {
+                    const nx = cx + ox * R + Math.sin(t * 0.4 + ox) * 9;
+                    const ny = cy + oy * R + Math.cos(t * 0.32 + oy) * 7;
+                    const g = ctx.createRadialGradient(nx, ny, 2, nx, ny, rad * R);
+                    g.addColorStop(0, c0);
+                    g.addColorStop(0.5, c1);
+                    g.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(nx, ny, rad * R, 0, Math.PI * 2);
+                    ctx.fill();
+                };
+                drawNebula(-0.34, -0.2, 1.0, 'rgba(220, 38, 38, 0.16)', 'rgba(127, 29, 29, 0.05)');
+                drawNebula(0.4, 0.24, 0.92, 'rgba(190, 24, 93, 0.12)', 'rgba(67, 56, 202, 0.045)');
+                drawNebula(0.15, -0.36, 0.78, 'rgba(99, 102, 241, 0.09)', 'rgba(15, 23, 42, 0.02)');
+
+                // Background twinkling starfield with diffraction spikes
                 for (let i = 0; i < stars.length; i++) {
                     const s = stars[i];
-                    const tw = 0.25 + 0.55 * Math.sin(t * 2.5 * s.speed * 20 + s.phase);
-                    ctx.fillStyle = `rgba(226, 232, 240, ${(tw * 0.5).toFixed(2)})`;
+                    const sx = s.x * w;
+                    const sy = s.y * h;
+                    const tw = 0.4 + 0.6 * Math.sin(t * 14 * s.speed + s.phase);
+                    ctx.globalAlpha = tw * 0.88;
+                    ctx.fillStyle = s.tint;
                     ctx.beginPath();
-                    ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+                    ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
                     ctx.fill();
-                }
-
-                // 2. Precision Concentric Zone Rings (LAN inner / EXT outer) + subtle radar sweep
-                ctx.save();
-                ctx.translate(cx, cy);
-                // Outer EXT ring
-                ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
-                ctx.lineWidth = 1;
-                ctx.setLineDash([4, 6]);
-                ctx.beginPath();
-                ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-                ctx.stroke();
-                // Inner LAN ring
-                ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-                ctx.setLineDash([]);
-                ctx.beginPath();
-                ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
-                ctx.stroke();
-
-                // Slow translucent radar sweep
-                const swAng = t * 0.45;
-                ctx.save();
-                ctx.scale(1, ry / Math.max(1, rx));
-                const swGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, rx);
-                swGrad.addColorStop(0, 'rgba(239, 68, 68, 0.12)');
-                swGrad.addColorStop(0.65, 'rgba(239, 68, 68, 0.03)');
-                swGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-                ctx.fillStyle = swGrad;
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.arc(0, 0, rx, swAng - 0.5, swAng);
-                ctx.closePath();
-                ctx.fill();
-                ctx.restore();
-
-                // Zone micro-labels
-                ctx.font = '600 8.5px ui-monospace, Menlo, Consolas, monospace';
-                ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
-                ctx.fillText('LAN', -10, -ry * 0.56 - 4);
-                ctx.fillStyle = 'rgba(245, 158, 11, 0.42)';
-                ctx.fillText('EXTERNAL', -22, -ry - 4);
-                ctx.restore();
-
-                // 3. Build Deterministic Tiered Host Nodes (LAN inner ring, EXT outer ring, Gateway center)
-                const devMap = new Map();
-                for (const d of (orbState.nodes || [])) {
-                    if (d && d.ip) devMap.set(d.ip, d);
-                }
-                const conns = (lastData && Array.isArray(lastData.connections)) ? lastData.connections : [];
-                const alrts = (lastData && Array.isArray(lastData.alerts)) ? lastData.alerts : [];
-                // Ensure alert & connection IPs appear even if not in devices list
-                for (const c of conns.slice(0, 24)) {
-                    for (const ip of [c.src, c.dst, c.src_ip, c.dst_ip]) {
-                        if (ip && !devMap.has(ip) && devMap.size < 14) {
-                            devMap.set(ip, { ip, bytes_sent: c.bytes || 0, bytes_received: 0, status: 'ACTIVE' });
-                        }
-                    }
-                }
-                for (const a of alrts.slice(-15)) {
-                    for (const ip of [a.src, a.dst]) {
-                        if (ip && !devMap.has(ip) && devMap.size < 14) {
-                            devMap.set(ip, { ip, bytes_sent: 0, bytes_received: 0, status: 'ALERTED' });
-                        }
-                    }
-                }
-
-                const allDevs = Array.from(devMap.values()).slice(0, 14);
-                const gateway = allDevs.find(d => /\.1$/.test(d.ip) && isPrivateIp(d.ip));
-                const lanDevs = allDevs.filter(d => d !== gateway && isPrivateIp(d.ip));
-                const extDevs = allDevs.filter(d => d !== gateway && !isPrivateIp(d.ip));
-
-                const hostPts = [];
-                const ptByIp = new Map();
-                const addPt = (d, bx, by, role) => {
-                    const off = draggedOffsets.get(d.ip) || { dx: 0, dy: 0 };
-                    const x = Math.max(24, Math.min(w - 24, bx + off.dx));
-                    const y = Math.max(20, Math.min(h - 58, by + off.dy));
-                    const flagged = !!(orbState.alertIps && orbState.alertIps.has(d.ip));
-                    const pt = { x, y, baseX: bx, baseY: by, flagged, role, ip: d.ip, device: d };
-                    hostPts.push(pt);
-                    ptByIp.set(d.ip, pt);
-                };
-
-                if (gateway) {
-                    addPt(gateway, cx, cy, 'gateway');
-                }
-                lanDevs.forEach((d, i) => {
-                    const ang = (i / Math.max(1, lanDevs.length)) * Math.PI * 2 - Math.PI * 0.5;
-                    addPt(d, cx + Math.cos(ang) * rx * 0.56, cy + Math.sin(ang) * ry * 0.56, 'lan');
-                });
-                extDevs.forEach((d, i) => {
-                    const ang = (i / Math.max(1, extDevs.length)) * Math.PI * 2 - Math.PI * 0.35;
-                    addPt(d, cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry, 'ext');
-                });
-                lastHostPts = hostPts;
-
-                // 4. Hover hit-testing
-                if (!draggingNode) {
-                    hoveredNode = null;
-                    let bestDist = 20;
-                    if (mouseX >= 0 && mouseY >= 0) {
-                        for (const hp of hostPts) {
-                            const dist = Math.hypot(hp.x - mouseX, hp.y - mouseY);
-                            if (dist < bestDist) { bestDist = dist; hoveredNode = hp; }
-                        }
-                    }
-                    canvas.style.cursor = hoveredNode ? 'pointer' : 'default';
-                }
-
-                // 5. Build REAL Connection Edges from live connections + alerts
-                const edgeMap = new Map();
-                const pushEdge = (sIp, dIp, bytes, alerted) => {
-                    const a = ptByIp.get(sIp), b = ptByIp.get(dIp);
-                    if (!a || !b || a === b) return;
-                    const key = sIp < dIp ? `${sIp}|${dIp}` : `${dIp}|${sIp}`;
-                    const cur = edgeMap.get(key);
-                    if (cur) {
-                        cur.bytes += (bytes || 0);
-                        cur.alerted = cur.alerted || !!alerted;
-                    } else {
-                        const { cpx, cpy } = edgeCurve(a, b, cx, cy);
-                        edgeMap.set(key, { a, b, cpx, cpy, bytes: bytes || 100, alerted: !!alerted });
-                    }
-                };
-                for (const c of conns.slice(0, 40)) {
-                    const s = c.src || c.src_ip, d = c.dst || c.dst_ip;
-                    pushEdge(s, d, c.bytes || c.packets || 100, false);
-                }
-                for (const a of alrts.slice(-25)) {
-                    pushEdge(a.src, a.dst, 2000, true);
-                }
-                // Fallback gateway spokes if no explicit edges yet
-                if (!edgeMap.size && gateway && hostPts.length > 1) {
-                    for (const p of hostPts) {
-                        if (p.ip !== gateway.ip) pushEdge(gateway.ip, p.ip, 200, p.flagged);
-                    }
-                }
-                const edges = Array.from(edgeMap.values());
-                lastEdges = edges;
-
-                // 6. Draw Real Connection Arcs (with hover spotlight!)
-                for (const e of edges) {
-                    const isHoverConnected = hoveredNode && (e.a === hoveredNode || e.b === hoveredNode);
-                    const dimmed = hoveredNode && !isHoverConnected;
-                    const alpha = dimmed ? 0.08 : (isHoverConnected ? 0.92 : (e.alerted ? 0.68 : 0.34));
-                    const lw = Math.min(3.0, (e.alerted ? 1.7 : 1.0) + Math.log10(Math.max(10, e.bytes)) * 0.22);
-
-                    ctx.save();
-                    ctx.beginPath();
-                    ctx.moveTo(e.a.x, e.a.y);
-                    ctx.quadraticCurveTo(e.cpx, e.cpy, e.b.x, e.b.y);
-                    if (e.alerted) {
-                        ctx.strokeStyle = `rgba(239, 68, 68, ${alpha.toFixed(2)})`;
-                        ctx.lineWidth = lw;
-                        ctx.setLineDash([7, 5]);
-                        ctx.lineDashOffset = -t * 28;
-                    } else {
-                        ctx.strokeStyle = `rgba(56, 189, 248, ${alpha.toFixed(2)})`;
-                        ctx.lineWidth = lw;
-                    }
-                    ctx.stroke();
-                    ctx.restore();
-                }
-
-                // 7. Shooting-Star Data Packets along REAL edges
-                if (edges.length && comets.length < 7 && Math.random() < (0.06 + Math.min(0.08, (orbState.pps || 0) * 0.002))) {
-                    const pick = edges[Math.floor(Math.random() * edges.length)];
-                    spawnFlowComet(pick);
-                }
-                ctx.save();
-                ctx.globalCompositeOperation = 'lighter';
-                for (let i = comets.length - 1; i >= 0; i--) {
-                    const c = comets[i];
-                    c.t += c.speed;
-                    const u = Math.min(1, c.t), inv = 1 - u;
-                    const px = inv * inv * c.x0 + 2 * inv * u * c.cpx + u * u * c.x1;
-                    const py = inv * inv * c.y0 + 2 * inv * u * c.cpy + u * u * c.y1;
-                    c.trail.push({ x: px, y: py });
-                    if (c.trail.length > 16) c.trail.shift();
-                    for (let j = 1; j < c.trail.length; j++) {
-                        const frac = j / c.trail.length;
-                        ctx.strokeStyle = c.hot
-                            ? `rgba(255, 72, 72, ${(frac * 0.95).toFixed(2)})`
-                            : `rgba(56, 189, 248, ${(frac * 0.85).toFixed(2)})`;
-                        ctx.lineWidth = frac * (c.hot ? 3.0 : 2.2);
+                    if (s.flare && tw > 0.7) {
+                        ctx.strokeStyle = s.tint;
+                        ctx.lineWidth = 0.65;
+                        const fl = s.r * 4.4;
                         ctx.beginPath();
-                        ctx.moveTo(c.trail[j - 1].x, c.trail[j - 1].y);
-                        ctx.lineTo(c.trail[j].x, c.trail[j].y);
+                        ctx.moveTo(sx - fl, sy); ctx.lineTo(sx + fl, sy);
+                        ctx.moveTo(sx, sy - fl); ctx.lineTo(sx, sy + fl);
                         ctx.stroke();
                     }
-                    ctx.fillStyle = '#ffffff';
-                    ctx.beginPath();
-                    ctx.arc(px, py, c.hot ? 2.6 : 2.0, 0, Math.PI * 2);
-                    ctx.fill();
-                    if (c.t >= 1) comets.splice(i, 1);
-                }
-
-                // Expanding crimson Attack Theater shockwaves
-                for (let i = shockwaves.length - 1; i >= 0; i--) {
-                    const sw = shockwaves[i];
-                    sw.r += 1.5;
-                    sw.life -= 0.026;
-                    if (sw.life <= 0 || sw.r >= sw.maxR) { shockwaves.splice(i, 1); continue; }
-                    ctx.strokeStyle = `rgba(239, 68, 68, ${(sw.life * 0.9).toFixed(2)})`;
-                    ctx.lineWidth = 2.2 * sw.life;
-                    ctx.beginPath();
-                    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-                ctx.restore();
-
-                // 8. Crisp Center Hub (if no explicit gateway node)
-                if (!gateway) {
-                    ctx.save();
-                    drawHex(cx, cy, 13);
-                    ctx.fillStyle = '#12080d';
-                    ctx.strokeStyle = 'rgba(239, 68, 68, 0.7)';
-                    ctx.lineWidth = 1.5;
-                    ctx.fill();
-                    ctx.stroke();
-                    ctx.font = '700 8px ui-monospace, Menlo, Consolas, monospace';
-                    ctx.fillStyle = '#fca5a5';
-                    ctx.textAlign = 'center';
-                    ctx.fillText('GW', cx, cy + 3);
-                    ctx.restore();
-                }
-
-                // 9. Crisp Host Nodes + Always-Visible IP Pills
-                ctx.font = '600 9.5px ui-monospace, Menlo, Consolas, monospace';
-                ctx.textAlign = 'center';
-                for (let i = 0; i < hostPts.length; i++) {
-                    const p = hostPts[i];
-                    const dimmed = hoveredNode && hoveredNode !== p && !edges.some(e => (e.a === hoveredNode && e.b === p) || (e.b === hoveredNode && e.a === p));
-                    ctx.globalAlpha = dimmed ? 0.28 : 1;
-
-                    const color = p.flagged ? '#ef4444' : (p.role === 'ext' ? '#f59e0b' : '#38bdf8');
-                    const r = p.role === 'gateway' ? 11 : (p.flagged ? 9 : 7.5);
-
-                    // Animated alert pulse halo
-                    if (p.flagged) {
-                        const pr = r + 3 + ((t * 14 + i * 3) % 12);
-                        const pa = Math.max(0, 0.65 - ((pr - r) / 15) * 0.65);
-                        ctx.strokeStyle = `rgba(239, 68, 68, ${pa.toFixed(2)})`;
-                        ctx.lineWidth = 1.3;
-                        ctx.beginPath();
-                        ctx.arc(p.x, p.y, pr, 0, Math.PI * 2);
-                        ctx.stroke();
-                    }
-
-                    // Soft radial glow
-                    const ng = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 2.2);
-                    ng.addColorStop(0, p.flagged ? 'rgba(239,68,68,0.55)' : (p.role === 'ext' ? 'rgba(245,158,11,0.4)' : 'rgba(56,189,248,0.42)'));
-                    ng.addColorStop(1, 'rgba(0,0,0,0)');
-                    ctx.fillStyle = ng;
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, r * 2.2, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Node shape: Hex for Gateway, Diamond for External, Circle for LAN
-                    ctx.fillStyle = '#090b11';
-                    ctx.strokeStyle = hoveredNode === p ? '#ffffff' : color;
-                    ctx.lineWidth = hoveredNode === p ? 2.2 : 1.7;
-                    if (p.role === 'gateway') {
-                        drawHex(p.x, p.y, r);
-                        ctx.fill(); ctx.stroke();
-                    } else if (p.role === 'ext') {
-                        ctx.beginPath();
-                        ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r, p.y);
-                        ctx.lineTo(p.x, p.y + r); ctx.lineTo(p.x - r, p.y);
-                        ctx.closePath();
-                        ctx.fill(); ctx.stroke();
-                    } else {
-                        ctx.beginPath();
-                        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-                        ctx.fill(); ctx.stroke();
-                    }
-
-                    // Crisp inner dot
-                    ctx.fillStyle = color;
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, 2.7, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Always-visible clean IP pill below node
-                    const lbl = p.role === 'gateway' ? `GW ${shortIp(p.ip)}` : shortIp(p.ip);
-                    const tw = ctx.measureText(lbl).width + 8;
-                    const px = p.x - tw / 2;
-                    const py = p.y + r + 4;
-                    ctx.fillStyle = p.flagged ? 'rgba(127, 29, 29, 0.88)' : 'rgba(9, 11, 17, 0.86)';
-                    ctx.strokeStyle = p.flagged ? 'rgba(248, 113, 113, 0.65)' : 'rgba(255, 255, 255, 0.14)';
-                    ctx.lineWidth = 0.8;
-                    ctx.fillRect(px, py, tw, 13);
-                    ctx.strokeRect(px, py, tw, 13);
-                    ctx.fillStyle = p.flagged ? '#fecaca' : '#e2e8f0';
-                    ctx.fillText(lbl, p.x, py + 9.5);
                 }
                 ctx.globalAlpha = 1;
-                ctx.textAlign = 'left';
 
-                // 10. Hover Tooltip
+                // Tactical HUD corner brackets & astrolabe polar rings
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+                ctx.lineWidth = 1;
+                const b = 10, pad = 8;
+                ctx.beginPath();
+                ctx.moveTo(pad, pad + b); ctx.lineTo(pad, pad); ctx.lineTo(pad + b, pad);
+                ctx.moveTo(w - pad - b, pad); ctx.lineTo(w - pad, pad); ctx.lineTo(w - pad, pad + b);
+                ctx.moveTo(pad, h - pad - b); ctx.lineTo(pad, h - pad); ctx.lineTo(pad + b, h - pad);
+                ctx.moveTo(w - pad - b, h - pad); ctx.lineTo(w - pad, h - pad); ctx.lineTo(w - pad, h - pad - b);
+                ctx.stroke();
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(rotZ);
+                // Outer & inner tilted astrolabe rings
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.2)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, R * 1.07, R * 1.07 * tiltY, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([2, 6]);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, R * 0.72, R * 0.72 * tiltY, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Rotating radar sweep wedge across galactic disc
+                const sweepAng = t * 1.4;
+                ctx.save();
+                ctx.scale(1, tiltY);
+                const sweepGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, R * 1.06);
+                sweepGrad.addColorStop(0, 'rgba(239, 68, 68, 0.14)');
+                sweepGrad.addColorStop(0.7, 'rgba(239, 68, 68, 0.04)');
+                sweepGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+                ctx.fillStyle = sweepGrad;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, R * 1.06, sweepAng - 0.55, sweepAng);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(248, 113, 113, 0.28)';
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(Math.cos(sweepAng) * R * 1.06, Math.sin(sweepAng) * R * 1.06);
+                ctx.stroke();
+                ctx.restore();
+                ctx.restore();
+
+                // Additive optical bloom pass: spiral nebula knots, 4-arm stars, galactic core, comets
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+
+                // Luminous gas knots curling along spiral arms
+                for (let i = 0; i < nebulaKnots.length; i++) {
+                    const nk = nebulaKnots[i];
+                    const a = nk.angle + t * (0.42 + (1 - nk.dist) * 0.45);
+                    const gx = Math.cos(a) * nk.dist * R;
+                    const gy = Math.sin(a) * nk.dist * R * tiltY;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const kr = nk.rad * R;
+                    const g = ctx.createRadialGradient(sx, sy, 1, sx, sy, kr);
+                    if (nk.isViolet) {
+                        g.addColorStop(0, 'rgba(139, 92, 246, 0.075)');
+                        g.addColorStop(1, 'rgba(0,0,0,0)');
+                    } else {
+                        g.addColorStop(0, 'rgba(239, 68, 68, 0.095)');
+                        g.addColorStop(0.5, 'rgba(190, 24, 93, 0.035)');
+                        g.addColorStop(1, 'rgba(0,0,0,0)');
+                    }
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, kr, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // 560 Spiral Galaxy Stars
+                for (let i = 0; i < galaxyStars.length; i++) {
+                    const gs = galaxyStars[i];
+                    const a = gs.angle + t * (0.42 + (1 - gs.dist) * 0.55);
+                    const gx = Math.cos(a) * gs.dist * R;
+                    const gy = Math.sin(a) * gs.dist * R * tiltY + gs.zOff * R;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const tw = 0.65 + 0.35 * Math.sin(t * 9 + gs.twinkle);
+                    const alpha = (0.16 + (1 - gs.dist) * 0.6) * tw;
+                    if (gs.color === 'core') {
+                        ctx.fillStyle = `rgba(255, 237, 213, ${(alpha * 0.95).toFixed(2)})`;
+                    } else if (gs.color === 'crimson') {
+                        ctx.fillStyle = `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+                    } else if (gs.color === 'violet') {
+                        ctx.fillStyle = `rgba(167, 139, 250, ${(alpha * 0.72).toFixed(2)})`;
+                    } else {
+                        ctx.fillStyle = `rgba(226, 232, 240, ${(alpha * 0.85).toFixed(2)})`;
+                    }
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, gs.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Radiant Galactic Core + Accretion Halo
+                const coreGlow = ctx.createRadialGradient(cx, cy, 1, cx, cy, R * 0.44);
+                coreGlow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+                coreGlow.addColorStop(0.12, 'rgba(254, 215, 170, 0.75)');
+                coreGlow.addColorStop(0.32, 'rgba(239, 68, 68, 0.36)');
+                coreGlow.addColorStop(0.68, 'rgba(159, 18, 57, 0.10)');
+                coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = coreGlow;
+                ctx.beginPath();
+                ctx.arc(cx, cy, R * 0.44, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Orbiting live host constellation nodes
+                const rawNodes = (orbState.nodes || []).slice(0, 12);
+                const nodeCount = Math.max(5, rawNodes.length);
+                const hostPts = [];
+                for (let i = 0; i < nodeCount; i++) {
+                    const d = rawNodes[i];
+                    const ringR = (0.4 + ((i * 37) % 54) / 100) * R;
+                    const ang = (i / nodeCount) * Math.PI * 2 + t * (0.25 + (i % 3) * 0.07);
+                    const gx = Math.cos(ang) * ringR;
+                    const gy = Math.sin(ang) * ringR * tiltY;
+                    const sx = cx + gx * cosR - gy * sinR;
+                    const sy = cy + gx * sinR + gy * cosR;
+                    const flagged = !!(d && orbState.alertIps && orbState.alertIps.has(d.ip));
+                    hostPts.push({ x: sx, y: sy, flagged, ip: d ? d.ip : null, device: d || null });
+                }
+                lastHostPts = hostPts;
+
+                // Hover hit-testing
+                hoveredNode = null;
+                let bestDist = 20;
+                if (mouseX >= 0 && mouseY >= 0) {
+                    for (let i = 0; i < hostPts.length; i++) {
+                        const hp = hostPts[i];
+                        if (!hp.device) continue;
+                        const dist = Math.hypot(hp.x - mouseX, hp.y - mouseY);
+                        if (dist < bestDist) { bestDist = dist; hoveredNode = hp; }
+                    }
+                }
+                canvas.style.cursor = hoveredNode ? 'pointer' : 'default';
                 if (tooltipEl) {
-                    if (hoveredNode && hoveredNode.device && !draggingNode) {
+                    if (hoveredNode && hoveredNode.device) {
                         const d = hoveredNode.device;
                         const rawNm = String(d.name || d.ip);
                         const cleanNm = /^Unknown\s*\(/i.test(rawNm) ? '' : rawNm;
@@ -4868,25 +4745,233 @@
                         tooltipEl.className = 'orb-tooltip' + (hoveredNode.flagged ? '' : ' clean');
                         tooltipEl.innerHTML = `
                             <div class="orb-tt-head">
-                                <span class="orb-tt-ip">${escapeHtml(d.ip)}</span>
-                                <span class="badge ${hoveredNode.flagged ? 'badge-rose' : 'badge-emerald'}">${hoveredNode.flagged ? 'ALERTED' : escapeHtml(hoveredNode.role.toUpperCase())}</span>
+                                <span class="orb-tt-ip">${d.ip}</span>
+                                <span class="badge ${hoveredNode.flagged ? 'badge-rose' : 'badge-emerald'}">${hoveredNode.flagged ? 'ALERTED' : (d.status || 'ACTIVE')}</span>
                             </div>
-                            ${cleanNm ? `<div class="orb-tt-row">Host: <b>${escapeHtml(cleanNm)}</b></div>` : ''}
-                            ${d.mac ? `<div class="orb-tt-row">MAC: <b>${escapeHtml(d.mac)}</b>${vendor ? ' · ' + escapeHtml(vendor) : ''}</div>` : ''}
+                            ${cleanNm ? `<div class="orb-tt-row">Host: <b>${cleanNm}</b></div>` : ''}
+                            ${d.mac ? `<div class="orb-tt-row">MAC: <b>${d.mac}</b>${vendor ? ' · ' + vendor : ''}</div>` : ''}
                             <div class="orb-tt-row">Traffic: <b>↑ ${formatBytes(d.bytes_sent || 0)}</b> · <b>↓ ${formatBytes(d.bytes_received || 0)}</b></div>
-                            ${alertInfo ? `<div class="orb-tt-alert">▲ ${escapeHtml(alertInfo)}</div>` : '<div class="orb-tt-row" style="margin-top:4px;color:#7c8194;">Drag to arrange · Click to filter packets →</div>'}
+                            ${alertInfo ? `<div class="orb-tt-alert">▲ ${alertInfo}</div>` : '<div class="orb-tt-row" style="margin-top:4px;color:#7c8194;">Click to filter packets →</div>'}
                         `;
                         tooltipEl.style.display = 'block';
                         const ttW = tooltipEl.offsetWidth || 210;
                         const ttH = tooltipEl.offsetHeight || 90;
                         const left = (hoveredNode.x + 16 + ttW > w - 8) ? Math.max(8, hoveredNode.x - ttW - 14) : hoveredNode.x + 14;
-                        const top = Math.max(8, Math.min(h - ttH - 34, hoveredNode.y - ttH / 2));
+                        const top = Math.max(8, Math.min(h - ttH - 12, hoveredNode.y - ttH / 2));
                         tooltipEl.style.left = left + 'px';
                         tooltipEl.style.top = top + 'px';
                     } else {
                         tooltipEl.style.display = 'none';
                     }
                 }
+
+                // Curved constellation energy conduits
+                for (let i = 0; i < hostPts.length; i++) {
+                    const p = hostPts[i];
+                    const next = hostPts[(i + 1) % hostPts.length];
+                    ctx.strokeStyle = p.flagged ? 'rgba(239, 68, 68, 0.24)' : 'rgba(226, 232, 240, 0.08)';
+                    ctx.lineWidth = p.flagged ? 0.9 : 0.55;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.quadraticCurveTo((cx + p.x) * 0.5, (cy + p.y) * 0.5 - 10, p.x, p.y);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+                    ctx.lineWidth = 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(next.x, next.y);
+                    ctx.stroke();
+                }
+
+                // Shooting-star network data comets + ember trails
+                if (comets.length < 8 && Math.random() < (0.075 + Math.min(0.08, (orbState.pps || 0) * 0.002))) {
+                    spawnComet(hostPts, cx, cy);
+                }
+                for (let i = comets.length - 1; i >= 0; i--) {
+                    const c = comets[i];
+                    c.t += c.speed;
+                    const u = Math.min(1, c.t);
+                    const inv = 1 - u;
+                    const px = inv * inv * c.x0 + 2 * inv * u * c.cpx + u * u * c.x1;
+                    const py = inv * inv * c.y0 + 2 * inv * u * c.cpy + u * u * c.y1;
+                    c.trail.push({ x: px, y: py });
+                    if (c.trail.length > 22) c.trail.shift();
+
+                    if (Math.random() < 0.45 && embers.length < 80) {
+                        embers.push({
+                            x: px, y: py,
+                            vx: (Math.random() - 0.5) * 0.6,
+                            vy: (Math.random() - 0.5) * 0.6,
+                            life: 0.9,
+                            hot: c.hot
+                        });
+                    }
+
+                    for (let j = 1; j < c.trail.length; j++) {
+                        const frac = j / c.trail.length;
+                        ctx.strokeStyle = c.hot
+                            ? `rgba(255, 78, 78, ${(frac * 0.9).toFixed(2)})`
+                            : `rgba(224, 242, 254, ${(frac * 0.85).toFixed(2)})`;
+                        ctx.lineWidth = frac * 2.6;
+                        ctx.beginPath();
+                        ctx.moveTo(c.trail[j - 1].x, c.trail[j - 1].y);
+                        ctx.lineTo(c.trail[j].x, c.trail[j].y);
+                        ctx.stroke();
+                    }
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+                    ctx.fill();
+                    const headGlow = ctx.createRadialGradient(px, py, 0.5, px, py, 10);
+                    headGlow.addColorStop(0, c.hot ? 'rgba(255, 85, 85, 0.9)' : 'rgba(186, 230, 253, 0.85)');
+                    headGlow.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = headGlow;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (c.t >= 1) comets.splice(i, 1);
+                }
+
+                // Expanding crimson Attack Theater shockwave rings
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.r += 1.45;
+                    sw.life -= 0.028;
+                    if (sw.life <= 0 || sw.r >= sw.maxR) { shockwaves.splice(i, 1); continue; }
+                    ctx.strokeStyle = `rgba(239, 68, 68, ${(sw.life * 0.85).toFixed(2)})`;
+                    ctx.lineWidth = 2.0 * sw.life;
+                    ctx.beginPath();
+                    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // Trailing sparkle embers
+                for (let i = embers.length - 1; i >= 0; i--) {
+                    const e = embers[i];
+                    e.x += e.vx;
+                    e.y += e.vy;
+                    e.life -= 0.035;
+                    if (e.life <= 0) { embers.splice(i, 1); continue; }
+                    ctx.fillStyle = e.hot
+                        ? `rgba(252, 165, 165, ${e.life.toFixed(2)})`
+                        : `rgba(224, 242, 254, ${e.life.toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, 1.1 * e.life, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Deep-space background shooting stars (meteors)
+                if (meteors.length < 3 && Math.random() < 0.026) {
+                    spawnMeteor(w, h);
+                }
+                for (let i = meteors.length - 1; i >= 0; i--) {
+                    const m = meteors[i];
+                    m.x += m.vx;
+                    m.y += m.vy;
+                    m.life -= m.decay;
+                    const norm = Math.hypot(m.vx, m.vy) || 1;
+                    const tx = m.x - (m.vx / norm) * m.len * m.life;
+                    const ty = m.y - (m.vy / norm) * m.len * m.life;
+                    const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+                    grad.addColorStop(0, `rgba(255, 255, 255, ${Math.max(0, m.life).toFixed(2)})`);
+                    grad.addColorStop(0.35, m.hot
+                        ? `rgba(248, 113, 113, ${(Math.max(0, m.life) * 0.7).toFixed(2)})`
+                        : `rgba(199, 210, 254, ${(Math.max(0, m.life) * 0.6).toFixed(2)})`);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.strokeStyle = grad;
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(m.x, m.y);
+                    ctx.lineTo(tx, ty);
+                    ctx.stroke();
+                    ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0, m.life).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(m.x, m.y, 1.6, 0, Math.PI * 2);
+                    ctx.fill();
+                    if (m.life <= 0) meteors.splice(i, 1);
+                }
+
+                // Tactical star-nodes with pulsing dual shockwaves & hover lock reticle
+                for (let i = 0; i < hostPts.length; i++) {
+                    const p = hostPts[i];
+                    if (p.flagged) {
+                        const pulse = 5.5 + ((t * 18 + i * 2.5) % 10);
+                        const pAlpha = Math.max(0, 0.65 - (pulse - 5.5) * 0.06);
+                        ctx.strokeStyle = `rgba(239, 68, 68, ${pAlpha.toFixed(2)})`;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, pulse, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                    const ng = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.flagged ? 10 : 7);
+                    ng.addColorStop(0, '#ffffff');
+                    ng.addColorStop(0.42, p.flagged ? 'rgba(239, 68, 68, 0.9)' : 'rgba(224, 242, 254, 0.72)');
+                    ng.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = ng;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.flagged ? 10 : 7, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Crisp diamond core on host node
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y - 2.6);
+                    ctx.lineTo(p.x + 2.6, p.y);
+                    ctx.lineTo(p.x, p.y + 2.6);
+                    ctx.lineTo(p.x - 2.6, p.y);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    if (hoveredNode === p) {
+                        ctx.save();
+                        ctx.translate(p.x, p.y);
+                        ctx.rotate(t * 3.5);
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 1.4;
+                        ctx.setLineDash([5, 4]);
+                        ctx.beginPath();
+                        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.restore();
+                    }
+                }
+
+                ctx.restore();
+
+                // Floating live callout badges with thin leader lines
+                const labels = orbState.labels.length ? orbState.labels : [
+                    { text: 'wire · standby', hot: false },
+                    { text: 'tls · inspector', hot: false }
+                ];
+                ctx.font = '600 9px ui-monospace, Menlo, Consolas, monospace';
+                labels.slice(0, 3).forEach((lb, idx) => {
+                    const anchor = hostPts[idx % hostPts.length] || { x: cx, y: cy };
+                    const ang = idx * 2.25 - 0.85;
+                    const dist = idx === 0 ? R * 0.36 : R * 0.86;
+                    const lx = cx + Math.cos(ang) * dist;
+                    const ly = cy + Math.sin(ang) * dist * 0.8;
+                    const txt = String(lb.text || '').slice(0, 28);
+                    const tw = ctx.measureText(txt).width + 11;
+                    const bx = Math.max(10, Math.min(w - tw - 10, lx - tw / 2));
+                    const by = Math.max(12, Math.min(h - 30, ly - 8));
+
+                    ctx.strokeStyle = lb.hot ? 'rgba(239, 68, 68, 0.45)' : 'rgba(255, 255, 255, 0.18)';
+                    ctx.lineWidth = 0.75;
+                    ctx.beginPath();
+                    ctx.moveTo(anchor.x, anchor.y);
+                    ctx.lineTo(bx + tw / 2, by + 8);
+                    ctx.stroke();
+
+                    ctx.fillStyle = lb.hot ? 'rgba(220, 38, 38, 0.92)' : 'rgba(10, 11, 16, 0.88)';
+                    ctx.strokeStyle = lb.hot ? '#fca5a5' : 'rgba(255, 255, 255, 0.22)';
+                    ctx.lineWidth = 1;
+                    ctx.fillRect(bx, by, tw, 16);
+                    ctx.strokeRect(bx, by, tw, 16);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(txt, bx + 5.5, by + 11);
+                });
 
                 requestAnimationFrame(draw);
             }
