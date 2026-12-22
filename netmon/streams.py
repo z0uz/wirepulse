@@ -198,7 +198,7 @@ def parse_client_hello(rec):
         p += cs_len
         comp_len = body[p]
         p += 1 + comp_len
-        extensions, groups, point_formats, alpn, supported, sni = [], [], [], [], [], ''
+        extensions, groups, point_formats, alpn, supported, sig_algs, sni = [], [], [], [], [], [], ''
         if p + 2 <= len(body):
             ext_len = struct.unpack('!H', body[p:p + 2])[0]
             p += 2
@@ -215,6 +215,9 @@ def parse_client_hello(rec):
                     groups = [struct.unpack('!H', ed[i:i + 2])[0] for i in range(2, 2 + gl, 2)]
                 elif et == 11 and ed:
                     point_formats = list(ed[1:1 + ed[0]])
+                elif et == 13 and len(ed) >= 2:
+                    sl = struct.unpack('!H', ed[:2])[0]
+                    sig_algs = [struct.unpack('!H', ed[i:i + 2])[0] for i in range(2, 2 + sl, 2)]
                 elif et == 16 and len(ed) >= 2:
                     q = 2
                     while q < len(ed):
@@ -232,6 +235,25 @@ def parse_client_hello(rec):
     ja3_string = f"{legacy_version},{dash(ciphers)},{dash(extensions)},{dash(groups)},{dash(point_formats)}"
     versions = [v for v in supported if not _is_grease(v)] or [legacy_version]
     effective = max(versions)
+
+    # JA4 fingerprint: t{ver}{d|i}{ciphers:02d}{exts:02d}{alpn}_{cipher_hash}_{ext_hash}
+    _ja4_ver_map = {0x0304: '13', 0x0303: '12', 0x0302: '11', 0x0301: '10', 0x0300: 's3'}
+    ja4_ver = _ja4_ver_map.get(effective, '00')
+    ja4_sni = 'd' if sni else 'i'
+    clean_ciphers = [c for c in ciphers if not _is_grease(c)]
+    clean_exts = [e for e in extensions if not _is_grease(e)]
+    first_alpn = alpn[0] if alpn else ''
+    ja4_alpn = (first_alpn[0] + first_alpn[-1]) if len(first_alpn) >= 2 else (first_alpn + '0' if first_alpn else '00')
+    ja4_a = f"t{ja4_ver}{ja4_sni}{min(len(clean_ciphers), 99):02d}{min(len(clean_exts), 99):02d}{ja4_alpn}"
+    c_str = ','.join(f'{c:04x}' for c in sorted(clean_ciphers))
+    ja4_b = hashlib.sha256(c_str.encode()).hexdigest()[:12] if c_str else '000000000000'
+    ext_only = sorted(e for e in clean_exts if e not in (0, 16))
+    e_str = ','.join(f'{e:04x}' for e in ext_only)
+    if sig_algs:
+        e_str += '_' + ','.join(f'{s:04x}' for s in sig_algs if not _is_grease(s))
+    ja4_c = hashlib.sha256(e_str.encode()).hexdigest()[:12] if e_str else '000000000000'
+    ja4 = f"{ja4_a}_{ja4_b}_{ja4_c}"
+
     return {
         'type': 'ClientHello',
         'sni': sni,
@@ -239,6 +261,7 @@ def parse_client_hello(rec):
         'legacy_version': TLS_VERSION_NAMES.get(legacy_version, hex(legacy_version)),
         'ja3': hashlib.md5(ja3_string.encode()).hexdigest(),
         'ja3_string': ja3_string,
+        'ja4': ja4,
         'alpn': ','.join(alpn),
         'cipher_count': len(ciphers),
         'supported_versions': [TLS_VERSION_NAMES.get(v, hex(v)) for v in versions],

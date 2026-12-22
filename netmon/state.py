@@ -3,11 +3,11 @@ from datetime import datetime
 from collections import deque, defaultdict
 from threading import Lock
 
-from netmon.config import KEEP_PACKETS, REPORT_DIR
+from netmon.config import KEEP_PACKETS, REPORT_DIR, UI_PACKETS
 
 # Global data storage
 monitor_data = {
-    'packets': deque(maxlen=200),  # Last 200 packets
+    'packets': deque(maxlen=UI_PACKETS),  # Buffered decoded packets for live inspection & search
     'connections': defaultdict(lambda: {
         'packets': 0,
         'bytes': 0,

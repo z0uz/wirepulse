@@ -106,7 +106,7 @@ without privileges. **Only capture on networks you own or are authorized to moni
 
 1. Fork the repo and create a feature branch from `main` (`feature/...` or `fix/...`).
 2. Keep the PR focused; update docs, `CHANGELOG.md` (`Unreleased` section) and tests.
-3. Ensure CI is green: lint, tests on Python 3.9–3.13, CLI/API smoke tests, Docker build.
+3. Ensure CI is green: lint, tests on Python 3.10–3.13, CLI/API smoke tests, Docker build.
 4. Fill in the pull request template and describe the change and how you tested it.
 5. A maintainer will review. Security-sensitive changes may get extra scrutiny.
 

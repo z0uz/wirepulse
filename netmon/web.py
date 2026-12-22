@@ -18,8 +18,8 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, display_filter, enrich, events,
-                    incident, metrics, notify, pcap_analyzer, store)
+from netmon import (__version__, alerts, allowlist, auth, capture, config, detections, diagnostics, dissect, display_filter,
+                    enrich, events, incident, metrics, notify, pcap_analyzer, pcap_diff, proc_attrib, store, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -43,12 +43,24 @@ _jobs = None
 _custom_rules_lock = threading.Lock()
 _decode_cache = {}
 _decode_cache_lock = threading.Lock()
+_tree_cache = {}
+_tree_cache_lock = threading.Lock()
+_objects_cache = {}
+_objects_cache_lock = threading.Lock()
+_runtime_keylog_path = {'path': config.TLS_KEYLOG_FILE or ''}
 PACKET_DETAIL_FIELDS = ('layers', 'raw_hex', 'raw_frame_len')
+
+
+def _active_keylog_path():
+    p = _runtime_keylog_path.get('path') or config.TLS_KEYLOG_FILE or ''
+    return p if (p and os.path.isfile(p)) else None
 
 
 def _public_packet(pkt):
     """Packet dict for list/polling endpoints (omit verbose detail-only fields)."""
-    return {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+    out = {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+    out['color_rule'] = display_filter.classify_packet_color(pkt)
+    return out
 
 
 def _raw_packets_by_id(ids=None):
@@ -398,7 +410,8 @@ def decode_packet(packet_id):
             'text': ('Raw frame withheld: cleartext credential material was detected in this packet. '
                      'Only sanitized metadata is shown — see the Secret Audit findings.'),
         })
-    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'))
+    keylog = _active_keylog_path()
+    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'), keylog)
     with _decode_cache_lock:
         cached = _decode_cache.get(cache_key)
     if cached is not None:
@@ -410,8 +423,20 @@ def decode_packet(packet_id):
         fd, tmp = tempfile.mkstemp(suffix='.pcap')
         os.close(fd)
         try:
-            wrpcap(tmp, [raw_pkt])
-            res = subprocess.run([tshark, '-n', '-r', tmp, '-V'], capture_output=True, text=True,
+            ctx = []
+            if keylog:
+                with monitor_data['lock']:
+                    r_ids = list(monitor_data['raw_packet_ids'])
+                    r_pkts = list(monitor_data['raw_packets'])
+                ctx = dissect.flow_context_packets(r_ids, r_pkts, packet_id, raw_pkt)
+            frames = ctx + [raw_pkt]
+            wrpcap(tmp, frames)
+            cmd = [tshark, '-n', '-r', tmp, '-V']
+            if keylog:
+                cmd.extend(['-o', f'tls.keylog_file:{keylog}'])
+            if len(frames) > 1:
+                cmd.extend(['-Y', f'frame.number == {len(frames)}'])
+            res = subprocess.run(cmd, capture_output=True, text=True,
                                  errors='replace', timeout=20)
             if res.returncode == 0 and res.stdout.strip():
                 text, engine = res.stdout, 'tshark'
@@ -432,17 +457,437 @@ def decode_packet(packet_id):
     return jsonify(payload)
 
 
+@app.route('/api/packet/<int:packet_id>/tree')
+def packet_tree(packet_id):
+    """Wireshark-style protocol tree with exact byte offsets for linked hex highlighting."""
+    pkt_info = _find_packet_info(packet_id)
+    if pkt_info is None:
+        return jsonify({'error': 'Packet not found'}), 404
+    keylog = _active_keylog_path()
+    cache_key = (packet_id, pkt_info.get('full_timestamp'), pkt_info.get('raw_frame_len'), keylog)
+    with _tree_cache_lock:
+        cached = _tree_cache.get(cache_key)
+    if cached is not None:
+        return jsonify(cached)
+    raw_pkt = _raw_packets_by_id({packet_id}).get(packet_id)
+    ctx = []
+    if keylog and raw_pkt is not None:
+        with monitor_data['lock']:
+            r_ids = list(monitor_data['raw_packet_ids'])
+            r_pkts = list(monitor_data['raw_packets'])
+        ctx = dissect.flow_context_packets(r_ids, r_pkts, packet_id, raw_pkt)
+    payload = dissect.dissect_packet_tree(pkt_info, raw_pkt=raw_pkt, keylog_path=keylog, context_pkts=ctx)
+    with _tree_cache_lock:
+        if len(_tree_cache) > 256:
+            _tree_cache.clear()
+        _tree_cache[cache_key] = payload
+    return jsonify(payload)
+
+
+@app.route('/api/filter/fields')
+def api_filter_fields():
+    """Return Wireshark display filter field catalog for UI autocomplete."""
+    prefix = (request.args.get('q') or '').strip().lower()
+    fields = display_filter.FILTER_FIELDS
+    if prefix:
+        fields = [f for f in fields if prefix in f['name'].lower() or prefix in f['description'].lower()]
+    return jsonify({'fields': fields, 'tshark': bool(shutil.which('tshark'))})
+
+
+@app.route('/api/filter/validate')
+def api_filter_validate():
+    """Validate a Wireshark display filter expression without running a full search."""
+    expr = (request.args.get('expr') or request.args.get('filter') or '').strip()
+    return jsonify(display_filter.validate_filter(expr))
+
+
+@app.route('/api/coloring-rules')
+def api_coloring_rules():
+    """Return Wireshark-style packet coloring rules."""
+    return jsonify({'rules': display_filter.DEFAULT_COLOR_RULES})
+
+
+# ------------------------------------------------------------------ Phase 2: TLS keylog & deep diagnostics
+_KEYLOG_LABELS = ('CLIENT_RANDOM', 'CLIENT_HANDSHAKE_TRAFFIC_SECRET', 'SERVER_HANDSHAKE_TRAFFIC_SECRET',
+                  'CLIENT_TRAFFIC_SECRET_0', 'SERVER_TRAFFIC_SECRET_0', 'EXPORTER_SECRET', 'EARLY_EXPORTER_SECRET')
+
+
+@app.route('/api/tls/keylog', methods=['GET', 'POST', 'DELETE'])
+def api_tls_keylog():
+    """Manage SSLKEYLOGFILE for TLS decryption in tshark dissection & display filters."""
+    if request.method in ('GET', 'HEAD'):
+        path = _active_keylog_path()
+        entries = 0
+        if path:
+            try:
+                with open(path, encoding='utf-8', errors='ignore') as fh:
+                    entries = sum(1 for ln in fh if ln.strip() and not ln.lstrip().startswith('#'))
+            except OSError:
+                entries = 0
+        return jsonify({
+            'active': bool(path),
+            'entries': entries,
+            'tshark_available': bool(shutil.which('tshark')),
+            'source': 'uploaded' if (_runtime_keylog_path.get('path') and path == _runtime_keylog_path.get('path')) else ('config' if path else 'none'),
+        })
+
+    if request.method == 'DELETE':
+        old = _runtime_keylog_path.get('path')
+        _runtime_keylog_path['path'] = ''
+        if old and old != config.TLS_KEYLOG_FILE and os.path.isfile(old):
+            try:
+                os.unlink(old)
+            except OSError:
+                pass
+        with _decode_cache_lock:
+            _decode_cache.clear()
+        with _tree_cache_lock:
+            _tree_cache.clear()
+        return jsonify({'active': False, 'entries': 0})
+
+    # POST: accept multipart file or JSON/raw text
+    raw_text = ''
+    if 'file' in request.files:
+        raw_text = request.files['file'].read(2 * 1024 * 1024).decode('utf-8', errors='ignore')
+    else:
+        body = _json_body()
+        raw_text = body.get('content') or request.get_data(as_text=True) or ''
+    valid_lines = []
+    for ln in raw_text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith('#'):
+            continue
+        parts = s.split()
+        if len(parts) == 3 and parts[0] in _KEYLOG_LABELS:
+            valid_lines.append(s)
+    if not valid_lines:
+        return jsonify({'error': 'no valid SSLKEYLOGFILE entries found (expected CLIENT_RANDOM / *_TRAFFIC_SECRET lines)'}), 400
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    target = os.path.join(config.DATA_DIR, 'sslkeylog.log')
+    with open(target, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(valid_lines) + '\n')
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    _runtime_keylog_path['path'] = target
+    with _decode_cache_lock:
+        _decode_cache.clear()
+    with _tree_cache_lock:
+        _tree_cache.clear()
+    return jsonify({'active': True, 'entries': len(valid_lines), 'tshark_available': bool(shutil.which('tshark'))})
+
+
+@app.route('/api/diagnostics/expert')
+def api_diagnostics_expert():
+    """TCP Expert Info: retransmissions, dup ACKs, out-of-order, zero-window, RSTs, handshake RTT, HTTP/DNS errors."""
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+        pkts = list(monitor_data['packets'])
+    return jsonify(diagnostics.analyze_expert_info(raw_ids, raw_pkts, pkts))
+
+
+@app.route('/api/diagnostics/objects')
+def api_diagnostics_objects():
+    """List reconstructed HTTP/FTP objects (Wireshark Export Objects) with SHA-256 hashes."""
+    with monitor_data['lock']:
+        raw_ids = list(monitor_data['raw_packet_ids'])
+        raw_pkts = list(monitor_data['raw_packets'])
+    metas, blobs = diagnostics.extract_objects(raw_ids, raw_pkts)
+    with _objects_cache_lock:
+        _objects_cache.clear()
+        _objects_cache.update(blobs)
+    return jsonify({'objects': metas, 'total': len(metas)})
+
+
+@app.route('/api/diagnostics/objects/<obj_id>/download')
+def api_diagnostics_object_download(obj_id):
+    """Download a reconstructed object by ID."""
+    with _objects_cache_lock:
+        item = _objects_cache.get(obj_id)
+    if item is None:
+        return jsonify({'error': 'Object not found (refresh object list first)'}), 404
+    filename, ctype, data = item
+    safe_name = ''.join(c if c.isalnum() or c in '._-' else '_' for c in (filename or 'object.bin'))[:120] or 'object.bin'
+    resp = Response(data, mimetype='application/octet-stream')
+    resp.headers['Content-Disposition'] = f'attachment; filename="{safe_name}"'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+@app.route('/api/diagnostics/hierarchy')
+def api_diagnostics_hierarchy():
+    """Live Protocol Hierarchy Statistics (Wireshark Statistics -> Protocol Hierarchy)."""
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    return jsonify(diagnostics.build_protocol_hierarchy(pkts))
+
+
+@app.route('/api/diagnostics/io-graph', methods=['GET', 'POST'])
+def api_diagnostics_io_graph():
+    """Multi-series Wireshark IO Graph over time buckets."""
+    body = _json_body() if request.method == 'POST' else {}
+    bucket_sec = body.get('bucket_sec') or request.args.get('bucket_sec', 1.0, type=float)
+    series_specs = body.get('series') if isinstance(body.get('series'), list) else None
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    raw_by_id = _raw_packets_by_id({p.get('id') for p in pkts})
+    return jsonify(diagnostics.build_io_graph(
+        pkts, raw_by_id, series_specs=series_specs, bucket_sec=bucket_sec, keylog_path=_active_keylog_path()))
+
+
+@app.route('/api/diagnostics/flow-diagram')
+def api_diagnostics_flow_diagram():
+    """Wireshark-style Sequence / Ladder Flow Diagram."""
+    limit = _int_value(request.args.get('limit'), 80, minimum=1, maximum=300)
+    filter_expr = (request.args.get('filter') or '').strip()
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    if filter_expr:
+        raw_by_id = _raw_packets_by_id({p.get('id') for p in pkts})
+        try:
+            pkts, _eng = display_filter.filter_packets(pkts, raw_by_id, filter_expr, keylog_path=_active_keylog_path())
+        except display_filter.FilterError as exc:
+            return jsonify({'error': f'invalid display filter: {exc}'}), 400
+    return jsonify(diagnostics.build_flow_diagram(pkts, limit=limit))
+
+
+# ------------------------------------------------------------------ Phase 3: Interactive PCAP Workbench, AI Filter & Topology
+@app.route('/api/workbench/sessions')
+def api_workbench_sessions():
+    return jsonify({'sessions': workbench.workbench_manager.list_sessions()})
+
+
+@app.route('/api/workbench/open', methods=['POST'])
+def api_workbench_open():
+    """Open an uploaded .pcap/.pcapng file as an isolated interactive workbench session."""
+    if 'file' not in request.files:
+        return jsonify({'error': 'missing file upload'}), 400
+    up = request.files['file']
+    name = os.path.basename(up.filename or 'capture.pcap')
+    if not name.lower().endswith(('.pcap', '.pcapng', '.cap')):
+        return jsonify({'error': 'file must be .pcap, .pcapng, or .cap'}), 400
+    os.makedirs(config.REPORT_DIR, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix='wb_', suffix=os.path.splitext(name)[1], dir=config.REPORT_DIR)
+    os.close(fd)
+    try:
+        up.save(tmp_path)
+        sess = workbench.workbench_manager.open_file(name, tmp_path)
+    except Exception as exc:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return jsonify({'error': f'failed to read capture: {exc}'}), 400
+    return jsonify({'session': sess.summary()}), 201
+
+
+@app.route('/api/workbench/<sid>/packets')
+def api_workbench_packets(sid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    flt = (request.args.get('filter') or '').strip()
+    q = (request.args.get('q') or '').strip()
+    proto = (request.args.get('protocol') or '').strip()
+    src = (request.args.get('src') or '').strip()
+    dst = (request.args.get('dst') or '').strip()
+    port = request.args.get('port', type=int)
+    ts_from = request.args.get('ts_from', type=float)
+    ts_to = request.args.get('ts_to', type=float)
+    limit = _int_value(request.args.get('limit'), 500, minimum=1, maximum=2000)
+    offset = _int_value(request.args.get('offset'), 0, minimum=0)
+    try:
+        data = sess.public_packets(filter_expr=flt, q=q, protocol=proto, src=src, dst=dst, port=port,
+                                   ts_from=ts_from, ts_to=ts_to, limit=limit, offset=offset,
+                                   keylog_path=_active_keylog_path())
+    except display_filter.FilterError as exc:
+        return jsonify({'error': f'invalid display filter: {exc}'}), 400
+    data['session'] = sess.summary()
+    return jsonify(data)
+
+
+@app.route('/api/workbench/<sid>/packet/<int:pid>/tree')
+def api_workbench_packet_tree(sid, pid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    tree = sess.packet_tree(pid, keylog_path=_active_keylog_path())
+    if tree is None:
+        return jsonify({'error': 'Packet not found'}), 404
+    return jsonify(tree)
+
+
+@app.route('/api/workbench/<sid>/expert')
+def api_workbench_expert(sid):
+    sess = workbench.workbench_manager.get(sid)
+    if sess is None:
+        return jsonify({'error': 'Workbench session not found'}), 404
+    return jsonify(sess.expert_info())
+
+
+@app.route('/api/workbench/<sid>', methods=['DELETE'])
+def api_workbench_delete(sid):
+    if not workbench.workbench_manager.delete(sid):
+        return jsonify({'error': 'Workbench session not found'}), 404
+    return jsonify({'deleted': sid})
+
+
+@app.route('/api/workbench/diff', methods=['POST'])
+def api_workbench_diff():
+    """Compare any two captures: 'live' or an uploaded Workbench session ID."""
+    body = request.get_json(silent=True) or {}
+    left_id = str(body.get('left') or 'live').strip()
+    right_id = str(body.get('right') or '').strip()
+    if not right_id:
+        return jsonify({'error': 'Select both a baseline (left) and comparison (right) capture'}), 400
+
+    def _resolve(ref):
+        if ref == 'live':
+            with monitor_data['lock']:
+                return list(monitor_data['packets']), 'Live Capture'
+        sess = workbench.workbench_manager.get(ref)
+        if sess is None:
+            return None, None
+        return list(sess.packets), sess.name
+
+    left_pkts, left_label = _resolve(left_id)
+    if left_pkts is None:
+        return jsonify({'error': f'Baseline capture not found: {left_id}'}), 404
+    right_pkts, right_label = _resolve(right_id)
+    if right_pkts is None:
+        return jsonify({'error': f'Comparison capture not found: {right_id}'}), 404
+
+    return jsonify(pcap_diff.compare_captures(left_pkts, right_pkts, left_label=left_label, right_label=right_label))
+
+
+@app.route('/api/timeline')
+def api_timeline():
+    """Time-Travel Scrubber buckets for live capture or an uploaded PCAP session."""
+    sid = (request.args.get('session_id') or '').strip()
+    buckets = _int_value(request.args.get('buckets'), 48, minimum=4, maximum=200)
+    if sid:
+        sess = workbench.workbench_manager.get(sid)
+        if sess is None:
+            return jsonify({'error': 'Workbench session not found'}), 404
+        pkts = list(sess.packets)
+    else:
+        with monitor_data['lock']:
+            pkts = list(monitor_data['packets'])
+    return jsonify(pcap_diff.build_timeline_buckets(pkts, buckets=buckets))
+
+
+@app.route('/api/processes')
+def api_processes():
+    """Host process & container network attribution summary (Linux /proc socket map)."""
+    limit = _int_value(request.args.get('limit'), 50, minimum=1, maximum=200)
+    with monitor_data['lock']:
+        pkts = list(monitor_data['packets'])
+    summary = proc_attrib.summarize_processes(pkts, limit=limit)
+    summary['available'] = proc_attrib.default_attributor.available
+    return jsonify(summary)
+
+
+@app.route('/api/ai/filter', methods=['POST'])
+def api_ai_filter():
+    """Translate a natural-language query into a validated Wireshark display filter."""
+    body = _json_body()
+    prompt = (body.get('prompt') or body.get('q') or '').strip()
+    if not prompt:
+        return jsonify({'error': 'prompt is required'}), 400
+    # Try configured LLM first when available; validate output before returning
+    expr, note, engine = '', '', 'heuristic'
+    try:
+        st = ai_analyzer.status()
+        if st.get('available'):
+            sys_msg = ('Convert the user request into a single valid Wireshark display filter expression. '
+                       'Reply ONLY with the raw display filter expression, no backticks or explanation.')
+            raw = ai_analyzer.chat([
+                {'role': 'system', 'content': sys_msg},
+                {'role': 'user', 'content': prompt},
+            ], temperature=0.0, max_tokens=120).strip().strip('`').splitlines()[0].strip()
+            if raw and display_filter.validate_filter(raw).get('valid'):
+                expr, note, engine = raw, f"Generated by {st.get('provider')}/{st.get('model')}", 'llm'
+    except Exception:
+        pass
+    if not expr:
+        expr, note = workbench.nl_to_display_filter_heuristic(prompt)
+    val = display_filter.validate_filter(expr) if expr else {'valid': False, 'error': note}
+    return jsonify({'filter': expr, 'valid': bool(val.get('valid')), 'note': note, 'engine': engine})
+
+
+@app.route('/api/ai/explain-packet', methods=['POST'])
+def api_ai_explain_packet():
+    """Explain a captured packet (sanitized metadata only — never sends raw secrets to an LLM)."""
+    body = _json_body()
+    pid = _int_value(body.get('packet_id'), 0, minimum=0)
+    sid = (body.get('session_id') or '').strip()
+    pkt_info = None
+    if sid:
+        sess = workbench.workbench_manager.get(sid)
+        if sess and 1 <= pid <= len(sess.packets):
+            pkt_info = sess.packets[pid - 1]
+    else:
+        pkt_info = _find_packet_info(pid)
+    if pkt_info is None:
+        return jsonify({'error': 'Packet not found'}), 404
+
+    explanation = workbench.explain_packet_deterministic(pkt_info)
+    engine = 'builtin'
+    try:
+        st = ai_analyzer.status()
+        if st.get('available'):
+            safe_meta = {
+                'id': pkt_info.get('id'), 'protocol': pkt_info.get('protocol'), 'size': pkt_info.get('size'),
+                'src_ip': pkt_info.get('src_ip'), 'dst_ip': pkt_info.get('dst_ip'),
+                'details': pkt_info.get('details'), 'http_info': {
+                    k: v for k, v in (pkt_info.get('http_info') or {}).items() if k != 'headers'
+                } if pkt_info.get('http_info') else None,
+                'frame_redacted': bool(pkt_info.get('frame_redacted')),
+            }
+            llm_out = ai_analyzer.chat([
+                {'role': 'system', 'content': 'You are a concise network security analyst. Explain what this packet is doing and any security/performance implications in 2-3 sentences.'},
+                {'role': 'user', 'content': json.dumps(safe_meta)},
+            ], temperature=0.2, max_tokens=220).strip()
+            if llm_out:
+                explanation = llm_out
+                engine = f"{st.get('provider')}/{st.get('model')}"
+    except Exception:
+        pass
+    return jsonify({'packet_id': pid, 'explanation': explanation, 'engine': engine})
+
+
+@app.route('/api/topology')
+def api_topology():
+    """Return live Network Topology graph (nodes + edges with alert highlighting)."""
+    with monitor_data['lock']:
+        devices = dict(monitor_data['devices'])
+        conns = dict(monitor_data['connections'])
+        alrts = list(monitor_data['alerts'])
+    return jsonify(workbench.build_topology(devices, conns, alrts))
+
+
 @app.route('/api/stream')
 def follow_stream():
-    """Follow a TCP/UDP conversation like Wireshark's Follow Stream."""
+    """Follow a TCP/UDP conversation like Wireshark's Follow Stream (live or workbench session)."""
     packet_id = request.args.get('packet_id', type=int)
+    session_id = (request.args.get('session_id') or '').strip()
+    wb_sess = None
+    if session_id:
+        wb_sess = workbench.workbench_manager.get(session_id)
+        if wb_sess is None:
+            return jsonify({'error': 'Workbench session not found'}), 404
     client = (request.args.get('client') or '').strip()
     server = (request.args.get('server') or '').strip()
     cport = _int_value(request.args.get('cport'), 0)
     sport = _int_value(request.args.get('sport'), 0)
     proto = (request.args.get('proto') or '').lower()
     if packet_id is not None:
-        pkt_info = _find_packet_info(packet_id)
+        if wb_sess is not None:
+            pkt_info = wb_sess.packets[packet_id - 1] if 1 <= packet_id <= len(wb_sess.packets) else None
+        else:
+            pkt_info = _find_packet_info(packet_id)
         if pkt_info is None:
             return jsonify({'error': 'Packet not found'}), 404
         details = pkt_info.get('details') or {}
@@ -461,9 +906,13 @@ def follow_stream():
         return jsonify({'error': 'provide packet_id or client/cport/server/sport'}), 400
     if proto not in ('tcp', 'udp'):
         return jsonify({'error': 'proto must be tcp or udp'}), 400
-    with monitor_data['lock']:
-        raw_ids = list(monitor_data['raw_packet_ids'])
-        raw_pkts = list(monitor_data['raw_packets'])
+    if wb_sess is not None:
+        raw_ids = list(wb_sess.raw_ids)
+        raw_pkts = list(wb_sess.raw_pkts)
+    else:
+        with monitor_data['lock']:
+            raw_ids = list(monitor_data['raw_packet_ids'])
+            raw_pkts = list(monitor_data['raw_packets'])
     flow = pcap_analyzer.Flow(0, 'TCP' if proto == 'tcp' else 'UDP',
                               (client, cport), (server, sport), 0.0)
     segments = {'c2s': [], 's2c': []}
@@ -1081,17 +1530,22 @@ def api_packets_search():
     src = (request.args.get('src') or '').strip()
     dst = (request.args.get('dst') or '').strip()
     port = request.args.get('port', type=int)
-    limit = max(1, min(request.args.get('limit', 100, type=int), 500))
+    ts_from = request.args.get('ts_from', type=float)
+    ts_to = request.args.get('ts_to', type=float)
+    limit = max(1, min(request.args.get('limit', 100, type=int), 2000))
     offset = max(0, request.args.get('offset', 0, type=int))
     filter_expr = (request.args.get('filter') or request.args.get('display_filter') or '').strip()
     with monitor_data['lock']:
         packets = list(monitor_data['packets'])
     buffer_size = len(packets)
+    if ts_from is not None or ts_to is not None:
+        packets = pcap_diff.filter_packets_by_time(packets, ts_from=ts_from, ts_to=ts_to)
     filter_engine = 'none'
     if filter_expr:
         raw_by_id = _raw_packets_by_id({p.get('id') for p in packets})
         try:
-            packets, filter_engine = display_filter.filter_packets(packets, raw_by_id, filter_expr)
+            packets, filter_engine = display_filter.filter_packets(
+                packets, raw_by_id, filter_expr, keylog_path=_active_keylog_path())
         except display_filter.FilterError as exc:
             return jsonify({'error': f'invalid display filter: {exc}', 'filter': filter_expr}), 400
     matched = []
@@ -1125,6 +1579,25 @@ def api_capture_status():
     with monitor_data['lock']:
         packets = monitor_data['stats']['total_packets']
     return jsonify({'paused': capture.is_paused(), 'packets': packets})
+
+
+@app.route('/api/capture/engine')
+def api_capture_engine():
+    """Return capture engine capabilities, buffer limits and filter cache stats."""
+    from netmon.ring_capture import DumpcapRunner
+    with monitor_data['lock']:
+        ui_buffered = len(monitor_data['packets'])
+        raw_buffered = len(monitor_data['raw_packets'])
+    return jsonify({
+        'backend': 'scapy',
+        'dumpcap_available': DumpcapRunner.available(),
+        'tshark_available': bool(shutil.which('tshark')),
+        'ui_packets_limit': config.UI_PACKETS,
+        'raw_packets_limit': config.KEEP_PACKETS,
+        'ui_buffered': ui_buffered,
+        'raw_buffered': raw_buffered,
+        'filter_cache': display_filter.filter_cache_stats(),
+    })
 
 
 @app.route('/api/capture/pause', methods=['POST'])
