@@ -5,6 +5,7 @@ import time
 import logging
 import traceback
 from scapy.all import sniff, PcapReader, IPv6, IP, TCP, UDP, DNS, DNSQR, DNSRR, Raw, Ether, ARP, ICMP, srp, RadioTap, Dot11, Dot11Beacon, Dot11ProbeReq, Dot11ProbeResp, Dot11AssoReq, Dot11AssoResp, Dot11Elt
+import ipaddress
 import socket
 import threading
 import uuid
@@ -23,6 +24,26 @@ MAX_ACTIVE_SESSIONS = 20000
 MAX_VISITED_SITES = 20000
 MAX_DNS_CLIENTS = 5000
 MAX_DEVICES = 20000
+
+
+def classify_ip_scope(ip):
+    """Classify an IP address as 'local' (LAN/private), 'external' (public internet), or 'multicast'."""
+    if not ip:
+        return 'external'
+    s = str(ip).strip()
+    if s in ('255.255.255.255', '0.0.0.0', '::'):
+        return 'multicast'
+    try:
+        addr = ipaddress.ip_address(s)
+    except ValueError:
+        return 'external'
+    if addr.is_multicast or addr.is_unspecified:
+        return 'multicast'
+    if isinstance(addr, ipaddress.IPv4Address) and s.endswith('.255') and addr.is_private:
+        return 'multicast'
+    if addr.is_private or addr.is_loopback or addr.is_link_local:
+        return 'local'
+    return 'external'
 
 
 def _decimate(mapping, limit, key_fn):
@@ -132,6 +153,7 @@ class ARPScanner:
                             monitor_data['devices'][ip] = {
                                 'ip': ip,
                                 'mac': mac,
+                                'scope': classify_ip_scope(ip),
                                 'name': AdvancedPacketMonitor.get_device_name_static(ip, mac),
                                 'first_seen': timestamp.isoformat(),
                                 'last_seen': timestamp.isoformat(),
@@ -208,6 +230,7 @@ class AdvancedPacketMonitor:
             dev = devices[ip] = {
                 'ip': ip,
                 'mac': mac or 'unknown',
+                'scope': classify_ip_scope(ip),
                 'name': self.get_device_name(ip, mac),
                 'first_seen': timestamp.isoformat(),
                 'last_seen': timestamp.isoformat(),

@@ -2939,7 +2939,14 @@
                         <div class="card-body" id="topTalkersContainer"><div class="empty-state">No bandwidth data yet.</div></div>
                     </div>
                     <div class="card">
-                        <div class="card-header"><div class="card-title">Discovered Network Devices</div></div>
+                        <div class="card-header">
+                            <div class="card-title">Discovered Network Hosts</div>
+                            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                <button type="button" class="icon-btn dev-scope-btn primary" data-scope="local" onclick="setDeviceScopeFilter('local')" id="devTabLocal">Local LAN (0)</button>
+                                <button type="button" class="icon-btn dev-scope-btn" data-scope="external" onclick="setDeviceScopeFilter('external')" id="devTabExt">External Hosts (0)</button>
+                                <button type="button" class="icon-btn dev-scope-btn" data-scope="all" onclick="setDeviceScopeFilter('all')" id="devTabAll">All (0)</button>
+                            </div>
+                        </div>
                         <div class="card-body"><div id="devicesContainer" class="device-grid"><div class="empty-state">No devices detected.</div></div></div>
                     </div>
                 </section>
@@ -5229,8 +5236,20 @@
             document.getElementById('bandwidth').textContent = bwStr;
             const hdrTp = document.getElementById('hdrThroughput');
             if (hdrTp) hdrTp.textContent = bwStr;
-            document.getElementById('deviceCount').textContent = (data.devices || []).length;
-            document.getElementById('navDeviceCount').textContent = (data.devices || []).length;
+            const dc = data.device_counts || {};
+            const allDevs = data.devices || [];
+            const localDevCount = typeof dc.local === 'number' ? dc.local : allDevs.filter(d => (d.scope || 'local') === 'local').length;
+            const extDevCount = typeof dc.external === 'number' ? dc.external : allDevs.filter(d => d.scope === 'external').length;
+            const devEl = document.getElementById('deviceCount');
+            if (devEl) {
+                devEl.textContent = localDevCount;
+                devEl.title = `${localDevCount} Local LAN devices · ${extDevCount} External internet hosts · ${allDevs.length} total IPs seen`;
+            }
+            const navDev = document.getElementById('navDeviceCount');
+            if (navDev) {
+                navDev.textContent = localDevCount;
+                navDev.title = `${localDevCount} Local LAN · ${extDevCount} External`;
+            }
             document.getElementById('connectionCount').textContent = (data.top_connections || []).length;
             document.getElementById('uptime').textContent = formatTime(s.uptime_seconds || 0);
             document.getElementById('alertCount').textContent = (data.alerts || []).length;
@@ -5340,21 +5359,46 @@
                 `).join('')
             }</div>` : '<div class="empty-state">No bandwidth data yet.</div>';
 
-            // Devices
-            const devices = (data.devices || []).filter(d => matchesFilter(`${d.name} ${d.ip} ${d.mac} ${d.vendor}`));
-            document.getElementById('devicesContainer').innerHTML = devices.length ? devices.map(d => `
+            if (typeof window.setDeviceScopeFilter !== 'function') {
+                window.setDeviceScopeFilter = function(sc) {
+                    window._deviceScopeFilter = sc || 'local';
+                    document.querySelectorAll('.dev-scope-btn').forEach(b => b.classList.toggle('primary', b.dataset.scope === window._deviceScopeFilter));
+                    if (lastData) renderDashboard(lastData);
+                };
+            }
+            // Devices (split cleanly into Local LAN vs External internet hosts)
+            if (typeof window._deviceScopeFilter !== 'string') window._deviceScopeFilter = 'local';
+            const tabL = document.getElementById('devTabLocal');
+            const tabE = document.getElementById('devTabExt');
+            const tabA = document.getElementById('devTabAll');
+            if (tabL) tabL.textContent = `Local LAN (${localDevCount})`;
+            if (tabE) tabE.textContent = `External Hosts (${extDevCount})`;
+            if (tabA) tabA.textContent = `All (${allDevs.length})`;
+            const scopeFlt = window._deviceScopeFilter;
+            const devices = allDevs.filter(d => {
+                const sc = d.scope || 'local';
+                if (scopeFlt === 'local' && sc !== 'local') return false;
+                if (scopeFlt === 'external' && sc !== 'external') return false;
+                return matchesFilter(`${d.name} ${d.ip} ${d.mac} ${d.vendor} ${sc}`);
+            });
+            document.getElementById('devicesContainer').innerHTML = devices.length ? devices.map(d => {
+                const sc = d.scope || 'local';
+                const scBadge = sc === 'local' ? '<span class="badge badge-sky">LAN</span>'
+                    : sc === 'external' ? '<span class="badge badge-amber">EXT</span>'
+                    : '<span class="badge">MCAST</span>';
+                return `
                 <div class="item-card">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
-                        <strong style="color:#7dd3fc;">${d.name}</strong>
-                        <span class="badge ${d.status === 'online' ? 'badge-emerald' : ''}">${d.status || 'seen'}</span>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
+                        <strong style="color:#7dd3fc;">${escapeHtml(d.name)}</strong>
+                        <div style="display:flex;gap:4px;align-items:center;">${scBadge}<span class="badge ${d.status === 'online' ? 'badge-emerald' : ''}">${escapeHtml(d.status || 'seen')}</span></div>
                     </div>
-                    <div class="mono" style="font-size:12px;margin-bottom:3px;">${d.ip}</div>
-                    <div style="font-size:11px;color:var(--text-2);"><span class="mono">${d.mac}</span>${d.vendor ? ` · ${d.vendor}` : ''}</div>
+                    <div class="mono" style="font-size:12px;margin-bottom:3px;">${escapeHtml(d.ip)}</div>
+                    <div style="font-size:11px;color:var(--text-2);"><span class="mono">${escapeHtml(d.mac)}</span>${d.vendor ? ` · ${escapeHtml(d.vendor)}` : ''}</div>
                     <div class="mono" style="font-size:10.5px;color:var(--text-3);margin-top:6px;">
                         ↑ ${formatBytes(d.bytes_sent)} · ↓ ${formatBytes(d.bytes_received)}
                     </div>
-                </div>
-            `).join('') : '<div class="empty-state">No devices detected.</div>';
+                </div>`;
+            }).join('') : `<div class="empty-state">No ${scopeFlt === 'local' ? 'local LAN devices' : scopeFlt === 'external' ? 'external hosts' : 'hosts'} detected.</div>`;
 
             // Connections & Ports
             const conns = (data.top_connections || []).filter(c => matchesFilter(`${c.src} ${c.dst} ${(c.protocols || []).join(' ')}`));

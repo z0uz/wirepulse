@@ -1084,7 +1084,15 @@ def get_full_stats():
 
         since = request.args.get('since', type=int)
         packets = [_public_packet(p) for p in monitor_data['packets'] if since is None or p.get('id', 0) > since]
-        devices = [{**d, 'vendor': enrich.vendor(d.get('mac'))} for d in monitor_data['devices'].values()]
+        devices = [
+            {**d, 'scope': d.get('scope') or capture.classify_ip_scope(d.get('ip')), 'vendor': enrich.vendor(d.get('mac'))}
+            for d in monitor_data['devices'].values()
+        ]
+        device_counts = {'local': 0, 'external': 0, 'multicast': 0, 'total': len(devices)}
+        for d in devices:
+            sc = d.get('scope') or 'external'
+            if sc in device_counts:
+                device_counts[sc] += 1
         for tt in top_talkers[:10]:
             tt['geo'] = enrich.geo_label(tt['ip'])
         alert_counts = {}
@@ -1098,6 +1106,7 @@ def get_full_stats():
             'paused': capture.is_paused(),
             'packets': packets,
             'devices': devices,
+            'device_counts': device_counts,
             'errors': list(monitor_data['errors'])[-20:],
             'top_talkers': top_talkers[:10],
             'top_connections': top_connections,

@@ -88,3 +88,22 @@ def test_capture_profiles_api(monkeypatch):
     assert r.status_code == 200 and '445' in r.get_json()['bpf']
     # Reset back to full
     assert c.post('/api/capture/profile', base_url='http://localhost', json={'profile': 'full'}).status_code == 200
+
+
+def test_device_scope_classification_local_vs_external(monkeypatch):
+    from netmon import capture
+    assert capture.classify_ip_scope('192.168.1.10') == 'local'
+    assert capture.classify_ip_scope('10.0.0.5') == 'local'
+    assert capture.classify_ip_scope('8.8.8.8') == 'external'
+    assert capture.classify_ip_scope('142.250.1.1') == 'external'
+    assert capture.classify_ip_scope('224.0.0.251') == 'multicast'
+    assert capture.classify_ip_scope('192.168.1.255') == 'multicast'
+
+    monkeypatch.delenv('NETMON_DEMO_MODE', raising=False)
+    web.configure_auth('127.0.0.1', password=None, no_auth=True)
+    web.app.config['TESTING'] = True
+    c = web.app.test_client()
+    r = c.get('/api/full-stats', base_url='http://localhost')
+    assert r.status_code == 200
+    d = r.get_json()
+    assert 'device_counts' in d and set(d['device_counts'].keys()) == {'local', 'external', 'multicast', 'total'}
