@@ -352,6 +352,7 @@ def test_incident_report_endpoints(client):
 
 def test_packet_search(client):
     with monitor_data['lock']:
+        old_packets = list(monitor_data['packets'])
         monitor_data['packets'].append({
             'id': 999901, 'timestamp': '2026-01-01T00:00:00', 'protocol': 'TCP',
             'src_ip': '203.0.113.77', 'dst_ip': '198.51.100.88', 'size': 120,
@@ -359,18 +360,22 @@ def test_packet_search(client):
             'http_info': {'type': 'request', 'method': 'GET', 'host': 'search.example.test',
                           'path': '/secret-path', 'user_agent': 'curl/8'},
         })
-    r = client.get('/api/packets/search?q=secret-path', base_url='http://localhost')
-    assert r.status_code == 200
-    d = r.get_json()
-    assert d['total'] >= 1 and any(p['id'] == 999901 for p in d['packets'])
-    assert d['buffer_size'] >= 1
-    r = client.get('/api/packets/search?src=203.0.113.77&port=8080&protocol=TCP', base_url='http://localhost')
-    assert any(p['id'] == 999901 for p in r.get_json()['packets'])
-    r = client.get('/api/packets/search?dst=198.51.100.99', base_url='http://localhost')
-    assert all(p['id'] != 999901 for p in r.get_json()['packets'])
-    r = client.get('/api/packets/search?q=no-such-needle-xyz', base_url='http://localhost')
-    assert r.get_json()['total'] == 0
-
+    try:
+        r = client.get('/api/packets/search?q=secret-path', base_url='http://localhost')
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d['total'] >= 1 and any(p['id'] == 999901 for p in d['packets'])
+        assert d['buffer_size'] >= 1
+        r = client.get('/api/packets/search?src=203.0.113.77&port=8080&protocol=TCP', base_url='http://localhost')
+        assert any(p['id'] == 999901 for p in r.get_json()['packets'])
+        r = client.get('/api/packets/search?dst=198.51.100.99', base_url='http://localhost')
+        assert all(p['id'] != 999901 for p in r.get_json()['packets'])
+        r = client.get('/api/packets/search?q=no-such-needle-xyz', base_url='http://localhost')
+        assert r.get_json()['total'] == 0
+    finally:
+        with monitor_data['lock']:
+            monitor_data['packets'].clear()
+            monitor_data['packets'].extend(old_packets)
 
 def test_capture_pause_resume_and_full_stats(client):
     try:

@@ -444,7 +444,44 @@ pub fn analyze_pcap_flows(path: &str, limit: usize) -> Result<Vec<StreamFlow>, S
 }
 
 #[cfg(target_os = "linux")]
+fn compile_bpf_filter(expr: &str) -> Result<Vec<libc::sock_filter>, String> {
+    use std::process::Command;
+    let output = Command::new("tcpdump")
+        .args(["-ddd", expr])
+        .output()
+        .map_err(|e| format!("compile BPF filter via tcpdump: {e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("invalid BPF filter: {}", err.trim()));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let expected: usize = lines.next().and_then(|l| l.trim().parse().ok())
+        .ok_or_else(|| "tcpdump returned malformed BPF output".to_string())?;
+    let mut insns = Vec::with_capacity(expected);
+    for line in lines {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() != 4 { continue; }
+        let code: u16 = parts[0].parse().map_err(|_| "bad BPF code".to_string())?;
+        let jt: u8 = parts[1].parse().map_err(|_| "bad BPF jt".to_string())?;
+        let jf: u8 = parts[2].parse().map_err(|_| "bad BPF jf".to_string())?;
+        let k: u32 = parts[3].parse().map_err(|_| "bad BPF k".to_string())?;
+        insns.push(libc::sock_filter { code, jt, jf, k });
+    }
+    if insns.is_empty() {
+        return Err("tcpdump returned an empty BPF program".to_string());
+    }
+    Ok(insns)
+}
+
+#[cfg(target_os = "linux")]
 pub fn capture_live_events(interface: &str, count: usize, timeout_ms: u64) -> Result<Vec<BasicEvent>, String> {
+    capture_live_events_with_filter(interface, count, timeout_ms, None)
+}
+
+#[cfg(target_os = "linux")]
+pub fn capture_live_events_with_filter(interface: &str, count: usize, timeout_ms: u64,
+                                       bpf_filter: Option<&str>) -> Result<Vec<BasicEvent>, String> {
     use std::ffi::CString;
     use std::mem;
     use std::ptr;
@@ -471,6 +508,26 @@ pub fn capture_live_events(interface: &str, count: usize, timeout_ms: u64) -> Re
         let err = std::io::Error::last_os_error();
         unsafe { libc::close(fd); }
         return Err(format!("bind capture socket: {err}"));
+    }
+    if let Some(expr) = bpf_filter {
+        let expr = expr.trim();
+        if !expr.is_empty() {
+            let insns = compile_bpf_filter(expr)?;
+            let prog = libc::sock_fprog {
+                len: insns.len() as libc::c_ushort,
+                filter: insns.as_ptr() as *mut libc::sock_filter,
+            };
+            let rc = unsafe {
+                libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_ATTACH_FILTER,
+                                 &prog as *const _ as *const libc::c_void,
+                                 mem::size_of::<libc::sock_fprog>() as libc::socklen_t)
+            };
+            if rc < 0 {
+                let err = std::io::Error::last_os_error();
+                unsafe { libc::close(fd); }
+                return Err(format!("attach BPF filter: {err}"));
+            }
+        }
     }
     if timeout_ms > 0 {
         let tv = libc::timeval {
@@ -516,6 +573,12 @@ pub fn capture_live_events(interface: &str, count: usize, timeout_ms: u64) -> Re
 
 #[cfg(not(target_os = "linux"))]
 pub fn capture_live_events(_interface: &str, _count: usize, _timeout_ms: u64) -> Result<Vec<BasicEvent>, String> {
+    Err("Rust live capture is currently supported on Linux only".to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn capture_live_events_with_filter(_interface: &str, _count: usize, _timeout_ms: u64,
+                                       _bpf_filter: Option<&str>) -> Result<Vec<BasicEvent>, String> {
     Err("Rust live capture is currently supported on Linux only".to_string())
 }
 
@@ -583,9 +646,10 @@ fn parse_pcap_flows(py: Python<'_>, path: &str, limit: usize) -> PyResult<PyObje
 }
 
 #[pyfunction]
-#[pyo3(signature = (interface, count=0, timeout_ms=1000))]
-fn capture_live(py: Python<'_>, interface: &str, count: usize, timeout_ms: u64) -> PyResult<PyObject> {
-    let events = capture_live_events(interface, count, timeout_ms).map_err(PyRuntimeError::new_err)?;
+#[pyo3(signature = (interface, count=0, timeout_ms=1000, bpf=None))]
+fn capture_live(py: Python<'_>, interface: &str, count: usize, timeout_ms: u64, bpf: Option<String>) -> PyResult<PyObject> {
+    let events = capture_live_events_with_filter(interface, count, timeout_ms, bpf.as_deref())
+        .map_err(PyRuntimeError::new_err)?;
     let list = PyList::empty(py);
     for ev in &events {
         list.append(event_to_py(py, ev)?)?;
@@ -722,6 +786,16 @@ mod tests {
     #[test]
     fn live_capture_rejects_unknown_interface() {
         assert!(capture_live_events("__wirepulse_no_such_iface__", 1, 10).is_err());
+    }
+
+    #[test]
+    fn compiles_bpf_filter_when_tcpdump_is_available() {
+        if std::process::Command::new("tcpdump").arg("--version").output().is_err() {
+            return;
+        }
+        let insns = compile_bpf_filter("tcp port 80").expect("compile BPF");
+        assert!(!insns.is_empty());
+        assert!(compile_bpf_filter("not a valid filter syntax ((").is_err());
     }
 
     #[test]

@@ -70,3 +70,24 @@ python scripts/check_openapi_routes.py
 ```
 
 The scheduled `Fuzz Soak` workflow runs a longer soak weekly.
+
+## Remote audit anchoring
+
+```bash
+export NETMON_AUDIT_ANCHOR_URL="https://audit-sink.example/checkpoints"
+export NETMON_AUDIT_ANCHOR_SECRET="long-random-secret"
+```
+
+WirePulse POSTs `{id, entry_hash, ts}` with `X-WirePulse-Anchor-Signature: sha256=...`.
+The local anchor file (`<audit.db>.anchor.json`) is also written by default.
+
+## Sensor bridge to fleet hub
+
+```bash
+python3 scripts/sensor_bridge.py \
+  --sensor-bin rust/wirepulse_core/target/release/wirepulse-sensor \
+  --interface eth0 --hub-url https://hub.example \
+  --sensor-id sns-xxxx --sensor-key nms_xxxx --interval 15
+```
+
+`wirepulse-sensor` also accepts `--bpf "tcp port 443"` (requires `tcpdump` on the sensor host to compile the classic BPF program).

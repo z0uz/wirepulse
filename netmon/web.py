@@ -119,9 +119,9 @@ def _int_value(value, default, minimum=None, maximum=None):
         number = min(maximum, number)
     return number
 
-CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-       "img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; "
-       "frame-src 'none'; object-src 'none'; worker-src 'self'; manifest-src 'self'; "
+CSP = ("default-src 'self'; script-src 'self'; script-src-elem 'self'; script-src-attr 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; "
+       "frame-ancestors 'none'; frame-src 'none'; object-src 'none'; worker-src 'self'; manifest-src 'self'; "
        "base-uri 'self'; form-action 'self'")
 
 
@@ -275,6 +275,8 @@ def _check_access():
         origin = request.headers.get('Origin')
         if origin and origin != 'null' and origin.split('://', 1)[-1] != request.host:
             return jsonify({'error': 'cross-origin request blocked'}), 403
+    if path.startswith('/static/') and request.method in ('GET', 'HEAD'):
+        return None
     if path in PUBLIC_PATHS:
         return None
     if path == '/metrics' and config.METRICS_PUBLIC:

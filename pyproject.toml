@@ -60,6 +60,7 @@ netmon = [
     "templates/*.html",
     "rulepacks/*.yml",
     "data/*.txt",
+    "static/*.js",
 ]
 
 [tool.pytest.ini_options]

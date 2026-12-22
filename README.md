@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-239%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-243%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -248,7 +248,7 @@ flowchart LR
 - **Incident Case Management &amp; STIX 2.1 (`netmon/cases.py`)**: structured cases (`open` / `investigating` / `resolved` / `closed`), analyst notes, IOC tracking, and 1-click **STIX 2.1 JSON** bundle export.
 - **Zeek / Suricata EVE Ingestion &amp; Rule Importer (`netmon/ingest.py`, `netmon/rule_import.py`)**: ingest Zeek JSON and Suricata EVE logs via API, and import community **Sigma YAML** or **Suricata `.rules`** directly into WirePulse's detection engine.
 - **Fingerprinting &amp; Behavioral Baselines (`netmon/fingerprint.py`, `netmon/baseline.py`)**: JA3/JA4, HASSH (SSH), DHCP Option 55, HTTP/2 SETTINGS, and passive TCP OS fingerprinting (`NETMON-019`), plus per-host behavioral anomaly detection (`NETMON-020`).
-- **Rust Core &amp; Sensor (`rust/wirepulse_core`)**: optional PyO3 parser for classic PCAP/PCAPNG with L2–L4 metadata, TCP stream reassembly with HTTP/TLS SNI extraction, and a Linux `wirepulse-sensor` binary with AF_PACKET live capture (`cargo run --bin wirepulse-sensor -- --interface eth0`). `scripts/sensor_bridge.py` forwards sensor JSONL stats to a fleet hub heartbeat.
+- **Rust Core &amp; Sensor (`rust/wirepulse_core`)**: optional PyO3 parser for classic PCAP/PCAPNG with L2–L4 metadata, TCP stream reassembly with HTTP/TLS SNI extraction, and a Linux `wirepulse-sensor` binary with AF_PACKET live capture (`cargo run --bin wirepulse-sensor -- --interface eth0`). `scripts/sensor_bridge.py` forwards sensor JSONL stats to a fleet hub heartbeat; `wirepulse-sensor --bpf FILTER` compiles/attaches classic BPF via tcpdump.
 - **Multi-Sensor Fleet, Telemetry Export, eBPF &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`); optionally mirror queued alerts/DNS/HTTP to ClickHouse HTTP, DuckDB (when the `duckdb` package is installed), or PostgreSQL (`netmon/storage_backends.py`); inspect Linux eBPF/BTF capability readiness and optionally run the bpftrace TLS uprobe runner (`netmon/ebpf_probe.py`); authenticate via OIDC SSO with JWKS signature verification, strict nonce/exp/issuer/audience checks, and file-backed shared pending state for multi-process deployments (`netmon/oidc.py`); or run a public read-only sandbox with `--demo` (bundled capture only).
 
 ---
@@ -340,7 +340,8 @@ Every setting can come from environment variables or a YAML/JSON file (`--config
 | `NETMON_THREATFOX_AUTH_KEY` | Optional ThreatFox API key; enables the ThreatFox IOC feed when set. |
 | `NETMON_CISA_KEV=1` | Enable the CISA Known Exploited Vulnerabilities JSON feed. |
 | `NETMON_OIDC_STATE_FILE` | Shared OIDC pending state file (default `DATA_DIR/oidc_pending.json`; empty string = memory-only). |
-| `NETMON_AUDIT_ANCHOR_FILE` | Optional external audit-chain anchor file path (detects DB chain recomputation). |
+| `NETMON_AUDIT_ANCHOR_FILE` | Optional external audit-chain anchor file path (defaults to `<audit.db>.anchor.json`; detects DB chain recomputation). |
+| `NETMON_AUDIT_ANCHOR_URL`, `NETMON_AUDIT_ANCHOR_SECRET` | Optional remote audit checkpoint POST URL and HMAC-SHA256 signing secret. |
 | `NETMON_LLM_MAX_CONCURRENCY` | Max concurrent LLM requests/streams (default `2`). |
 | `NETMON_STORAGE_BACKEND=sqlite\|clickhouse\|duckdb\|postgres` | Optional external telemetry mirror for queued alerts/DNS/HTTP. |
 | `NETMON_DATA_DIR` | Data folder (`~/.local/share/netmon`): DB, reports, custom rules, keys. |
@@ -415,7 +416,7 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt   # pinned alternative: pip install -r requirements.lock
-python3 -m pytest -q                                                          # 239 tests (+ 5 opt-in external integration tests skipped by default)
+python3 -m pytest -q                                                          # 243 tests (+ 5 opt-in external integration tests skipped by default)
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 python3 scripts/check_openapi_routes.py                                       # Flask routes vs docs/openapi.yaml
@@ -459,7 +460,7 @@ netmon/
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (239 tests across Python 3.10–3.13)
+tests/                       pytest suite (243 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

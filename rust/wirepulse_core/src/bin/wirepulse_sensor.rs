@@ -8,7 +8,7 @@
 use std::env;
 use std::process;
 
-use wirepulse_core::{analyze_pcap_flows, capture_live_events};
+use wirepulse_core::{analyze_pcap_flows, capture_live_events_with_filter};
 
 fn usage() -> ! {
     eprintln!(
@@ -16,7 +16,7 @@ fn usage() -> ! {
          Usage:\n\
            wirepulse-sensor --version\n\
            wirepulse-sensor --analyze-pcap FILE [--limit N]\n\
-           wirepulse-sensor --interface IFACE [--count N] [--timeout-ms MS]\n\n\
+           wirepulse-sensor --interface IFACE [--count N] [--timeout-ms MS] [--bpf FILTER]\n\n\
          Live capture requires Linux CAP_NET_RAW/root and emits JSON Lines packet events.\n\
          --analyze-pcap emits JSON Lines reassembled TCP flow metadata (HTTP/TLS SNI).",
         env!("CARGO_PKG_VERSION")
@@ -38,6 +38,7 @@ fn main() {
     let mut count: usize = 0;
     let mut limit: usize = 0;
     let mut timeout_ms: u64 = 1000;
+    let mut bpf: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -60,6 +61,10 @@ fn main() {
             "--timeout-ms" => {
                 i += 1;
                 timeout_ms = args.get(i).and_then(|v| v.parse().ok()).unwrap_or(1000);
+            }
+            "--bpf" => {
+                i += 1;
+                bpf = args.get(i).cloned();
             }
             other => {
                 eprintln!("unknown argument: {other}");
@@ -93,7 +98,7 @@ fn main() {
         process::exit(1);
     }
     if count > 0 {
-        match capture_live_events(&interface, count, timeout_ms) {
+        match capture_live_events_with_filter(&interface, count, timeout_ms, bpf.as_deref()) {
             Ok(events) => {
                 for ev in events {
                     println!("{}", serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into()));
@@ -107,7 +112,7 @@ fn main() {
         return;
     }
     loop {
-        match capture_live_events(&interface, 0, timeout_ms) {
+        match capture_live_events_with_filter(&interface, 0, timeout_ms, bpf.as_deref()) {
             Ok(events) => {
                 for ev in events {
                     println!("{}", serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into()));

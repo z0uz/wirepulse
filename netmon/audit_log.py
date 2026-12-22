@@ -5,10 +5,12 @@ containment blocks, PCAP exports, threat-intel refreshes) appends a row linked t
 previous row's SHA-256 hash so post-hoc tampering is detectable via ``verify_chain()``.
 """
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
 import threading
+import urllib.request
 from datetime import datetime, timezone
 
 from netmon import config
@@ -51,6 +53,8 @@ class AuditLog:
                 # Default to a sibling anchor file so DB-only chain recomputation is detected.
                 anchor_path = self.path + '.anchor.json'
         self.anchor_path = anchor_path or None
+        self.anchor_url = os.environ.get('NETMON_AUDIT_ANCHOR_URL', '').strip()
+        self.anchor_secret = os.environ.get('NETMON_AUDIT_ANCHOR_SECRET', '').strip()
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self._lock = threading.Lock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
@@ -105,21 +109,33 @@ class AuditLog:
         return entry
 
     def _write_anchor(self, entry):
-        """Optionally persist the latest chain tip outside the DB (external anchor file)."""
-        if not self.anchor_path:
-            return
-        try:
-            os.makedirs(os.path.dirname(os.path.abspath(self.anchor_path)), exist_ok=True)
-            tmp = f'{self.anchor_path}.{os.getpid()}.tmp'
-            with open(tmp, 'w', encoding='utf-8') as fh:
-                json.dump({'id': entry['id'], 'entry_hash': entry['entry_hash'], 'ts': entry['ts']}, fh)
+        """Persist the latest chain tip to a local anchor file and/or remote anchor URL."""
+        anchor = {'id': entry['id'], 'entry_hash': entry['entry_hash'], 'ts': entry['ts']}
+        if self.anchor_path:
             try:
-                os.chmod(tmp, 0o600)
+                os.makedirs(os.path.dirname(os.path.abspath(self.anchor_path)), exist_ok=True)
+                tmp = f'{self.anchor_path}.{os.getpid()}.tmp'
+                with open(tmp, 'w', encoding='utf-8') as fh:
+                    json.dump(anchor, fh)
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp, self.anchor_path)
             except OSError:
                 pass
-            os.replace(tmp, self.anchor_path)
-        except OSError:
-            pass
+        if self.anchor_url:
+            try:
+                body = json.dumps(anchor, separators=(',', ':')).encode('utf-8')
+                headers = {'Content-Type': 'application/json', 'User-Agent': 'WirePulse-AuditAnchor/4.0'}
+                if self.anchor_secret:
+                    sig = hmac.new(self.anchor_secret.encode('utf-8'), body, hashlib.sha256).hexdigest()
+                    headers['X-WirePulse-Anchor-Signature'] = f'sha256={sig}'
+                req = urllib.request.Request(self.anchor_url, data=body, headers=headers, method='POST')
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    resp.read(1024)
+            except Exception:
+                pass
 
     def query(self, limit=100, action=None, q=None):
         limit = max(1, min(int(limit or 100), 1000))

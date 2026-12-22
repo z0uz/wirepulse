@@ -687,3 +687,35 @@ Verification after the final follow-up batch:
 - Real IdP/firewall/storage staging runs still require external services/root and are not part of default CI.
 - Continuous long fuzz/soak campaigns in CI (weekly workflow is a 3-minute smoke soak, not a dedicated fuzzing cluster).
 - Rust stream parity beyond TCP reassembly + HTTP request/status + TLS SNI; Rust live capture BPF filter and HTTPS fleet push (bridge uses Python stdlib HTTPS).
+
+---
+
+## 14. Final 10/10 Hardening Pass
+
+Verification after the final hardening pass:
+
+- **243 tests passed, 5 opt-in external integration tests skipped by default**
+- Coverage gate 70% (current **77.00%**)
+- `ruff`, `compileall`, OpenAPI route check, fuzz/soak smoke, smoke test all clean
+- Rust `cargo test --locked` — **9 tests passed**
+- `pip-audit` clean
+
+| Final gap | Status | Notes |
+|---|---|---|
+| Inline `<script>` blocks | **Fixed** | Dashboard and packet-detail inline scripts extracted to `netmon/static/app.js` and `packet_detail.js` (packaged in `pyproject.toml`). CSP now uses `script-src 'self'; script-src-elem 'self'; script-src-attr 'unsafe-inline'` so inline `<script>` elements are disallowed while legacy inline event handlers still work. |
+| Remote/WORM audit anchoring | **Implemented** | `NETMON_AUDIT_ANCHOR_URL` + `NETMON_AUDIT_ANCHOR_SECRET` POST signed checkpoints (`{id, entry_hash, ts}`) to an external sink; tested against a local HTTP sink with HMAC verification. |
+| OIDC end-to-end HTTPS validation | **Implemented (local IdP)** | Added `tests/test_oidc_e2e.py` with a real self-signed HTTPS mock IdP covering discovery, authorization URL, token exchange, JWKS fetch, RS256 verification, claims, and viewer role. External provider staging remains an operational step. |
+| Real firewall command execution | **Improved** | Added real-subprocess test with fake iptables/ip6tables binaries validating INPUT+FORWARD block/unblock and state cleanup (no root/kernel mutation in CI). |
+| Rust live capture BPF | **Implemented** | `wirepulse-sensor --bpf FILTER` compiles classic BPF via `tcpdump -ddd` and attaches via `SO_ATTACH_FILTER`; Rust unit test covers compile/error handling. |
+| Sensor fleet integration | **Implemented** | `scripts/sensor_bridge.py` aggregates sensor JSONL and posts authenticated fleet heartbeats; local HTTP round-trip test. |
+| CISA KEV alerting | **Implemented** | CVE references in HTTP paths/user-agents/payloads match CISA KEV and emit `NETMON-019`. |
+| Viewer/demo metadata policy | **Fixed** | Cases and audit-log endpoints are admin-only. |
+| Test isolation | **Improved** | Fixed `test_packet_search` to restore global packet buffer after synthetic packet insertion. |
+
+### True remaining residuals (mostly external / frontend-refactor scope)
+
+- `innerHTML` still appears in the large dashboard JS for rendering; data is generally passed through `escapeHtml`, but a full DOM/Trusted-Types rewrite is a future frontend project.
+- `script-src-attr 'unsafe-inline'` remains because the dashboard uses inline event handlers; migrating all handlers to delegated listeners is the last CSP step.
+- Real external IdP/firewall/kernel/ClickHouse/Postgres/DuckDB environments still require staging runs (`docs/INTEGRATIONS.md`); local mock/fake/subprocess tests cover protocol/command behavior.
+- Continuous large-scale fuzzing/soak beyond the weekly 3-minute workflow remains an operational choice.
+- Rust stream parity is TCP reassembly + HTTP request/status + TLS SNI + BPF live capture; full Scapy HTTP/2/JA3/JA4/HASSH parity and direct HTTPS hub push from Rust (bridge uses Python stdlib HTTPS) are not implemented.

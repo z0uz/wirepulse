@@ -119,3 +119,113 @@ def test_sensor_bridge_stats_and_heartbeat_post():
     assert status == 200 and body == {'ok': True}
     assert received['path'].endswith('/api/fleet/heartbeat')
     assert received['id'] == 'sns-test' and received['key'] == 'secret-key'
+
+
+def test_static_assets_and_csp_hardening():
+    import os
+    from netmon import web
+    os.environ.pop('NETMON_DEMO_MODE', None)
+    web.configure_auth('127.0.0.1', password=None, no_auth=True)
+    c = web.app.test_client()
+    r = c.get('/', base_url='http://localhost')
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert '/static/app.js' in html
+    csp = r.headers['Content-Security-Policy']
+    assert "script-src 'self'" in csp and "script-src-elem 'self'" in csp
+    assert "script-src-attr 'unsafe-inline'" in csp
+    js = c.get('/static/app.js', base_url='http://localhost')
+    assert js.status_code == 200 and b'function' in js.data
+    page = c.get('/packet/2', base_url='http://localhost')
+    assert page.status_code == 200
+    phtml = page.get_data(as_text=True)
+    assert '/static/packet_detail.js' in phtml and 'data-packet-id="2"' in phtml
+    assert c.get('/static/packet_detail.js', base_url='http://localhost').status_code == 200
+
+
+def test_remote_audit_anchor_posts_signed_checkpoint(tmp_path, monkeypatch):
+    import hashlib
+    import hmac
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from netmon import audit_log
+
+    received = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length') or 0)
+            received['sig'] = self.headers.get('X-WirePulse-Anchor-Signature')
+            received['body'] = self.rfile.read(length)
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    srv = HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=srv.handle_request, daemon=True)
+    thread.start()
+    monkeypatch.setenv('NETMON_AUDIT_ANCHOR_URL', f'http://127.0.0.1:{srv.server_address[1]}/anchor')
+    monkeypatch.setenv('NETMON_AUDIT_ANCHOR_SECRET', 'anchor-secret')
+    alog = audit_log.AuditLog(path=str(tmp_path / 'audit.db'))
+    try:
+        entry = alog.record('login', 'admin', {'ok': True})
+    finally:
+        thread.join(timeout=5)
+        srv.server_close()
+        alog.close()
+    expected = 'sha256=' + hmac.new(b'anchor-secret', received['body'], hashlib.sha256).hexdigest()
+    assert received['sig'] == expected
+    assert entry['entry_hash'].encode() in received['body']
+
+
+def test_containment_real_subprocess_against_fake_iptables(tmp_path, monkeypatch):
+    import json
+    import os
+    import stat
+    from netmon import respond
+
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    state_path = tmp_path / 'fw-state.json'
+    script = f'''#!{sys.executable}
+import json, os, sys
+state_path = os.environ["FAKE_FW_STATE"]
+try:
+    with open(state_path) as f:
+        state = set(tuple(x) for x in json.load(f))
+except Exception:
+    state = set()
+args = sys.argv[1:]
+if len(args) >= 6 and args[0] in ("-C", "-I", "-D"):
+    key = (args[1], args[3], args[5])
+    if args[0] == "-C":
+        sys.exit(0 if key in state else 1)
+    if args[0] == "-I":
+        state.add(key)
+    elif args[0] == "-D":
+        if key not in state:
+            sys.exit(1)
+        state.discard(key)
+    with open(state_path, "w") as f:
+        json.dump(sorted([list(x) for x in state]), f)
+    sys.exit(0)
+sys.exit(2)
+'''
+    for name in ('iptables', 'ip6tables'):
+        path = bin_dir / name
+        path.write_text(script)
+        path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    monkeypatch.setenv('NETMON_ALLOW_FIREWALL', '1')
+    monkeypatch.setenv('NETMON_FIREWALL_BACKEND', 'iptables')
+    monkeypatch.setenv('FAKE_FW_STATE', str(state_path))
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ.get("PATH", "")}')
+    mgr = respond.ResponseManager(state_path=str(tmp_path / 'blocks.json'))
+    mgr.block_ip('198.51.100.251', reason='subprocess test', duration_minutes=5, mode='firewall')
+    state = {tuple(x) for x in json.loads(state_path.read_text())}
+    assert ('INPUT', '198.51.100.251', 'DROP') in state
+    assert ('FORWARD', '198.51.100.251', 'DROP') in state
+    removed = mgr.unblock_ip('198.51.100.251')
+    assert removed is not None
+    assert json.loads(state_path.read_text()) == []

@@ -124,11 +124,11 @@ def live_capture_available():
         return False
 
 
-def capture_live(interface, count=0, timeout_ms=1000):
+def capture_live(interface, count=0, timeout_ms=1000, bpf=None):
     """Capture raw frames with the Rust AF_PACKET backend (Linux, CAP_NET_RAW/root required)."""
     if _core is None or not hasattr(_core, 'capture_live'):
         raise RuntimeError('Rust live capture extension is not installed')
-    return _core.capture_live(str(interface), int(count or 0), int(timeout_ms or 0))
+    return _core.capture_live(str(interface), int(count or 0), int(timeout_ms or 0), bpf)
 
 
 def is_rust_event(ev):
