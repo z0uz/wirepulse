@@ -273,3 +273,18 @@ rules:
     tags: [threat-intel, ioc, c2]
     remediation: Isolate the host, inspect process attribution and related flows, and block the indicator at the perimeter.
     references: [https://feodotracker.abuse.ch/, https://urlhaus.abuse.ch/]
+
+  - id: NETMON-020
+    title: Behavioral Anomaly Detected
+    description: Host exhibited statistically unusual network behavior relative to its learned baseline (novel port, unusual hour, or transfer spike).
+    severity: medium
+    event: behavioral_anomaly
+    when:
+      all:
+        - field: metric
+          exists: true
+    dedupe: [src, metric]
+    message: "{src} behavioral anomaly ({metric}): {reason}"
+    mitre: [T1071, T1041]
+    tags: [anomaly, baseline, behavioral]
+    remediation: Review the host's recent flows and process attribution to confirm whether this change is expected.

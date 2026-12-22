@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict, deque
 from datetime import datetime
 
-from netmon import allowlist, config, enrich, notify, threat_feeds
+from netmon import allowlist, baseline, config, enrich, notify, threat_feeds
 from netmon.rules import RuleSet
 
 log = logging.getLogger('netmon.detections')
@@ -377,6 +377,11 @@ class DetectionEngine:
                 events.append({'type': 'threat_intel_match', 'src': src, 'dst': dst,
                                'indicator': hit['indicator'], 'kind': 'ja3',
                                'feed': hit['feed'], 'threat': hit['threat']})
+
+        # --- Behavioral baseline anomaly profiling
+        if src:
+            for anom in baseline.get_profiler().observe(src, dst_ip=dst, dport=dport, size=int(p.get('size') or 0)):
+                events.append(anom)
 
         # --- Data exfiltration (private -> public uploads)
         if src and dst and p.get('size'):

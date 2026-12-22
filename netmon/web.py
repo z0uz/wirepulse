@@ -18,9 +18,10 @@ import threading
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
-from netmon import (__version__, alerts, allowlist, audit_log, auth, capture, config, detections, diagnostics, dissect,
-                    display_filter, enrich, events, incident, metrics, notify, pcap_analyzer, pcap_diff, proc_attrib,
-                    respond, store, threat_feeds, workbench)
+from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, cases, config, detections,
+                    diagnostics, dissect, display_filter, ebpf_probe, enrich, events, fleet, incident, ingest, metrics,
+                    notify, oidc, pcap_analyzer, pcap_diff, proc_attrib, respond, rule_import, storage_backends, store,
+                    threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -39,7 +40,7 @@ AUTH = {
     'hashed': bool(config.PASSWORD_HASH and not config.PASSWORD),
 }
 LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '::1', '[::1]'}
-PUBLIC_PATHS = {'/login', '/logout', '/healthz'}
+PUBLIC_PATHS = {'/login', '/logout', '/healthz', '/auth/oidc/login', '/auth/oidc/callback', '/api/fleet/heartbeat'}
 _jobs = None
 _custom_rules_lock = threading.Lock()
 _decode_cache = {}
@@ -1971,3 +1972,204 @@ def api_respond_unblock(ip):
     _audit('respond.unblock', removed['ip'], {'mode': removed.get('mode', '')})
     events.bus.publish('response', {'action': 'unblock', 'ip': removed['ip']})
     return jsonify({'unblocked': True, 'ip': removed['ip']})
+
+
+# ---- Phase 2: EVE/Zeek Ingestion, Baselines, Case Locker, Rule Import & OIDC ----
+
+@app.route('/api/ingest/eve', methods=['POST'])
+def api_ingest_eve():
+    fmt = request.args.get('format', 'auto')
+    log_type = request.args.get('log_type') or None
+    if request.is_json:
+        body = request.get_json(silent=True)
+        lines = body if isinstance(body, list) else ([body] if isinstance(body, dict) else [])
+    else:
+        lines = request.get_data(as_text=True).splitlines()
+    res = ingest.ingest_lines(lines, fmt=fmt, log_type=log_type)
+    _audit('ingest.eve', fmt, res)
+    return jsonify(res)
+
+
+@app.route('/api/baselines')
+def api_baselines():
+    limit = _int_value(request.args.get('limit'), 100, minimum=1, maximum=500)
+    return jsonify({'hosts': baseline.get_profiler().snapshot(limit=limit)})
+
+
+@app.route('/api/baselines/reset', methods=['POST'])
+def api_baselines_reset():
+    baseline.get_profiler().reset()
+    _audit('baselines.reset', 'all')
+    return jsonify({'reset': True})
+
+
+@app.route('/api/cases', methods=['GET', 'POST'])
+def api_cases():
+    mgr = cases.get_case_manager()
+    if request.method == 'GET':
+        status = request.args.get('status') or None
+        limit = _int_value(request.args.get('limit'), 100, minimum=1, maximum=500)
+        return jsonify({'cases': mgr.list_cases(status=status, limit=limit)})
+    body = _json_body()
+    created = mgr.create(
+        title=body.get('title') or 'Untitled Incident',
+        severity=body.get('severity') or 'high',
+        assignee=body.get('assignee') or AUTH.get('user', 'admin'),
+        summary=body.get('summary') or '',
+        hosts=body.get('hosts') or [],
+        alert_uids=body.get('alert_uids') or [],
+        iocs=body.get('iocs') or [],
+    )
+    _audit('case.create', created['id'], {'severity': created['severity']})
+    return jsonify(created), 201
+
+
+@app.route('/api/cases/<case_id>', methods=['GET', 'PATCH'])
+def api_case_detail(case_id):
+    mgr = cases.get_case_manager()
+    if request.method == 'GET':
+        c = mgr.get(case_id)
+        return (jsonify(c), 200) if c else (jsonify({'error': 'case not found'}), 404)
+    body = _json_body()
+    updated = mgr.update(
+        case_id,
+        status=body.get('status'),
+        severity=body.get('severity'),
+        assignee=body.get('assignee'),
+        summary=body.get('summary'),
+        add_note=body.get('note'),
+        add_host=body.get('host'),
+        add_alert_uid=body.get('alert_uid'),
+        add_ioc=body.get('ioc'),
+        author=AUTH.get('user', 'admin'),
+    )
+    if not updated:
+        return jsonify({'error': 'case not found'}), 404
+    _audit('case.update', case_id, {'status': updated['status']})
+    return jsonify(updated)
+
+
+@app.route('/api/cases/<case_id>/export')
+def api_case_export(case_id):
+    mgr = cases.get_case_manager()
+    fmt = (request.args.get('format') or 'stix').lower()
+    if fmt == 'md':
+        md = mgr.export_markdown(case_id)
+        if not md:
+            return jsonify({'error': 'case not found'}), 404
+        return Response(md, mimetype='text/markdown; charset=utf-8')
+    if fmt == 'json':
+        c = mgr.get(case_id)
+        return (jsonify(c), 200) if c else (jsonify({'error': 'case not found'}), 404)
+    bundle = mgr.export_stix(case_id)
+    if not bundle:
+        return jsonify({'error': 'case not found'}), 404
+    return jsonify(bundle)
+
+
+@app.route('/api/rules/import', methods=['POST'])
+def api_rules_import():
+    body = _json_body()
+    fmt = str(body.get('format') or 'suricata').lower()
+    content = body.get('content') or ''
+    if fmt == 'sigma':
+        imported = rule_import.import_sigma_rules(content)
+    elif fmt == 'suricata':
+        imported = rule_import.import_suricata_rules(content)
+    else:
+        return jsonify({'error': 'format must be suricata or sigma'}), 400
+    valid_rules, errors = [], []
+    for rdict in imported:
+        _rule_obj, errs = validate_rule_dict(rdict)
+        if errs:
+            errors.extend(errs)
+        else:
+            valid_rules.append(rdict)
+    _audit('rules.import', fmt, {'parsed': len(imported), 'valid': len(valid_rules)})
+    return jsonify({'format': fmt, 'count': len(valid_rules), 'rules': valid_rules, 'errors': errors})
+
+
+@app.route('/auth/oidc/login')
+def auth_oidc_login():
+    client = oidc.get_oidc_client()
+    if not client.enabled():
+        return jsonify({'error': 'OIDC is not configured (set NETMON_OIDC_ISSUER and NETMON_OIDC_CLIENT_ID)'}), 404
+    redirect_uri = request.url_root.rstrip('/') + '/auth/oidc/callback'
+    nxt = _safe_next(request.args.get('next', '/'))
+    try:
+        url, _state = client.start_login(redirect_uri, next_path=nxt)
+    except Exception as exc:
+        return jsonify({'error': f'OIDC discovery failed: {exc}'}), 502
+    return redirect(url)
+
+
+@app.route('/auth/oidc/callback')
+def auth_oidc_callback():
+    client = oidc.get_oidc_client()
+    if not client.enabled():
+        return jsonify({'error': 'OIDC is not configured'}), 404
+    code = request.args.get('code') or ''
+    state = request.args.get('state') or ''
+    if not code or not state:
+        return jsonify({'error': 'missing code or state'}), 400
+    try:
+        info = client.complete_login(code, state)
+    except Exception as exc:
+        return jsonify({'error': f'OIDC callback failed: {exc}'}), 400
+    tok = auth.issue_session(AUTH['user'], role=info['role'])
+    _audit('auth.oidc_login', info['user'], {'role': info['role']})
+    resp = redirect(_safe_next(info['next']))
+    resp.set_cookie(auth.SESSION_COOKIE, tok, httponly=True, samesite='Lax',
+                    secure=request.is_secure, max_age=config.SESSION_HOURS * 3600)
+    return resp
+
+
+# ---- Phase 3: Distributed Fleet Hub, Pluggable Storage & eBPF Capabilities ----
+
+@app.route('/api/fleet/sensors')
+def api_fleet_sensors():
+    return jsonify({'sensors': fleet.get_fleet_manager().list_sensors()})
+
+
+@app.route('/api/fleet/register', methods=['POST'])
+def api_fleet_register():
+    body = _json_body()
+    reg = fleet.get_fleet_manager().register_sensor(
+        name=body.get('name') or 'edge-sensor',
+        site=body.get('site') or 'default',
+        tags=body.get('tags') or [],
+    )
+    _audit('fleet.register', reg['sensor_id'], {'name': reg['name'], 'site': reg['site']})
+    return jsonify(reg), 201
+
+
+@app.route('/api/fleet/heartbeat', methods=['POST'])
+def api_fleet_heartbeat():
+    body = _json_body()
+    sid = (request.headers.get('X-NetMon-Sensor-Id') or body.get('sensor_id') or '').strip()
+    skey = (request.headers.get('X-NetMon-Sensor-Key') or '').strip()
+    fm = fleet.get_fleet_manager()
+    if not fm.authenticate_sensor(sid, skey):
+        return jsonify({'error': 'invalid sensor credentials'}), 401
+    res = fm.record_heartbeat(sid, body)
+    return jsonify(res)
+
+
+@app.route('/api/fleet/sensors/<sensor_id>', methods=['DELETE'])
+def api_fleet_remove(sensor_id):
+    ok = fleet.get_fleet_manager().remove_sensor(sensor_id)
+    if not ok:
+        return jsonify({'error': 'sensor not found'}), 404
+    _audit('fleet.remove', sensor_id)
+    return jsonify({'removed': True, 'sensor_id': sensor_id})
+
+
+@app.route('/api/storage/status')
+def api_storage_status():
+    return jsonify(storage_backends.get_backend().status())
+
+
+@app.route('/api/ebpf/status')
+def api_ebpf_status():
+    caps = ebpf_probe.detect_ebpf_capabilities()
+    return jsonify({**caps, 'sample_script': ebpf_probe.generate_tls_uprobe_script()})
