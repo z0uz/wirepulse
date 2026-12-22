@@ -66,7 +66,7 @@ class CaseManager:
             sev,
             'open',
             str(assignee or 'unassigned')[:64],
-            str(summary or '')[:2000],
+            str(summary or '')[:8000],
             json.dumps(list(hosts or [])),
             json.dumps(list(alert_uids or [])),
             json.dumps(list(iocs or [])),
@@ -114,7 +114,7 @@ class CaseManager:
         if assignee is not None:
             existing['assignee'] = str(assignee)[:64]
         if summary is not None:
-            existing['summary'] = str(summary)[:2000]
+            existing['summary'] = str(summary)[:8000]
         if add_note:
             existing['notes'].append({
                 'ts': datetime.now(timezone.utc).isoformat(),

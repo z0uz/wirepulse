@@ -2518,17 +2518,28 @@ def api_ai_investigate():
         if sev_rank.get(s, 0) > sev_rank.get(top_sev, 0):
             top_sev = s
 
-    # Build deterministic fallback report
+    # Build rich structured deterministic fallback report
     title_base = (primary.get('title') or primary.get('type') or 'Automated Threat Investigation') if primary else f'Host Investigation: {focus_ip}'
-    det_lines = [
-        f'Automated Tier-1 Investigation for {focus_ip or "capture"} ({len(related_alerts)} correlated alerts, {len(related_pkts)} packets).',
-        f'MITRE ATT&CK techniques observed: {", ".join(sorted(mitre_ids)) or "none mapped"}.',
-        f'Extracted IOCs ({len(iocs)}): {", ".join(iocs[:12])}.',
+    alert_bullets = '\n'.join(
+        f"- [{str(a.get('severity') or 'low').upper()}] {a.get('rule_id') or 'ALERT'}: {a.get('title') or a.get('type') or 'Alert'} — {a.get('message') or ''} ({a.get('src') or '?'} → {a.get('dst') or '?'})"
+        for a in related_alerts[-10:]
+    ) or '- None correlated'
+    pkt_protos = sorted({str(p.get('protocol') or 'UNK') for p in related_pkts})
+    det_sections = [
+        f'## 1. Executive Verdict\n- **Focus Host:** `{focus_ip or "capture"}` ({capture.classify_ip_scope(focus_ip) if focus_ip else "mixed"})\n- **Overall Severity:** `{top_sev.upper()}`\n- **Correlated Scope:** {len(related_alerts)} alerts · {len(related_pkts)} packets · Protocols: {", ".join(pkt_protos) or "N/A"}',
+        f'## 2. Attack Kill-Chain & MITRE ATT&CK\n- **Techniques Observed:** {", ".join(sorted(mitre_ids)) or "None mapped"}\n\n{alert_bullets}',
+        '## 3. Forensic Evidence & Decoded Payloads\n' + (
+            '\n'.join(f'- **DNS Tunnel Decoded:** `{d["domain"]}` → `"{d["decoded"]}"`' for d in decoded_payloads)
+            if decoded_payloads else '- No Base64 DNS tunnel payloads decoded in this window. Inspect full packet hex & Follow Stream in Packets.'
+        ),
+        f'## 4. Extracted Indicators of Compromise (IOCs)\n- {", ".join(f"`{x}`" for x in iocs[:16]) or "None"}',
+        '## 5. Recommended Containment & Remediation Playbook\n'
+        f'1. **Contain:** Apply a temporary containment block on `{focus_ip or "the offending host"}` via **Audit & Intel → Active Containment**.\n'
+        '2. **Preserve Evidence:** Download the latest SHA-256 verified `.pcap` snapshot from **Audit & Intel → Flight Recorder**.\n'
+        '3. **Rotate Credentials:** If cleartext protocols (FTP/SMTP/Telnet/HTTP/SNMP) were observed, rotate all exposed credentials immediately.\n'
+        '4. **Share Intel:** Export this case as a **STIX 2.1 JSON** bundle for SIEM/EDR ingestion.',
     ]
-    if decoded_payloads:
-        det_lines.append('Decoded DNS tunnel payloads: ' + '; '.join(f"{d['domain']} => \"{d['decoded']}\"" for d in decoded_payloads))
-    det_lines.append('Recommended action: Isolate host or apply containment block, review Flight Recorder PCAP evidence, and export STIX 2.1 bundle.')
-    report = '\n'.join(det_lines)
+    report = '\n\n'.join(det_sections)
     engine_used = 'deterministic'
 
     try:
@@ -2536,17 +2547,26 @@ def api_ai_investigate():
         if st.get('available'):
             ctx_payload = {
                 'focus_host': focus_ip,
+                'host_scope': capture.classify_ip_scope(focus_ip) if focus_ip else 'mixed',
                 'severity': top_sev,
                 'mitre_techniques': sorted(mitre_ids),
-                'iocs': iocs[:15],
+                'iocs': iocs[:16],
                 'decoded_dns_payloads': decoded_payloads,
-                'alerts': [{'rule_id': a.get('rule_id'), 'severity': a.get('severity'), 'title': a.get('title'), 'message': a.get('message')} for a in related_alerts[-10:]],
-                'sample_packets': related_pkts[-10:],
+                'alerts': [{'rule_id': a.get('rule_id'), 'severity': a.get('severity'), 'title': a.get('title'), 'message': a.get('message'), 'src': a.get('src'), 'dst': a.get('dst')} for a in related_alerts[-12:]],
+                'sample_packets': related_pkts[-15:],
             }
             llm_out = ai_analyzer.chat([
-                {'role': 'system', 'content': 'You are WirePulse Autonomous Tier-1 SOC Investigator. Produce a crisp incident investigation note: 1) Kill-Chain Summary, 2) Confirmed Evidence & IOCs, 3) Recommended Containment Action. Max 200 words.'},
+                {'role': 'system', 'content': (
+                    'You are WirePulse Autonomous Tier-1 SOC Investigator. Write a comprehensive, structured incident investigation report with these exact Markdown sections:\n'
+                    '## 1. Executive Verdict & Confidence\n'
+                    '## 2. Attack Kill-Chain & MITRE ATT&CK Timeline\n'
+                    '## 3. Forensic Evidence & Decoded Payloads\n'
+                    '## 4. Extracted IOCs\n'
+                    '## 5. Containment & Remediation Playbook\n'
+                    'Be concrete, cite exact IPs, ports, rule IDs, and decoded payloads. Keep it clear and actionable (350-650 words).'
+                )},
                 {'role': 'user', 'content': json.dumps(ctx_payload)},
-            ], temperature=0.2, max_tokens=1500).strip()
+            ], temperature=0.2, max_tokens=2800).strip()
             if llm_out:
                 report = llm_out
                 engine_used = f"{st.get('preset') or st.get('provider')}/{st.get('model')}"
@@ -2557,7 +2577,7 @@ def api_ai_investigate():
     created_case = cm.create(
         title=f'[AI] {title_base} ({focus_ip})' if focus_ip else f'[AI] {title_base}',
         severity=top_sev,
-        summary=report[:2000],
+        summary=report[:8000],
         hosts=[focus_ip] if focus_ip else [],
         alert_uids=[a.get('uid') for a in related_alerts if a.get('uid')],
         iocs=iocs[:20],

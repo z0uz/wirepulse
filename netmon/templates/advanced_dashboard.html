@@ -3528,6 +3528,23 @@
 
                 <!-- INCIDENT CASES VIEW -->
                 <section id="view-cases" class="view">
+                    <div class="card" id="aiInvestigateReportCard" style="display:none;border-color:rgba(0,212,255,0.45);margin-bottom:12px;">
+                        <div class="card-header">
+                            <div class="card-title"><span class="panel-idx" style="color:#00d4ff;">AI</span> <span id="aiReportTitle">AI INVESTIGATION REPORT</span></div>
+                            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                <span class="badge badge-sky" id="aiReportEngineBadge">—</span>
+                                <a class="icon-btn" id="aiReportStixLink" href="#" target="_blank" style="display:none;">STIX 2.1</a>
+                                <a class="icon-btn" id="aiReportMdLink" href="#" target="_blank" style="display:none;">Download .md</a>
+                                <button class="icon-btn" onclick="copyAIReport()">Copy</button>
+                                <button class="icon-btn" onclick="document.getElementById('aiInvestigateReportCard').style.display='none'">×</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="aiReportMeta" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
+                            <pre id="aiReportBody" style="background:#06080f;border:1px solid var(--border);border-radius:var(--radius-sm);color:#e2e8f0;padding:14px;white-space:pre-wrap;overflow:auto;max-height:52vh;font-family:var(--font-mono);font-size:12px;line-height:1.55;margin:0;"></pre>
+                        </div>
+                    </div>
+
                     <div class="card">
                         <div class="card-header">
                             <div class="card-title"><span class="panel-idx">C1</span> INCIDENT CASE LOCKER</div>
@@ -8102,6 +8119,7 @@
                 const r = await apiFetch('/api/cases');
                 const d = await r.json();
                 const list = d.cases || [];
+                lastCasesCache = list;
                 el.innerHTML = list.length ? list.map(c => `
                     <div class="det-alert sev-${escapeHtml(c.severity || 'high')}">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -8112,6 +8130,7 @@
                                 <strong>${escapeHtml(c.title)}</strong>
                             </div>
                             <div class="det-actions" style="margin-top:0;">
+                                <button class="icon-btn primary" onclick="viewSavedCaseReport('${escapeHtml(c.id)}')">View Full Report</button>
                                 <a class="icon-btn" href="/api/cases/${encodeURIComponent(c.id)}/export?format=stix" target="_blank">STIX 2.1</a>
                                 <a class="icon-btn" href="/api/cases/${encodeURIComponent(c.id)}/export?format=md" target="_blank">Markdown</a>
                                 ${c.status !== 'closed' ? `<button onclick="updateCaseStatusUI('${escapeHtml(c.id)}','closed')">Close</button>` : ''}
@@ -8313,21 +8332,100 @@
             } catch (e) { /* ignore */ }
         }
 
-        // ---- 1-CLICK AI AUTO-INVESTIGATE -> CASE BUILDER ----
+        // ---- 1-CLICK AI AUTO-INVESTIGATE -> FULL REPORT + CASE BUILDER ----
+        let lastCasesCache = [];
+
+        function showCaseReportPanel({ id, title, severity, engine, mitre, iocs, decoded_payloads, report }) {
+            const card = document.getElementById('aiInvestigateReportCard');
+            const titleEl = document.getElementById('aiReportTitle');
+            const engEl = document.getElementById('aiReportEngineBadge');
+            const metaEl = document.getElementById('aiReportMeta');
+            const bodyEl = document.getElementById('aiReportBody');
+            const stixA = document.getElementById('aiReportStixLink');
+            const mdA = document.getElementById('aiReportMdLink');
+            if (!card || !bodyEl) return;
+            card.style.display = 'block';
+            if (titleEl) titleEl.textContent = `${id ? id + ' · ' : ''}${title || 'AI Investigation Report'}`;
+            if (engEl) engEl.textContent = engine || 'AI Investigator';
+            if (stixA) {
+                if (id) { stixA.href = `/api/cases/${encodeURIComponent(id)}/export?format=stix`; stixA.style.display = ''; }
+                else stixA.style.display = 'none';
+            }
+            if (mdA) {
+                if (id) { mdA.href = `/api/cases/${encodeURIComponent(id)}/export?format=md`; mdA.style.display = ''; }
+                else mdA.style.display = 'none';
+            }
+            if (metaEl) {
+                const pills = [];
+                if (severity) pills.push(`<span class="badge ${severity === 'critical' || severity === 'high' ? 'badge-rose' : 'badge-amber'}">${escapeHtml(String(severity).toUpperCase())}</span>`);
+                (mitre || []).forEach(m => pills.push(`<span class="badge badge-sky">${escapeHtml(m)}</span>`));
+                (iocs || []).slice(0, 8).forEach(ioc => pills.push(`<span class="badge" style="font-family:var(--font-mono);">IOC: ${escapeHtml(ioc)}</span>`));
+                (decoded_payloads || []).forEach(p => pills.push(`<span class="badge badge-rose">DECODED DNS: "${escapeHtml(p.decoded)}"</span>`));
+                metaEl.innerHTML = pills.join('');
+            }
+            bodyEl.textContent = report || 'No report body recorded.';
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function viewSavedCaseReport(caseId) {
+            const c = lastCasesCache.find(x => x.id === caseId);
+            if (!c) return;
+            const notesTxt = (c.notes || []).length
+                ? '\n\n---\n### Analyst & AI Notes\n' + c.notes.map(n => `- [${String(n.ts || '').slice(0, 19)}] (${n.author || 'analyst'}): ${n.text || ''}`).join('\n')
+                : '';
+            showCaseReportPanel({
+                id: c.id,
+                title: c.title,
+                severity: c.severity,
+                engine: 'Saved Case Report',
+                mitre: [],
+                iocs: c.iocs || [],
+                decoded_payloads: [],
+                report: (c.summary || 'No detailed summary saved for this case.') + notesTxt
+            });
+        }
+
+        function copyAIReport() {
+            const txt = document.getElementById('aiReportBody')?.textContent || '';
+            if (txt && navigator.clipboard) navigator.clipboard.writeText(txt);
+        }
+
         async function runAIInvestigate(alertUid, host) {
-            const btnStatus = document.getElementById('casesContainer');
+            const card = document.getElementById('aiInvestigateReportCard');
+            const bodyEl = document.getElementById('aiReportBody');
+            const titleEl = document.getElementById('aiReportTitle');
+            const engEl = document.getElementById('aiReportEngineBadge');
+            const metaEl = document.getElementById('aiReportMeta');
             try {
                 showView('cases');
-                if (btnStatus) btnStatus.innerHTML = '<div class="empty-state" style="color:#7dd3fc;">✦ AI Tier-1 Investigator correlating alerts, packets, DNS payloads, and MITRE kill-chain…</div>';
+                if (card && bodyEl) {
+                    card.style.display = 'block';
+                    if (titleEl) titleEl.textContent = 'Running Autonomous Tier-1 AI Investigation…';
+                    if (engEl) engEl.textContent = 'correlating…';
+                    if (metaEl) metaEl.innerHTML = '';
+                    bodyEl.textContent = '✦ Correlating alerts, sanitized packets, MITRE ATT&CK techniques, DNS tunnel payloads, and generating full incident investigation report…';
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
                 const r = await apiFetch('/api/ai/investigate', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ alert_uid: alertUid || '', host: host || '' })
                 });
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                const c = d.case || {};
+                showCaseReportPanel({
+                    id: c.id,
+                    title: c.title,
+                    severity: c.severity,
+                    engine: d.engine,
+                    mitre: d.mitre || [],
+                    iocs: d.iocs || [],
+                    decoded_payloads: d.decoded_payloads || [],
+                    report: d.report || c.summary || ''
+                });
                 await loadCases();
             } catch (e) {
-                alert('AI Investigation failed: ' + e.message);
+                if (bodyEl) bodyEl.textContent = 'AI Investigation failed: ' + e.message;
                 loadCases();
             }
         }
