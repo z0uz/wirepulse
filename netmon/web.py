@@ -1494,6 +1494,14 @@ def api_ai_config():
         )
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
+    if body.get('verify'):
+        ok, err, models = ai_analyzer.client.verify_connection()
+        status['verified'] = ok
+        status['available'] = ok
+        status['configured'] = ok
+        status['error'] = err
+        if models:
+            status['models'] = models
     with monitor_data['lock']:
         status['last_analysis'] = monitor_data['ai_analysis'].get('last_update')
     return jsonify(status)

@@ -6813,9 +6813,10 @@
                 provider: document.getElementById('aiCfgProvider').value,
                 base_url: document.getElementById('aiCfgBaseUrl').value.trim(),
                 model: document.getElementById('aiCfgModel').value.trim(),
-                api_key: document.getElementById('aiCfgApiKey').value.trim()
+                api_key: document.getElementById('aiCfgApiKey').value.trim(),
+                verify: true
             };
-            if (msg) msg.textContent = 'Applying provider configuration...';
+            if (msg) msg.textContent = 'Verifying provider & API key...';
             try {
                 const r = await apiFetch('/api/ai/config', {
                     method: 'POST',

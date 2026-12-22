@@ -255,3 +255,13 @@ def test_ai_provider_runtime_config_and_toggle(monkeypatch):
     assert r.status_code == 200 and r.get_json()['paused'] is True
     r = c.post('/api/ai/toggle', base_url='http://localhost', json={'paused': False})
     assert r.status_code == 200 and r.get_json()['paused'] is False
+    # Verify=True catches invalid API keys (mocked 401)
+    class _Fake401:
+        status_code = 401
+    monkeypatch.setattr('netmon.llm.requests.get', lambda *a, **kw: _Fake401())
+    r = c.post('/api/ai/config', base_url='http://localhost', json={
+        'preset': 'groq', 'api_key': 'bad-key-000', 'verify': True,
+    })
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d['verified'] is False and d['available'] is False and '401' in d['error']

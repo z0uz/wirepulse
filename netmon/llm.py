@@ -133,6 +133,54 @@ class LLMClient:
                 return False
         return bool(self.api_key)
 
+    def verify_connection(self):
+        """Actively verify provider reachability & API key validity. Returns (ok, error_msg, models)."""
+        if self.provider == 'ollama':
+            try:
+                r = requests.get(f'{self.base_url}/api/tags', timeout=4)
+                if r.status_code == 200:
+                    models = [m.get('name', '') for m in r.json().get('models', []) if m.get('name')]
+                    return True, '', models
+                return False, f'Ollama returned HTTP {r.status_code}', []
+            except Exception as exc:
+                return False, f'Cannot reach Ollama at {self.base_url}: {exc}', []
+        if not self.api_key:
+            return False, f'No API key configured for {self.provider}', []
+        try:
+            if self.provider == 'openai':
+                r = requests.get(f'{self.base_url}/models', timeout=6,
+                                 headers={'Authorization': f'Bearer {self.api_key}'})
+                if r.status_code == 200:
+                    models = [m.get('id', '') for m in r.json().get('data', []) if m.get('id')]
+                    return True, '', models
+                if r.status_code in (401, 403):
+                    return False, f'Invalid API key (HTTP {r.status_code})', []
+                if r.status_code == 404:
+                    return True, '', []
+                return False, f'Provider returned HTTP {r.status_code}', []
+            if self.provider == 'gemini':
+                r = requests.get(f'{self.base_url}/models', params={'key': self.api_key}, timeout=6)
+                if r.status_code == 200:
+                    models = [m.get('name', '').replace('models/', '') for m in r.json().get('models', []) if m.get('name')]
+                    return True, '', models
+                if r.status_code in (400, 401, 403):
+                    return False, f'Invalid Gemini API key (HTTP {r.status_code})', []
+                return False, f'Gemini returned HTTP {r.status_code}', []
+            if self.provider == 'anthropic':
+                r = requests.get(f'{self.base_url}/v1/models', timeout=6,
+                                 headers={'x-api-key': self.api_key, 'anthropic-version': '2023-06-01'})
+                if r.status_code == 200:
+                    models = [m.get('id', '') for m in r.json().get('data', []) if m.get('id')]
+                    return True, '', models
+                if r.status_code in (401, 403):
+                    return False, f'Invalid Anthropic API key (HTTP {r.status_code})', []
+                if r.status_code == 404:
+                    return True, '', []
+                return False, f'Anthropic returned HTTP {r.status_code}', []
+        except Exception as exc:
+            return False, f'Connection failed ({self.base_url}): {exc}', []
+        return True, '', []
+
     def status(self):
         models = self.list_models() if self.provider in ('ollama', 'openai') else []
         avail = self.available() if self.provider == 'ollama' else bool(self.api_key)
