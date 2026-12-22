@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="WirePulse — Zero-Scroll SOC Wallboard, 3-Pane Wireshark Workbench &amp; AI-Assisted NDR">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07080d"/>
+      <stop offset="55%" stop-color="#0d0f18"/>
+      <stop offset="100%" stop-color="#140911"/>
+    </linearGradient>
+    <radialGradient id="glowCrimson" cx="22%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#ef4444" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="85%" cy="30%" r="40%">
+      <stop offset="0%" stop-color="#00d4ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#00d4ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ef4444" stop-opacity="0.15"/>
+      <stop offset="35%" stop-color="#ef4444"/>
+      <stop offset="65%" stop-color="#ff6b6b"/>
+      <stop offset="85%" stop-color="#00d4ff"/>
+      <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="72%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#fca5a5"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="280" rx="16" fill="url(#bg)"/>
+  <rect width="1200" height="280" rx="16" fill="url(#grid)"/>
+  <rect width="1200" height="280" rx="16" fill="url(#glowCrimson)"/>
+  <rect width="1200" height="280" rx="16" fill="url(#glowCyan)"/>
+  <rect x="1" y="1" width="1198" height="278" rx="15" fill="none" stroke="#ef4444" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <!-- Subtle orbital galaxy rings behind emblem -->
+  <g transform="translate(155, 140)" opacity="0.85">
+    <ellipse cx="0" cy="0" rx="88" ry="34" transform="rotate(-24)" fill="none" stroke="#ef4444" stroke-opacity="0.28" stroke-width="1.2"/>
+    <ellipse cx="0" cy="0" rx="64" ry="24" transform="rotate(28)" fill="none" stroke="#00d4ff" stroke-opacity="0.25" stroke-width="1.1"/>
+    <circle cx="0" cy="0" r="46" fill="#0b0d14" stroke="#ef4444" stroke-opacity="0.65" stroke-width="2"/>
+    <!-- Pulse waveform inside emblem -->
+    <polyline points="-34,2 -18,2 -11,-18 -2,22 8,-26 16,12 22,2 34,2"
+              fill="none" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Orbiting packet nodes -->
+    <circle cx="62" cy="-26" r="4.5" fill="#00d4ff"/>
+    <circle cx="-58" cy="24" r="3.5" fill="#ef4444"/>
+    <circle cx="48" cy="30" r="3" fill="#ffb000"/>
+  </g>
+
+  <!-- Wordmark & Tagline -->
+  <g transform="translate(275, 118)">
+    <text x="0" y="0" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif"
+          font-size="68" font-weight="800" letter-spacing="4" fill="url(#wordGrad)">WIREPULSE</text>
+    <rect x="468" y="-44" width="74" height="28" rx="6" fill="#ef4444" fill-opacity="0.16" stroke="#ef4444" stroke-opacity="0.65"/>
+    <text x="505" y="-25" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', monospace"
+          font-size="13" font-weight="700" fill="#fca5a5">v4.0.0</text>
+
+    <text x="2" y="38" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif"
+          font-size="19" font-weight="500" fill="#cbd5e1">
+      Zero-Scroll SOC Wallboard · 3-Pane Wireshark Workbench · AI-Assisted NDR
+    </text>
+
+    <!-- Feature pill tags -->
+    <g transform="translate(0, 62)" font-family="'JetBrains Mono', 'Fira Code', monospace" font-size="12" font-weight="600">
+      <rect x="0" y="0" width="142" height="26" rx="5" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="71" y="17" text-anchor="middle" fill="#e2e8f0">20 MITRE Rules</text>
+
+      <rect x="152" y="0" width="166" height="26" rx="5" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="235" y="17" text-anchor="middle" fill="#7dd3fc">Multi-Provider AI</text>
+
+      <rect x="328" y="0" width="168" height="26" rx="5" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="412" y="17" text-anchor="middle" fill="#6ee7b7">Cases &amp; STIX 2.1</text>
+
+      <rect x="506" y="0" width="166" height="26" rx="5" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="589" y="17" text-anchor="middle" fill="#fcd34d">Fleet · eBPF · TLS</text>
+    </g>
+  </g>
+
+  <!-- Bottom telemetry pulse line -->
+  <polyline points="0,256 260,256 280,256 292,240 304,268 318,228 330,262 342,256 1200,256"
+            fill="none" stroke="url(#pulseGrad)" stroke-width="2" opacity="0.85"/>
+</svg>
