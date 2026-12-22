@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Advanced Packet Monitor API
-  version: 3.0.0
+  version: 4.0.0
   description: |
     Live network security monitoring, YAML/MITRE detections, alert lifecycle management,
     multi-provider AI analyst, incident reports and raw-text PCAP analysis.
@@ -51,7 +51,7 @@ paths:
                 type: object
                 properties:
                   status: {type: string, example: ok}
-                  version: {type: string, example: 3.0.0}
+                  version: {type: string, example: 4.0.0}
                   paused: {type: boolean}
                   uptime_seconds: {type: number}
 

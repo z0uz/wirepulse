@@ -25,7 +25,7 @@ smoke:
 	$(PYTHON) scripts/smoke_test.py
 
 docker-build:
-	docker build -t netmon:3.0.0 .
+	docker build -t netmon:4.0.0 .
 
 clean:
 	rm -rf build dist *.egg-info .pytest_cache .ruff_cache .coverage coverage.xml htmlcov

@@ -78,7 +78,7 @@ requests are redirected to `/login`.
   "via": "session",
   "csrf_token": "…",
   "hashed_password": false,
-  "version": "3.0.0"
+  "version": "4.0.0"
 }
 ```
 
@@ -93,7 +93,7 @@ Returns the single-page dashboard HTML (`netmon/templates/advanced_dashboard.htm
 ### `GET /healthz` — public health check
 
 ```json
-{"status": "ok", "version": "3.0.0", "paused": false, "uptime_seconds": 123.4}
+{"status": "ok", "version": "4.0.0", "paused": false, "uptime_seconds": 123.4}
 ```
 
 ### `GET /metrics` — Prometheus metrics
@@ -103,7 +103,7 @@ unless `NETMON_METRICS_PUBLIC=1`.
 
 Metric families include:
 
-- `netmon_build_info{version="3.0.0"}`, `netmon_uptime_seconds`
+- `netmon_build_info{version="4.0.0"}`, `netmon_uptime_seconds`
 - `netmon_packets_total`, `netmon_bytes_total`, `netmon_errors_total`, `netmon_secret_leaks_total`
 - `netmon_devices`, `netmon_connections`, `netmon_packets_per_second`
 - `netmon_packets_by_protocol_total{protocol="…"}`
@@ -124,7 +124,7 @@ Response keys (v2 keys preserved, v3 additions marked ✨):
 
 | Key | Description |
 |---|---|
-| `timestamp`, `since`, `version` | Metadata (`version` is `"3.0.0"`). |
+| `timestamp`, `since`, `version` | Metadata (`version` is `"4.0.0"`). |
 | `paused` ✨ | Whether capture processing is paused. |
 | `packets` | Packets in the buffer (filtered by `since`). |
 | `devices` | Device list with vendor enrichment. |
@@ -154,7 +154,7 @@ tokens and Basic auth. Events are `event: <kind>` + `data: <json>` frames:
 
 | Event | Payload |
 |---|---|
-| `hello` | `{"version": "3.0.0", "ts": "..."}` |
+| `hello` | `{"version": "4.0.0", "ts": "..."}` |
 | `alert` | New alert object (same shape as in `/api/full-stats`). |
 | `alert_update` | Updated alert object after `PATCH /api/alerts/<uid>`. |
 | `secret_leak` | Redacted leak finding. |

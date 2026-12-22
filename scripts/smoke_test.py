@@ -70,7 +70,7 @@ def main():
     try:
         # 1. CLI version
         out = run([sys.executable, ENTRY, '--version'], env=env)
-        assert '3.0.0' in out, out
+        assert '4.0.0' in out, out
         print('[ok] --version ->', out.strip())
 
         # 2. Offline PCAP analysis
@@ -123,7 +123,7 @@ def main():
         opener = urllib.request.build_opener()
         opener.addheaders = [('Cookie', cookie)]
         status, _h, session = get_json(base, '/api/session', opener=opener)
-        assert status == 200 and session['via'] == 'session' and session['version'] == '3.0.0', session
+        assert status == 200 and session['via'] == 'session' and session['version'] == '4.0.0', session
         print('[ok] login + session cookie + CSRF token')
 
         # 6. Wait for replay to produce detections
@@ -142,7 +142,7 @@ def main():
 
         # 7. full-stats shape
         status, _h, full = get_json(base, '/api/full-stats', opener=opener)
-        assert status == 200 and full['version'] == '3.0.0'
+        assert status == 200 and full['version'] == '4.0.0'
         assert full['detections']['rules_loaded'] >= 18
         for key in ('packets', 'devices', 'alerts', 'stats', 'alert_counts', 'paused', 'hygiene'):
             assert key in full, key
@@ -181,7 +181,7 @@ def main():
                                    headers={'X-CSRF-Token': csrf}, opener=opener)
         assert status == 201 and tok['token'].startswith('nm_'), tok
         status, _h, cfg = get_json(base, '/api/config', headers={'Authorization': 'Bearer ' + tok['token']})
-        assert status == 200 and cfg['version'] == '3.0.0' and 'api_key' not in json.dumps(cfg).lower()
+        assert status == 200 and cfg['version'] == '4.0.0' and 'api_key' not in json.dumps(cfg).lower()
         status, _h, _b = get_json(base, f"/api/tokens/{tok['id']}", method='DELETE',
                                   headers={'X-CSRF-Token': csrf}, opener=opener)
         assert status == 200
@@ -192,7 +192,7 @@ def main():
         # 11. Metrics with Basic auth
         basic = 'Basic ' + base64.b64encode(f'admin:{PASSWORD}'.encode()).decode()
         status, _h, raw = request(base, '/metrics', headers={'Authorization': basic})
-        assert status == 200 and b'netmon_build_info{version="3.0.0"} 1' in raw
+        assert status == 200 and b'netmon_build_info{version="4.0.0"} 1' in raw
         assert b'netmon_alerts_raised_total' in raw
         print('[ok] /metrics')
 

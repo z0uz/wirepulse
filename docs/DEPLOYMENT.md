@@ -337,7 +337,7 @@ increase(netmon_notifications_total{outcome="failed"}[15m]) > 0
 
 ## Health checks
 
-`GET /healthz` is unauthenticated and returns `200 {"status": "ok", "version": "3.0.0", "paused": false, ...}`.
+`GET /healthz` is unauthenticated and returns `200 {"status": "ok", "version": "4.0.0", "paused": false, ...}`.
 Use it for load balancers, Docker/Kubernetes probes and uptime checks. A paused capture still
 returns `200` with `"paused": true` — alert on that field if pausing should page someone.
 
