@@ -14,6 +14,8 @@ import threading
 
 from scapy.all import wrpcap
 
+from netmon.tshark_limit import TSHARK_SEM, run_tshark
+
 
 class FilterError(ValueError):
     """Raised for an invalid display filter."""
@@ -512,8 +514,8 @@ def validate_filter(expr):
             # Minimal valid 24-byte libpcap global header (0 packets)
             with open(tmp, 'wb') as fh:
                 fh.write(b'\xd4\xc3\xb2\xa1\x02\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00\x01\x00\x00\x00')
-            res = subprocess.run([tshark, '-n', '-r', tmp, '-Y', expr],
-                                 capture_output=True, text=True, timeout=5)
+            res = run_tshark([tshark, '-n', '-r', tmp, '-Y', expr],
+                             capture_output=True, text=True, timeout=5)
             if res.returncode == 0:
                 return {'valid': True, 'error': None, 'engine': 'tshark'}
             err = (res.stderr or res.stdout or 'invalid display filter').strip().splitlines()
@@ -578,7 +580,7 @@ def _cached_pcap_for(packets, raw_by_id):
         return tmp
 
 
-_TSHARK_SEM = threading.BoundedSemaphore(4)
+_TSHARK_SEM = TSHARK_SEM
 
 
 def filter_packets(packets, raw_by_id, expr, keylog_path=None):
@@ -626,8 +628,7 @@ def filter_packets(packets, raw_by_id, expr, keylog_path=None):
             cmd = [tshark, '-n', '-r', tmp, '-Y', expr, '-T', 'fields', '-e', 'frame.number']
             if keylog_path and os.path.isfile(keylog_path):
                 cmd.extend(['-o', f'tls.keylog_file:{keylog_path}'])
-            with _TSHARK_SEM:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            res = run_tshark(cmd, capture_output=True, text=True, timeout=20)
             if res.returncode != 0:
                 err = (res.stderr or res.stdout or 'invalid display filter').strip().splitlines()
                 raise FilterError(err[0] if err else 'invalid display filter')

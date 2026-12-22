@@ -52,3 +52,4 @@ build/
 dist/
 *.egg-info/
 node_modules/
+rust/wirepulse_core/target/

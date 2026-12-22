@@ -1,0 +1,15 @@
+[package]
+name = "wirepulse_core"
+version = "0.1.0"
+edition = "2021"
+description = "WirePulse fast packet parsing core (PyO3 MVP)"
+license = "MIT"
+
+[lib]
+name = "wirepulse_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py310"] }
+etherparse = "0.15"
+pcap-file = "3"

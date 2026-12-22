@@ -4,8 +4,8 @@ Supports three execution modes:
 - ``record`` (default safe mode): tracks blocked hosts in memory + persists state and emits SSE/audit events.
 - ``webhook``: dispatches a signed HMAC-SHA256 JSON payload to ``NETMON_RESPONSE_WEBHOOK_URL``
   (for UniFi, pfSense, OPNsense, Cloudflare Zero Trust, or SOAR playbooks).
-- ``firewall``: executes ``nft`` or ``iptables`` drop rules ONLY when ``NETMON_ALLOW_FIREWALL=1``
-  is explicitly enabled.
+- ``firewall``: executes ``nft`` or ``iptables``/``ip6tables`` drop rules (INPUT + FORWARD)
+  ONLY when ``NETMON_ALLOW_FIREWALL=1`` is explicitly enabled.
 
 Loopback and unspecified addresses are strictly refused to prevent self-lockout.
 """
@@ -99,8 +99,43 @@ def _dispatch_webhook(url, secret, payload, timeout=8):
         return resp.status
 
 
-def _firewall_cmd(action, ip_str, ip_ver, chain='INPUT'):
-    """Build a safe argv list for iptables/ip6tables (never uses shell=True)."""
+_NFT_TABLE = 'wirepulse'
+_NFT_SETS = {4: 'blocked4', 6: 'blocked6'}
+_FIREWALL_CHAINS = ('INPUT', 'FORWARD')
+
+
+def _firewall_backend():
+    """Select nftables or iptables backend (override with NETMON_FIREWALL_BACKEND)."""
+    pref = os.environ.get('NETMON_FIREWALL_BACKEND', '').strip().lower()
+    if pref in ('nft', 'nftables') and shutil.which('nft'):
+        return 'nft'
+    if pref in ('iptables', 'iptables-legacy') and (shutil.which('iptables') or shutil.which('ip6tables')):
+        return 'iptables'
+    # Preserve the historical iptables default when both are installed; nft is
+    # used automatically when iptables is absent or explicitly requested.
+    if shutil.which('iptables') or shutil.which('ip6tables'):
+        return 'iptables'
+    if shutil.which('nft'):
+        return 'nft'
+    return None
+
+
+def _firewall_cmd(action, ip_str, ip_ver, chain='INPUT', backend=None):
+    """Build a safe argv list for nftables or iptables/ip6tables (never uses shell=True)."""
+    backend = backend or _firewall_backend()
+    if backend == 'nft':
+        setname = _NFT_SETS.get(ip_ver)
+        if not setname:
+            return None
+        if action == 'check':
+            return ['nft', 'list', 'set', 'inet', _NFT_TABLE, setname]
+        if action == 'block':
+            return ['nft', 'add', 'element', 'inet', _NFT_TABLE, setname, ip_str]
+        if action == 'unblock':
+            return ['nft', 'delete', 'element', 'inet', _NFT_TABLE, setname, ip_str]
+        return None
+    if backend != 'iptables':
+        return None
     binary = 'iptables' if ip_ver == 4 else 'ip6tables'
     if not shutil.which(binary):
         return None
@@ -108,6 +143,44 @@ def _firewall_cmd(action, ip_str, ip_ver, chain='INPUT'):
     if not flag:
         return None
     return [binary, flag, chain, '-s', ip_str, '-j', 'DROP']
+
+
+def _run_firewall(cmd, timeout=10):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def _nft_error_exists(res):
+    err = (getattr(res, 'stderr', '') or getattr(res, 'stdout', '') or '').lower()
+    return 'exist' in err or 'already' in err or 'duplicate' in err
+
+
+def _ensure_nft_base():
+    """Create the dedicated WirePulse table/sets/chains and drop rules once.
+
+    Blocking is then an atomic add/delete of an element in blocked4/blocked6,
+    applied to both the INPUT and FORWARD chains.
+    """
+    def _run_allow_exists(cmd):
+        res = _run_firewall(cmd)
+        if res.returncode != 0 and not _nft_error_exists(res):
+            raise RuntimeError((res.stderr or res.stdout or f'firewall exited {res.returncode}').strip())
+        return res
+
+    _run_allow_exists(['nft', 'add', 'table', 'inet', _NFT_TABLE])
+    for ver, setname in _NFT_SETS.items():
+        kind = 'ipv4_addr' if ver == 4 else 'ipv6_addr'
+        _run_allow_exists(['nft', 'add', 'set', 'inet', _NFT_TABLE, setname, f'{{ type {kind}; }}'])
+    for chain, hook in (('input', 'input'), ('forward', 'forward')):
+        _run_allow_exists(['nft', 'add', 'chain', 'inet', _NFT_TABLE, chain,
+                           f'{{ type filter hook {hook} priority 0; policy accept; }}'])
+        listed = _run_allow_exists(['nft', 'list', 'chain', 'inet', _NFT_TABLE, chain])
+        output = listed.stdout or ''
+        for ver, setname, family in ((4, 'blocked4', 'ip'), (6, 'blocked6', 'ip6')):
+            if f'@{setname}' not in output:
+                res = _run_firewall(['nft', 'add', 'rule', 'inet', _NFT_TABLE, chain,
+                                     family, 'saddr', f'@{setname}', 'counter', 'drop'])
+                if res.returncode != 0 and not _nft_error_exists(res):
+                    raise RuntimeError((res.stderr or res.stdout or 'nft rule add failed').strip())
 
 
 class ResponseManager:
@@ -172,17 +245,31 @@ class ResponseManager:
         if chosen_mode == 'firewall':
             if not allow_fw:
                 raise PermissionError('local firewall actions require NETMON_ALLOW_FIREWALL=1')
-            cmd_check = _firewall_cmd('check', ip, ver)
-            cmd_block = _firewall_cmd('block', ip, ver)
-            if not cmd_block:
-                raise RuntimeError('no supported firewall binary (iptables/ip6tables) found')
-            # Idempotent: skip insertion if identical rule already exists
-            chk = subprocess.run(cmd_check, capture_output=True, text=True, timeout=10, check=False)
-            if chk.returncode != 0:
-                res = subprocess.run(cmd_block, capture_output=True, text=True, timeout=10, check=False)
-                if res.returncode != 0:
-                    raise RuntimeError(res.stderr.strip() or f'firewall exited {res.returncode}')
-            exec_note = f'firewall rule applied ({cmd_block[0]})'
+            backend = _firewall_backend()
+            if not backend:
+                raise RuntimeError('no supported firewall binary (nft/iptables/ip6tables) found')
+            if backend == 'nft':
+                _ensure_nft_base()
+                cmd_check = _firewall_cmd('check', ip, ver, backend=backend)
+                cmd_block = _firewall_cmd('block', ip, ver, backend=backend)
+                chk = _run_firewall(cmd_check)
+                present = chk.returncode == 0 and ip in (chk.stdout or '')
+                if not present:
+                    res = _run_firewall(cmd_block)
+                    if res.returncode != 0:
+                        raise RuntimeError((res.stderr or res.stdout or f'firewall exited {res.returncode}').strip())
+            else:
+                for chain in _FIREWALL_CHAINS:
+                    cmd_check = _firewall_cmd('check', ip, ver, chain=chain, backend=backend)
+                    cmd_block = _firewall_cmd('block', ip, ver, chain=chain, backend=backend)
+                    if not cmd_block:
+                        raise RuntimeError('no supported firewall binary (nft/iptables/ip6tables) found')
+                    chk = _run_firewall(cmd_check)
+                    if chk.returncode != 0:
+                        res = _run_firewall(cmd_block)
+                        if res.returncode != 0:
+                            raise RuntimeError((res.stderr or res.stdout or f'firewall exited {res.returncode}').strip())
+            exec_note = f'firewall rule applied ({backend}, INPUT+FORWARD)'
         elif chosen_mode == 'webhook' and webhook_url:
             dispatch = webhook_fn or _dispatch_webhook
             status = dispatch(webhook_url, webhook_secret, {
@@ -217,11 +304,35 @@ class ResponseManager:
         webhook_url = os.environ.get('NETMON_RESPONSE_WEBHOOK_URL', '').strip()
         webhook_secret = os.environ.get('NETMON_RESPONSE_WEBHOOK_SECRET', '').strip()
         if existing.get('mode') == 'firewall' and allow_fw:
-            cmd = _firewall_cmd('unblock', ip, ver)
-            if cmd:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
-                if res.returncode != 0:
-                    raise RuntimeError(res.stderr.strip() or f'firewall unblock failed (exit {res.returncode})')
+            backend = _firewall_backend()
+            if not backend:
+                raise RuntimeError('no supported firewall binary (nft/iptables/ip6tables) found')
+            if backend == 'nft':
+                cmd_check = _firewall_cmd('check', ip, ver, backend=backend)
+                cmd_unblock = _firewall_cmd('unblock', ip, ver, backend=backend)
+                chk = _run_firewall(cmd_check)
+                present = chk.returncode == 0 and ip in (chk.stdout or '')
+                if present:
+                    res = _run_firewall(cmd_unblock)
+                    if res.returncode != 0:
+                        raise RuntimeError((res.stderr or res.stdout or f'firewall unblock failed (exit {res.returncode})').strip())
+                    verify = _run_firewall(cmd_check)
+                    if verify.returncode == 0 and ip in (verify.stdout or ''):
+                        raise RuntimeError('firewall unblock verification failed: rule still present')
+            else:
+                for chain in _FIREWALL_CHAINS:
+                    cmd_check = _firewall_cmd('check', ip, ver, chain=chain, backend=backend)
+                    cmd_unblock = _firewall_cmd('unblock', ip, ver, chain=chain, backend=backend)
+                    if not cmd_unblock:
+                        raise RuntimeError('no supported firewall binary (nft/iptables/ip6tables) found')
+                    chk = _run_firewall(cmd_check)
+                    if chk.returncode == 0:
+                        res = _run_firewall(cmd_unblock)
+                        if res.returncode != 0:
+                            raise RuntimeError((res.stderr or res.stdout or f'firewall unblock failed (exit {res.returncode})').strip())
+                    verify = _run_firewall(cmd_check)
+                    if verify.returncode == 0:
+                        raise RuntimeError(f'firewall unblock verification failed: rule still present in {chain}')
         elif existing.get('mode') == 'webhook' and webhook_url:
             dispatch = webhook_fn or _dispatch_webhook
             try:

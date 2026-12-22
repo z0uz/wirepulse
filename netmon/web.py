@@ -6,7 +6,6 @@ import os
 import queue
 import secrets
 import shutil
-import subprocess
 import tempfile
 import time
 import uuid
@@ -27,6 +26,7 @@ from netmon.jobs import JobManager
 from netmon.llm import LLMError
 from netmon.rules import RuleSet, validate_rule_dict
 from netmon.secrets_audit import (REDACTED_PAYLOAD_NOTICE, compute_hygiene_posture, scan_packet_for_leaks)
+from netmon.tshark_limit import run_tshark
 from netmon.state import monitor_data
 
 app = Flask(__name__)
@@ -49,6 +49,7 @@ _tree_cache = {}
 _tree_cache_lock = threading.Lock()
 _objects_cache = {}
 _objects_cache_lock = threading.Lock()
+MAX_OBJECTS_CACHE_BYTES = 64 * 1024 * 1024  # cap reconstructed object cache at 64 MB
 _runtime_keylog_path = {'path': config.TLS_KEYLOG_FILE or ''}
 PACKET_DETAIL_FIELDS = ('layers', 'raw_hex', 'raw_frame_len')
 
@@ -183,7 +184,7 @@ def _authenticate_request():
     """Return (ok, method, csrf_token, role). Supports Basic auth, API tokens and session cookies."""
     a = request.authorization
     if a and (a.type or '').lower() == 'basic' and _verify_credentials(a.username, a.password):
-        return True, 'basic', '', 'admin'
+        return True, 'basic', '', 'admin', str(AUTH.get('user') or a.username or 'admin')
     token = ''
     header = request.headers.get('Authorization', '')
     if header.lower().startswith('bearer '):
@@ -196,14 +197,15 @@ def _authenticate_request():
             role = str(record.get('role') or 'admin').lower()
             if role not in auth.VALID_ROLES:
                 role = 'viewer'
-            return True, 'token', '', role
+            user = str(record.get('label') or record.get('id') or 'token')
+            return True, 'token', '', role, user
     session = auth.verify_session(request.cookies.get(auth.SESSION_COOKIE))
-    if session and session.get('u') == AUTH['user']:
+    if session and session.get('u'):
         role = str(session.get('role') or 'admin').lower()
         if role not in auth.VALID_ROLES:
             role = 'admin'
-        return True, 'session', session.get('csrf', ''), role
-    return False, '', '', ''
+        return True, 'session', session.get('csrf', ''), role, str(session.get('u'))
+    return False, '', '', '', ''
 
 
 def _csrf_from_request():
@@ -217,17 +219,24 @@ def _csrf_from_request():
     return provided
 
 
-_UPLOAD_PATHS = ('/api/pcap/upload', '/api/workbench/open', '/api/tls/keylog')
+_UPLOAD_PATHS = ('/api/pcap/analyze', '/api/workbench/open', '/api/tls/keylog')
 _MAX_NON_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB cap on non-PCAP-upload endpoints
 
 
 def _is_privileged_raw_path(path):
-    """True for endpoints returning raw PCAP frames, evidence downloads, host processes, or TLS keylogs."""
+    """True for endpoints returning raw PCAP frames, payloads, decrypted trees, or host secrets."""
     if path == '/api/export.pcap' or path == '/api/processes' or path.startswith('/api/tls/keylog'):
         return True
     if path.startswith('/api/recorder/snapshots/') and path.endswith('/download'):
         return True
     if path.startswith('/api/diagnostics/objects/') and path.endswith('/download'):
+        return True
+    # Raw packet detail, deep decode, protocol tree, follow-stream and workbench payloads/trees
+    if path.startswith('/api/packet/') or path == '/api/stream':
+        return True
+    if path == '/api/packets/search':
+        return True
+    if path.startswith('/api/workbench/'):
         return True
     return False
 
@@ -237,6 +246,7 @@ def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
     g.auth_role = 'viewer' if _is_demo_mode() else 'admin'
+    g.auth_user = 'demo' if _is_demo_mode() else 'local'
     path = request.path
     # Per-route body size guard (prevents 500 MB DoS on /login, /api/fleet/heartbeat, and JSON APIs)
     if request.content_length and request.content_length > _MAX_NON_UPLOAD_BYTES:
@@ -260,7 +270,7 @@ def _check_access():
     if path == '/metrics' and config.METRICS_PUBLIC:
         return None
     if _auth_required():
-        ok, via, csrf, role = _authenticate_request()
+        ok, via, csrf, role, user = _authenticate_request()
         if not ok:
             if path.startswith('/api/') or path in ('/metrics', '/api'):
                 return Response(json.dumps({'error': 'authentication required'}) + '\n', 401,
@@ -270,6 +280,7 @@ def _check_access():
         g.auth_via = via
         g.csrf = csrf
         g.auth_role = role
+        g.auth_user = user
         if via == 'session' and request.method not in ('GET', 'HEAD', 'OPTIONS'):
             if not auth.csrf_matches(csrf, _csrf_from_request()):
                 return jsonify({'error': 'invalid or missing CSRF token'}), 403
@@ -362,7 +373,7 @@ def api_session():
     return jsonify({
         'auth_required': required,
         'authenticated': (not required) or via != 'none',
-        'user': AUTH['user'] if required else '',
+        'user': getattr(g, 'auth_user', '') if required else '',
         'role': getattr(g, 'auth_role', 'admin'),
         'via': via,
         'csrf_token': getattr(g, 'csrf', ''),
@@ -472,8 +483,8 @@ def decode_packet(packet_id):
                 cmd.extend(['-o', f'tls.keylog_file:{keylog}'])
             if len(frames) > 1:
                 cmd.extend(['-Y', f'frame.number == {len(frames)}'])
-            res = subprocess.run(cmd, capture_output=True, text=True,
-                                 errors='replace', timeout=20)
+            res = run_tshark(cmd, capture_output=True, text=True,
+                             errors='replace', timeout=20)
             if res.returncode == 0 and res.stdout.strip():
                 text, engine = res.stdout, 'tshark'
         except Exception:
@@ -631,10 +642,25 @@ def api_diagnostics_objects():
         raw_ids = list(monitor_data['raw_packet_ids'])
         raw_pkts = list(monitor_data['raw_packets'])
     metas, blobs = diagnostics.extract_objects(raw_ids, raw_pkts)
+    cached = {}
+    total_bytes = 0
+    for meta in metas:
+        blob = blobs.get(meta.get('id'))
+        if not blob:
+            meta['cached'] = False
+            continue
+        blob_size = len(blob[2])
+        if total_bytes + blob_size > MAX_OBJECTS_CACHE_BYTES:
+            meta['cached'] = False
+            continue
+        cached[meta['id']] = blob
+        total_bytes += blob_size
+        meta['cached'] = True
     with _objects_cache_lock:
         _objects_cache.clear()
-        _objects_cache.update(blobs)
-    return jsonify({'objects': metas, 'total': len(metas)})
+        _objects_cache.update(cached)
+    return jsonify({'objects': metas, 'total': len(metas), 'cached_bytes': total_bytes,
+                    'cache_limit_bytes': MAX_OBJECTS_CACHE_BYTES})
 
 
 @app.route('/api/diagnostics/objects/<obj_id>/download')
@@ -923,10 +949,16 @@ def api_packet_stream_alias(packet_id):
         return resp
     data = resp.get_json(silent=True) or {}
     dirs = data.get('directions') or {}
-    data.setdefault('client_to_server', dirs.get('c2s') or '')
-    data.setdefault('server_to_client', dirs.get('s2c') or '')
-    data.setdefault('c2s', dirs.get('c2s') or '')
-    data.setdefault('s2c', dirs.get('s2c') or '')
+    c2s = dirs.get('c2s') if isinstance(dirs.get('c2s'), dict) else {}
+    s2c = dirs.get('s2c') if isinstance(dirs.get('s2c'), dict) else {}
+    data.update({
+        'client_to_server': c2s.get('text', ''),
+        'server_to_client': s2c.get('text', ''),
+        'c2s': c2s.get('text', ''),
+        's2c': s2c.get('text', ''),
+        'c2s_bytes': int(c2s.get('bytes') or 0),
+        's2c_bytes': int(s2c.get('bytes') or 0),
+    })
     return jsonify(data), resp.status_code
 
 
@@ -2003,13 +2035,21 @@ def audit_report():
 
 # ---- Phase 1: Threat Intel Feeds, Immutable Audit Log & Active Response ----
 
+def _actor():
+    """Current authenticated identity for audit/containment attribution."""
+    user = getattr(g, 'auth_user', None)
+    if user:
+        return str(user)
+    return str(AUTH.get('user') or 'admin') if g.get('auth_via') != 'none' else 'local'
+
+
 def _audit(action, target='', detail=''):
     try:
         audit_log.get_audit_log().record(
             action=action,
             target=target,
             detail=detail,
-            actor=AUTH.get('user', 'admin') if g.get('auth_via') != 'none' else 'local',
+            actor=_actor(),
             role=g.get('auth_role', 'admin'),
             remote_ip=request.remote_addr or '',
         )
@@ -2064,14 +2104,14 @@ def api_respond_block():
     try:
         entry = respond.get_responder().block_ip(
             ip, reason=reason, duration_minutes=duration,
-            actor=AUTH.get('user', 'admin'), mode=mode,
+            actor=_actor(), mode=mode,
         )
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
     except PermissionError as exc:
         return jsonify({'error': str(exc)}), 403
     except RuntimeError as exc:
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': str(exc)}), 502
     _audit('respond.block', entry['ip'], {'mode': entry['mode'], 'minutes': duration, 'reason': reason})
     events.bus.publish('response', {'action': 'block', **entry})
     return jsonify(entry), 201
@@ -2080,9 +2120,13 @@ def api_respond_block():
 @app.route('/api/respond/block/<path:ip>', methods=['DELETE'])
 def api_respond_unblock(ip):
     try:
-        removed = respond.get_responder().unblock_ip(ip, actor=AUTH.get('user', 'admin'))
+        removed = respond.get_responder().unblock_ip(ip, actor=_actor())
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except RuntimeError as exc:
+        return jsonify({'error': str(exc)}), 502
     if not removed:
         return jsonify({'error': 'IP is not currently blocked'}), 404
     _audit('respond.unblock', removed['ip'], {'mode': removed.get('mode', '')})
@@ -2093,6 +2137,7 @@ def api_respond_unblock(ip):
 # ---- Phase 2: EVE/Zeek Ingestion, Baselines, Case Locker, Rule Import & OIDC ----
 
 @app.route('/api/ingest/eve', methods=['POST'])
+@app.route('/api/ingest/zeek', methods=['POST'])
 def api_ingest_eve():
     fmt = request.args.get('format', 'auto')
     log_type = request.args.get('log_type') or None
@@ -2130,7 +2175,7 @@ def api_cases():
     created = mgr.create(
         title=body.get('title') or 'Untitled Incident',
         severity=body.get('severity') or 'high',
-        assignee=body.get('assignee') or AUTH.get('user', 'admin'),
+        assignee=body.get('assignee') or _actor(),
         summary=body.get('summary') or '',
         hosts=body.get('hosts') or [],
         alert_uids=body.get('alert_uids') or [],
@@ -2157,7 +2202,7 @@ def api_case_detail(case_id):
         add_host=body.get('host'),
         add_alert_uid=body.get('alert_uid'),
         add_ioc=body.get('ioc'),
-        author=AUTH.get('user', 'admin'),
+        author=_actor(),
     )
     if not updated:
         return jsonify({'error': 'case not found'}), 404
@@ -2235,8 +2280,10 @@ def auth_oidc_callback():
         info = client.complete_login(code, state)
     except Exception as exc:
         return jsonify({'error': f'OIDC callback failed: {exc}'}), 400
-    tok = auth.create_session(AUTH['user'], role=info['role'])
-    _audit('auth.oidc_login', info['user'], {'role': info['role']})
+    subject = info.get('subject') or info.get('user') or 'oidc-user'
+    tok = auth.create_session(subject, role=info['role'])
+    g.auth_user = subject
+    _audit('auth.oidc_login', info['user'], {'role': info['role'], 'subject': subject})
     resp = redirect(_safe_next(info['next']))
     resp.set_cookie(auth.SESSION_COOKIE, tok, httponly=True, samesite='Lax',
                     secure=request.is_secure, max_age=config.SESSION_HOURS * 3600)

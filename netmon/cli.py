@@ -41,6 +41,12 @@ def setup_logging(level='INFO'):
 def start_monitor(interface=None, replay=None, write=None, bpf=None, rules=None):
     """Start packet monitor and ARP scanner in background"""
     store.start()
+    if str(os.environ.get('NETMON_THREAT_FEEDS', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
+        try:
+            from netmon import threat_feeds
+            threat_feeds.get_manager().start_background_sync()
+        except Exception as exc:  # background sync is optional
+            logging.getLogger('netmon.cli').warning('Threat feed background sync failed to start: %s', exc)
     monitor = AdvancedPacketMonitor(interface=interface, bpf=bpf, rule_paths=rules)
     if write:
         from scapy.utils import PcapWriter
@@ -69,6 +75,11 @@ def _shutdown_runtime():
         except Exception:
             pass
     store.shutdown()
+    try:
+        from netmon import threat_feeds
+        threat_feeds.get_manager().stop()
+    except Exception:
+        pass
 
 
 def serve(host, port, tls_cert='', tls_key='', server='auto'):
@@ -158,17 +169,26 @@ def main():
     args = parser.parse_args()
     if bool(args.tls_cert) != bool(args.tls_key):
         parser.error('--tls-cert and --tls-key must be provided together')
-    if args.demo:
+    demo_mode = args.demo or str(os.environ.get('NETMON_DEMO_MODE', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+    if demo_mode:
         if args.interface:
             parser.error('--demo cannot be combined with live interface capture (-i); it replays samples/demo.pcap only')
+        if args.write:
+            parser.error('--demo cannot be combined with --write')
         os.environ['NETMON_DEMO_MODE'] = '1'
         args.no_auth = True
-        if not args.replay:
-            candidate = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', 'demo.pcap')
-            if os.path.isfile(candidate):
-                args.replay = candidate
-            elif os.path.isfile('samples/demo.pcap'):
-                args.replay = 'samples/demo.pcap'
+        candidates = [
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', 'demo.pcap'),
+            os.path.join(os.getcwd(), 'samples', 'demo.pcap'),
+        ]
+        demo_capture = next((c for c in candidates if os.path.isfile(c)), None)
+        if not demo_capture:
+            parser.error('--demo requires the bundled samples/demo.pcap capture')
+        if args.replay:
+            if not os.path.isfile(args.replay) or os.path.realpath(args.replay) != os.path.realpath(demo_capture):
+                parser.error('--demo only replays the bundled samples/demo.pcap capture (arbitrary --replay files are blocked)')
+        else:
+            args.replay = demo_capture
     if args.no_detections:
         config.DETECTIONS = False
     if args.bpf:

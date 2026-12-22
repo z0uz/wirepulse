@@ -333,7 +333,8 @@ def _parse_http_exchanges(c2s_bytes, s2c_bytes):
     return objects
 
 
-def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 1024 * 1024):
+def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 1024 * 1024,
+                    max_total_bytes=64 * 1024 * 1024):
     """Reconstruct transferred objects (HTTP responses) from buffered packets.
 
     Returns ``(metadata_list, blobs_by_id)``. Redacts/skips objects containing cleartext credentials.
@@ -367,6 +368,7 @@ def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 102
 
     metas = []
     blobs = {}
+    total_bytes = 0
     for fkey, entry in flow_segs.items():
         if not entry['s2c']:
             continue
@@ -389,6 +391,8 @@ def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 102
                      'details': {'sport': fkey[3], 'dport': fkey[1]}, 'payload': None, 'content_type': obj['content_type']}
             if _scan_body_for_leaks(probe, body):
                 continue
+            if total_bytes + len(body) > max_total_bytes:
+                return metas, blobs
             sha = hashlib.sha256(body).hexdigest()
             oid = f'obj-{len(metas) + 1}-{sha[:8]}'
             metas.append({
@@ -406,6 +410,7 @@ def extract_objects(raw_ids, raw_pkts, max_objects=100, max_object_bytes=5 * 102
                 'dst': f'{fkey[0]}:{fkey[1]}',
             })
             blobs[oid] = (obj['filename'], obj['content_type'], body)
+            total_bytes += len(body)
             if len(metas) >= max_objects:
                 return metas, blobs
     return metas, blobs

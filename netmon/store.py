@@ -166,6 +166,28 @@ class Store:
                       d.get('bytes_sent', 0) + d.get('bytes_received', 0)) for d in devices])
                 self.db.executemany('INSERT INTO sites VALUES (?,?,?,?) ON CONFLICT(domain) DO UPDATE SET '
                                     'type=excluded.type, count=excluded.count, last_seen=excluded.last_seen', site_rows)
+        self._mirror_external_backend(rows)
+
+    def _mirror_external_backend(self, rows):
+        """Best-effort mirror of queued telemetry to an optional external export backend."""
+        selected = os.environ.get('NETMON_STORAGE_BACKEND', 'sqlite').strip().lower()
+        if selected in ('', 'sqlite'):
+            return
+        try:
+            from netmon import storage_backends
+            backend = storage_backends.get_backend(selected)
+            if rows.get('alert'):
+                backend.write_events('alerts', rows['alert'])
+            if rows.get('dns'):
+                backend.write_events('dns', [{'ts': t, 'client': c, 'domain': d} for t, c, d in rows['dns']])
+            if rows.get('http'):
+                backend.write_events('http', [
+                    {'ts': t, 'src': s, 'dst': d, 'kind': k, 'method': m, 'host': h, 'path': p,
+                     'status': st, 'user_agent': ua}
+                    for t, s, d, k, m, h, p, st, ua in rows['http']
+                ])
+        except Exception as exc:
+            log.warning('External telemetry backend mirror failed: %s', exc)
 
     def restore(self):
         """Load recent alerts and visited sites back into the dashboard after a restart"""

@@ -6,11 +6,12 @@ fallback that computes accurate per-layer and per-field byte offsets.
 """
 import os
 import shutil
-import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
 from scapy.all import IP, IPv6, TCP, wrpcap
+
+from netmon.tshark_limit import run_tshark
 
 # Map (Scapy layer class, field name) -> Wireshark display filter name
 _SCAPY_TO_WS_FIELD = {
@@ -163,7 +164,7 @@ def _dissect_tshark_pdml(raw_pkt, keylog_path=None, context_pkts=None):
             cmd.extend(['-o', f'tls.keylog_file:{keylog_path}'])
         if target_num > 1:
             cmd.extend(['-Y', f'frame.number == {target_num}'])
-        res = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=20)
+        res = run_tshark(cmd, capture_output=True, text=True, errors='replace', timeout=20)
         if res.returncode != 0 or not res.stdout.strip():
             return None
         root = ET.fromstring(res.stdout)

@@ -8,9 +8,10 @@
 - Pluggable Storage Backends (SQLite / ClickHouse HTTP / PostgreSQL)
 - Linux eBPF / TLS uprobe capability probe & line parser
 """
-import base64
 import json
+import time
 
+from conftest import oidc_jwks, sign_oidc_token
 from netmon import (baseline, cases, ebpf_probe, fleet, ingest, oidc, rule_import, storage_backends, web)
 
 
@@ -107,21 +108,30 @@ def test_oidc_pkce_flow(monkeypatch):
     disc = {
         'authorization_endpoint': 'https://idp.example/authorize',
         'token_endpoint': 'https://idp.example/token',
+        'jwks_uri': 'https://idp.example/jwks',
     }
-    url, state = client.start_login('https://netmon.local/auth/oidc/callback', next_path='/', fetcher=lambda u: disc)
+    jwks = oidc_jwks()
+
+    def fetch(url):
+        return jwks if url == disc['jwks_uri'] else disc
+
+    url, state = client.start_login('https://netmon.local/auth/oidc/callback', next_path='/', fetcher=fetch)
     assert 'code_challenge_method=S256' in url
+    nonce = client._pending[state]['nonce']
 
     claims = {
-        'iss': 'https://idp.example', 'aud': 'netmon-client',
+        'iss': 'https://idp.example', 'aud': 'netmon-client', 'sub': 'alice-subject',
         'preferred_username': 'alice', 'groups': ['soc-admins'],
+        'nonce': nonce, 'exp': int(time.time()) + 300,
     }
-    fake_jwt = 'eyJhbGciOiJSUzI1NiJ9.' + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=') + '.sig'
+    signed_jwt = sign_oidc_token(claims)
     info = client.complete_login(
         'auth-code-123', state,
-        fetcher=lambda u: disc,
-        token_exchanger=lambda ep, form: {'id_token': fake_jwt},
+        fetcher=fetch,
+        token_exchanger=lambda ep, form: {'id_token': signed_jwt},
     )
     assert info['user'] == 'alice'
+    assert info['subject'] == 'alice-subject'
     assert info['role'] == 'admin'
 
 

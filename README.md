@@ -7,7 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/z0uz/wirepulse/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/z0uz/wirepulse/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/release-v4.0.0-ef4444?style=for-the-badge)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-201%20passing-10b981?style=for-the-badge)](#development)
+[![Tests](https://img.shields.io/badge/tests-216%20passing-10b981?style=for-the-badge)](#development)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/license-MIT-00d4ff?style=for-the-badge)](LICENSE)
 
@@ -57,7 +57,7 @@ Virtualized **3-pane workbench** (Packet Grid + PDML/Scapy Protocol Tree + byte-
 <td width="33%" valign="top">
 
 ### 🛡 Full NDR &amp; Fleet Ops
-**20 MITRE ATT&CK rules**, Abuse.ch / CISA KEV / Spamhaus feeds, dry-run/live `iptables`/`nftables` containment, **SHA-256 hash-chained audit log**, Incident **Case Locker + STIX 2.1**, Sigma/Suricata importer, **Fleet hub**, ClickHouse/DuckDB &amp; Linux eBPF.
+**20 MITRE ATT&CK rules**, Abuse.ch threat feeds + Spamhaus DROP blocklist, dry-run/live `iptables`/`nftables` containment, **SHA-256 hash-chained audit log**, Incident **Case Locker + STIX 2.1**, Sigma/Suricata importer, **Fleet hub**, optional ClickHouse/DuckDB export, and a Linux eBPF capability probe.
 
 </td>
 </tr>
@@ -115,7 +115,7 @@ NETMON_PASSWORD=change-me NETMON_INTERFACE=eth0 docker compose up -d --build
 docker run --rm -v "$PWD":/cap wirepulse --pcap /cap/capture.pcap -o /cap/report.txt
 ```
 
-> **Optional native engines:** `sudo apt install tshark tcpdump` unlocks full `tshark -T pdml` / `-V` dissection, `tshark -Y` display filters, TLS `SSLKEYLOGFILE` decryption, and wire-speed `dumpcap` ring-buffer capture. Without `tshark`, WirePulse seamlessly falls back to Scapy + its built-in Python display filter engine.
+> **Optional native engines:** `sudo apt install tshark tcpdump` unlocks full `tshark -T pdml` / `-V` dissection, `tshark -Y` display filters, and TLS `SSLKEYLOGFILE` decryption. Without `tshark`, WirePulse seamlessly falls back to Scapy + its built-in Python display filter engine. Live capture currently uses Scapy; dumpcap availability is detected and its ring-buffer command builder is included, but it is not yet the default live capture backend.
 
 </details>
 
@@ -132,10 +132,10 @@ Security teams usually juggle **Wireshark** (manual desktop PCAP inspection) alo
 | **TLS `SSLKEYLOGFILE` decryption + TCP Expert + Export HTTP Objects** | ✅ Browser UI + API | ✅ Desktop GUI | Partial |
 | **Multi-provider AI Analyst (Ollama · Groq · Gemini · ChatGPT · DeepSeek · Custom)** | ✅ UI switcher + Right-click packet AI | ❌ | ❌ |
 | **20 MITRE ATT&CK rules + Behavioral Baselines + Sigma/Suricata Import** | ✅ Built-in YAML + Live Editor | Display filters only | ✅ Native |
-| **Live Threat Intel (Abuse.ch / CISA KEV / Spamhaus) + Active Containment** | ✅ `iptables`/`nftables`/Webhook + dry-run | ❌ | External scripts |
+| **Threat Intel (Abuse.ch + Spamhaus DROP) + Active Containment** | ✅ `iptables`/`nftables`/Webhook + dry-run | ❌ | External scripts |
 | **Redacted Credential &amp; Secret Hygiene Audit (A+–F Grade)** | ✅ Never stores/shows raw secrets | Shows raw payloads | Custom scripts |
 | **Incident Case Locker + 1-Click STIX 2.1 + SHA-256 Audit Chain** | ✅ Built-in | ❌ | Requires TheHive/MISP |
-| **Multi-Sensor Fleet Hub + ClickHouse/DuckDB + Linux eBPF Readiness** | ✅ Built-in | ❌ | Enterprise / custom |
+| **Multi-Sensor Fleet Hub + Telemetry Export Adapters + eBPF Capability Probe** | ✅ Built-in | ❌ | Enterprise / custom |
 | **Setup time** | **30 seconds** | Desktop app | Hours / multi-node |
 
 ---
@@ -206,12 +206,12 @@ Switch AI providers live inside the **AI Analyst** page — no restarts required
 
 ```mermaid
 flowchart LR
-    NIC["NIC / dumpcap Ring Buffer / PCAP Replay / Zeek &amp; EVE"] --> CAP["Capture + TCP Reassembly<br/>JA3 · JA4 · HASSH · DHCP · HTTP/2 · OS"]
+    NIC["NIC (Scapy) / PCAP Replay / Zeek &amp; EVE"] --> CAP["Capture + TCP Reassembly<br/>JA3 · JA4 · HASSH · DHCP · HTTP/2 · OS"]
     PCAP["Uploaded .pcap / .pcapng"] --> WB["Isolated PCAP Workbench<br/>O(1) Indexed Reader"]
 
     CAP --> DET["Detection Engine<br/>20 MITRE Rules · Baselines · Threat Feeds"]
     CAP --> AUDIT["Redacted Secret Audit<br/>A+–F Hygiene Grade"]
-    CAP --> DB[("SQLite WAL / ClickHouse / DuckDB<br/>Alerts · Cases · SHA-256 Audit Chain")]
+    CAP --> DB[("SQLite WAL (+ optional ClickHouse / DuckDB / Postgres export)<br/>Alerts · Cases · SHA-256 Audit Chain")]
 
     DET --> ALR["Alert Manager &amp; Case Locker<br/>Grouping · STIX 2.1 · Active Response"]
     ALR --> NOTIF["Slack · Discord · Telegram<br/>ntfy · Email · Webhooks"]
@@ -242,13 +242,13 @@ flowchart LR
 - **Export HTTP Objects + SHA-256**, **Protocol Hierarchy**, **Multi-Filter IO Graphs**, and **Sequence Flow Diagrams** — all redaction-aware.
 
 ### 3. Enterprise NDR Platform (v4.0.0)
-- **Live Threat Intelligence (`netmon/threat_feeds.py`)**: Abuse.ch Feodo Tracker, URLhaus, ThreatFox, CISA KEV, and Spamhaus DROP with scheduled refresh and instant IOC matching.
-- **Active Response &amp; Containment (`netmon/respond.py`)**: block/unblock hostile IPs via `iptables`, `nftables`, or webhook with TTL expiration, RFC1918/loopback safety guards, and dry-run (`record`) mode by default.
+- **Live Threat Intelligence (`netmon/threat_feeds.py`)**: Abuse.ch Feodo Tracker, URLhaus, and SSLBL JA3 feeds with optional background refresh (`NETMON_THREAT_FEEDS=1`) and instant IOC matching. Spamhaus DROP and additional blocklists are supported through `--update-intel` / `netmon/enrich.py`.
+- **Active Response &amp; Containment (`netmon/respond.py`)**: block/unblock hostile IPs via `iptables`/`ip6tables`, `nftables` (INPUT + FORWARD chains), or webhook with TTL expiration, RFC1918/loopback/own-IP/gateway guards, idempotent rules, verified unblock, and dry-run (`record`) mode by default.
 - **Tamper-Evident Audit Log (`netmon/audit_log.py`)**: append-only SHA-256 hash-chained audit trail with live cryptographic verification.
 - **Incident Case Management &amp; STIX 2.1 (`netmon/cases.py`)**: structured cases (`open` / `investigating` / `resolved` / `closed`), analyst notes, IOC tracking, and 1-click **STIX 2.1 JSON** bundle export.
 - **Zeek / Suricata EVE Ingestion &amp; Rule Importer (`netmon/ingest.py`, `netmon/rule_import.py`)**: ingest Zeek JSON and Suricata EVE logs via API, and import community **Sigma YAML** or **Suricata `.rules`** directly into WirePulse's detection engine.
 - **Fingerprinting &amp; Behavioral Baselines (`netmon/fingerprint.py`, `netmon/baseline.py`)**: JA3/JA4, HASSH (SSH), DHCP Option 55, HTTP/2 SETTINGS, and passive TCP OS fingerprinting (`NETMON-019`), plus per-host behavioral anomaly detection (`NETMON-020`).
-- **Multi-Sensor Fleet, Pluggable Storage, eBPF &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`), plug in ClickHouse/DuckDB (`netmon/storage_backends.py`), inspect Linux eBPF/BTF socket telemetry readiness (`netmon/ebpf_probe.py`), authenticate via OIDC SSO (`netmon/oidc.py`), or run a public read-only sandbox with `--demo`.
+- **Multi-Sensor Fleet, Telemetry Export, eBPF Probe &amp; OIDC SSO**: register distributed edge sensors with HMAC-authenticated heartbeats (`netmon/fleet.py`); optionally mirror queued alerts/DNS/HTTP to ClickHouse HTTP, DuckDB (when the `duckdb` package is installed), or PostgreSQL (`netmon/storage_backends.py`); inspect Linux eBPF/BTF capability readiness and generate a bpftrace TLS uprobe script (`netmon/ebpf_probe.py`, manual execution); authenticate via OIDC SSO with JWKS signature verification and strict nonce/exp/issuer/audience checks (`netmon/oidc.py`); or run a public read-only sandbox with `--demo` (bundled capture only).
 
 ---
 
@@ -332,7 +332,9 @@ Every setting can come from environment variables or a YAML/JSON file (`--config
 |---|---|
 | `NETMON_HOST`, `NETMON_PORT` | Bind address (`127.0.0.1`) and port (`9000`). |
 | `NETMON_USER`, `NETMON_PASSWORD`, `NETMON_PASSWORD_HASH` | Dashboard login (prefer PBKDF2 hash). |
-| `NETMON_DEMO_MODE=1` | Enforce read-only public demo sandbox. |
+| `NETMON_DEMO_MODE=1` | Enforce read-only public demo sandbox (raw packet/stream/tree/payload endpoints restricted). |
+| `NETMON_THREAT_FEEDS=1` | Enable periodic Abuse.ch threat-feed refresh in the background. |
+| `NETMON_STORAGE_BACKEND=sqlite\|clickhouse\|duckdb\|postgres` | Optional external telemetry mirror for queued alerts/DNS/HTTP. |
 | `NETMON_DATA_DIR` | Data folder (`~/.local/share/netmon`): DB, reports, custom rules, keys. |
 | `NETMON_TLS_KEYLOG_FILE` | Path to an `SSLKEYLOGFILE` for `tshark` TLS decryption. |
 | `NETMON_LLM_PROVIDER`, `_MODEL`, `_BASE_URL`, `_API_KEY`, `_MAX_TOKENS` | AI provider settings (also configurable live in the UI). |
@@ -371,14 +373,14 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9000/metrics
 
 | Group | Endpoints |
 |---|---|
-| **Workbench &amp; Inspection** | `GET /api/packets/search`, `GET /api/packet/<id>`, `GET /api/packet/<id>/tree`, `GET /api/packet/<id>/decode`, `GET /api/stream`, `GET /api/filter/fields`, `POST /api/filter/validate`, `GET /api/coloring-rules` |
+| **Workbench &amp; Inspection** | `GET /api/packets/search`, `GET /api/packet/<id>`, `GET /api/packet/<id>/tree`, `GET /api/packet/<id>/decode`, `GET /api/stream`, `GET /api/filter/fields`, `GET /api/filter/validate`, `GET /api/coloring-rules` |
 | **Diagnostics &amp; TLS** | `GET/POST/DELETE /api/tls/keylog`, `GET /api/diagnostics/expert`, `GET /api/diagnostics/objects`, `GET /api/diagnostics/objects/<id>/download`, `GET /api/diagnostics/hierarchy`, `GET /api/diagnostics/io-graph`, `GET /api/diagnostics/flow-diagram` |
 | **Interactive PCAP Workbench** | `GET /api/workbench/sessions`, `POST /api/workbench/open`, `GET /api/workbench/<sid>/packets`, `GET /api/workbench/<sid>/packet/<pid>/tree`, `GET /api/workbench/<sid>/expert`, `DELETE /api/workbench/<sid>` |
 | **AI &amp; Topology** | `GET /api/ai/status`, `POST /api/ai/config`, `POST /api/ai/toggle`, `POST /api/ai/filter`, `POST /api/ai/explain-packet`, `POST /api/chat`, `GET /api/topology` |
 | **Detections &amp; Rules** | `GET /api/alerts`, `GET/PATCH /api/alerts/<uid>`, `POST /api/alerts/<uid>/suppress`, `GET/POST /api/suppressions`, `GET/POST /api/rules`, `POST /api/rules/reload`, `POST /api/rules/validate`, `POST /api/rules/import` |
-| **Cases &amp; STIX 2.1** | `GET/POST /api/cases`, `GET/PATCH /api/cases/<id>`, `POST /api/cases/<id>/notes`, `GET /api/cases/<id>/export?format=stix` |
+| **Cases &amp; STIX 2.1** | `GET/POST /api/cases`, `GET/PATCH /api/cases/<id>` (add notes via `note`), `GET /api/cases/<id>/export?format=stix` |
 | **Intel, Response &amp; Audit** | `GET /api/threat-intel/status`, `POST /api/threat-intel/refresh`, `GET /api/respond/blocks`, `POST /api/respond/block`, `DELETE /api/respond/block/<ip>`, `GET /api/audit-log`, `GET /api/audit-log/verify` |
-| **Ingestion &amp; Baselines** | `POST /api/ingest/zeek`, `POST /api/ingest/eve`, `GET /api/baselines` |
+| **Ingestion &amp; Baselines** | `POST /api/ingest/eve`, `POST /api/ingest/zeek` (alias), `GET /api/baselines` |
 | **Fleet, Storage &amp; eBPF** | `GET /api/fleet/sensors`, `POST /api/fleet/register`, `POST /api/fleet/heartbeat`, `DELETE /api/fleet/sensors/<id>`, `GET /api/storage/status`, `GET /api/ebpf/status` |
 | **Operations &amp; Telemetry** | `GET /healthz`, `GET /metrics`, `GET /api/full-stats`, `GET /api/events`, `GET /api/capture/status`, `POST /api/capture/pause`, `POST /api/capture/resume`, `GET/POST /api/tokens`, `GET /api/history`, `GET /api/incident`, `GET /auth/oidc/login` |
 
@@ -393,7 +395,7 @@ Full OpenAPI 3.0 spec: **[docs/API.md](docs/API.md)** · **[docs/openapi.yaml](d
 - **Localhost-first**: binds `127.0.0.1` by default; non-loopback binds automatically enforce authentication.
 - **Hardened auth**: PBKDF2/scrypt password hashes, HMAC-signed `HttpOnly`/`SameSite=Lax` cookies, CSRF protection, per-IP login lockout (`429` + `Retry-After`), SHA-256-hashed `admin`/`viewer` API tokens, OIDC SSO, and strict CSP/security headers.
 - **Redaction by design**: credential-bearing payloads are masked across live rows, PCAP Workbench, protocol trees, Hex dumps, Follow Stream, exported HTTP objects, incident reports, and LLM prompts.
-- **In-memory AI keys, viewer isolation &amp; `--demo` guard**: UI-entered AI keys stay strictly in server RAM; `--demo` mode blocks all mutating APIs AND raw PCAP/evidence/process/keylog downloads with `403`; `viewer` tokens are blocked from raw capture &amp; evidence exports (admin-only).
+- **In-memory AI keys, viewer isolation &amp; `--demo` guard**: UI-entered AI keys stay strictly in server RAM; `--demo` mode blocks all mutating APIs AND raw PCAP/evidence/process/keylog/packet-detail/decode/tree/stream/search endpoints with `403`; `viewer` tokens are blocked from raw capture, payloads, streams, trees, and evidence exports (admin-only). `--demo` only replays the bundled `samples/demo.pcap`.
 
 See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible disclosure policy.
 
@@ -405,7 +407,7 @@ See **[SECURITY.md](SECURITY.md)** for the full threat model and responsible dis
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest -q                                                          # 201 tests
+python3 -m pytest -q                                                          # 216 tests
 ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
 python3 scripts/smoke_test.py                                                 # full CLI + replay + API + SSE smoke test
 ```
@@ -422,7 +424,7 @@ netmon/
   display_filter.py          Wireshark display filters (tshark -Y + cached Python engine + autocomplete)
   diagnostics.py             TCP Expert Info, RTT, Export Objects, Protocol Hierarchy, IO Graph, Flow Diagram
   workbench.py               isolated Interactive PCAP Workbench, AI filter/explainer, topology graph
-  ring_capture.py            O(1) IndexedPcapReader, rotating IndexedPcapRing, optional dumpcap runner
+  ring_capture.py            O(1) IndexedPcapReader, rotating IndexedPcapRing, dumpcap command-builder probe
   streams.py                 live TCP reassembly for HTTP, TLS ClientHello (JA3/JA4)
   secrets_audit.py           redacted credential & encryption hygiene audit
   detections.py              behavioral detectors + rule evaluation + allowlist checks
@@ -430,7 +432,7 @@ netmon/
   rulepacks/builtin.yml      20 built-in MITRE ATT&CK rules (NETMON-001..020)
   alerts.py                  alert lifecycle, notes, grouping, suppressions
   cases.py                   incident case management, IOC tracking & STIX 2.1 export
-  threat_feeds.py            Abuse.ch, CISA KEV & Spamhaus threat intelligence feeds
+  threat_feeds.py            Abuse.ch Feodo/URLhaus/SSLBL IOC feeds (Spamhaus DROP via enrich.py)
   fingerprint.py             HASSH, DHCP Option 55, HTTP/2 & passive TCP OS fingerprinting
   baseline.py                per-host behavioral profiling & anomaly detection
   respond.py                 active IP containment (iptables/nftables/webhook + dry-run)
@@ -438,14 +440,14 @@ netmon/
   ingest.py                  Zeek JSON & Suricata EVE log ingestion
   rule_import.py             Sigma YAML & Suricata .rules importer
   fleet.py                   multi-sensor fleet registration & heartbeat aggregation
-  storage_backends.py        pluggable SQLite / ClickHouse / DuckDB storage adapters
-  ebpf_probe.py              optional Linux eBPF / BTF socket telemetry probe
+  storage_backends.py        optional ClickHouse / DuckDB / PostgreSQL telemetry export adapters
+  ebpf_probe.py              Linux eBPF / BTF capability probe + bpftrace script generator
   oidc.py                    OIDC SSO authentication helper
   llm.py / ai.py             multi-provider LLM client, runtime presets & AI analyst
   web.py                     Flask console, REST API, SSE, auth, diagnostics & workbench routes
   store.py                   SQLite WAL history, alerts, suppressions, tokens, retention
   templates/                 Obsidian & Crimson zero-scroll SOC wallboard, login & packet pages
-tests/                       pytest suite (201 tests across Python 3.10–3.13)
+tests/                       pytest suite (216 tests across Python 3.10–3.13)
 scripts/smoke_test.py        end-to-end smoke test
 samples/demo.pcap            synthetic demo capture (safe, no real data)
 docs/                        banner, demo MP4/GIF, architecture, rules, API, OpenAPI, deployment, screenshots

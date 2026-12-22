@@ -13,6 +13,8 @@ import re
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 REDACTED_PAYLOAD_NOTICE = '[REDACTED: cleartext credential material withheld — see Secret Audit]'
+MAX_SECRET_SCAN_BYTES = 1024 * 1024  # scan at most 1 MB per packet in overlapping windows
+SECRET_SCAN_CHUNK = 64 * 1024
 
 # High-confidence secret token signatures (checked only on unencrypted payloads)
 SECRET_PATTERNS = [
@@ -408,82 +410,88 @@ def scan_packet_for_leaks(packet_info, raw_payload=None):
             except Exception:
                 pass
 
-    # Prepare textual payload if available (and textual enough to avoid binary noise)
-    text = None
+    # Scan textual payloads in overlapping windows (not just the first 4 KB), with a
+    # bounded total budget so huge captures cannot stall the capture thread.
+    texts = []
     if raw_payload:
         sample = raw_payload[:2048]
         printable = sum(1 for b in sample if 32 <= b < 127 or b in (9, 10, 13))
         if sample and (printable / len(sample)) >= 0.65:
-            text = raw_payload[:4096].decode('utf-8', errors='ignore')
+            limit = min(len(raw_payload), MAX_SECRET_SCAN_BYTES)
+            step = SECRET_SCAN_CHUNK
+            overlap = 1024
+            for start in range(0, limit, step):
+                end = min(len(raw_payload), start + step + overlap)
+                texts.append(raw_payload[start:end].decode('utf-8', errors='ignore'))
     elif packet_info.get('payload'):
-        text = packet_info['payload']
+        texts.append(str(packet_info['payload']))
 
-    if not text:
-        return findings
+    for text in texts:
+        if not text:
+            continue
+        # Raw HTTP header block / request line without parsed http_info (e.g. a split or duplicate
+        # TCP segment) still carries credentials that must be detected and withheld.
+        if http_info is None:
+            raw_host_match = _RAW_HTTP_HOST_RE.search(text)
+            raw_host = raw_host_match.group(1) if raw_host_match else ''
+            for m in _RAW_HTTP_HEADER_RE.finditer(text):
+                finding = _header_finding(packet_info, m.group(1), m.group(2).strip(), host=raw_host)
+                if finding:
+                    add(finding)
+            req = _RAW_HTTP_REQUEST_RE.search(text)
+            if req and '?' in req.group(1):
+                try:
+                    for param, val in parse_qsl(urlsplit(req.group(1)).query, keep_blank_values=False):
+                        if SENSITIVE_FIELD_RE.match(param) and val:
+                            add(_make_finding(
+                                packet_info,
+                                'Sensitive Parameter in Cleartext URL',
+                                'high',
+                                f'Query param: {param}',
+                                f'?{param}=[REDACTED]',
+                                'Never pass secrets in URLs; use HTTPS and send credentials in encrypted request bodies/headers.',
+                                host=raw_host,
+                            ))
+                except Exception:
+                    pass
 
-    # Raw HTTP header block / request line without parsed http_info (e.g. a split or duplicate
-    # TCP segment) still carries credentials that must be detected and withheld.
-    if http_info is None:
-        raw_host_match = _RAW_HTTP_HOST_RE.search(text)
-        raw_host = raw_host_match.group(1) if raw_host_match else ''
-        for m in _RAW_HTTP_HEADER_RE.finditer(text):
-            finding = _header_finding(packet_info, m.group(1), m.group(2).strip(), host=raw_host)
-            if finding:
-                add(finding)
-        req = _RAW_HTTP_REQUEST_RE.search(text)
-        if req and '?' in req.group(1):
-            try:
-                for param, val in parse_qsl(urlsplit(req.group(1)).query, keep_blank_values=False):
-                    if SENSITIVE_FIELD_RE.match(param) and val:
-                        add(_make_finding(
-                            packet_info,
-                            'Sensitive Parameter in Cleartext URL',
-                            'high',
-                            f'Query param: {param}',
-                            f'?{param}=[REDACTED]',
-                            'Never pass secrets in URLs; use HTTPS and send credentials in encrypted request bodies/headers.',
-                            host=raw_host,
-                        ))
-            except Exception:
-                pass
+        # Check cleartext legacy protocol auth commands
+        if dport in CLEARTEXT_PROTO_AUTH:
+            rx, label, remediation = CLEARTEXT_PROTO_AUTH[dport]
+            if rx.search(text):
+                add(_make_finding(
+                    packet_info,
+                    label,
+                    'high',
+                    f'TCP Port {dport}',
+                    f'{label} detected ([REDACTED])',
+                    remediation,
+                ))
 
-    # Check cleartext legacy protocol auth commands
-    if dport in CLEARTEXT_PROTO_AUTH:
-        rx, label, remediation = CLEARTEXT_PROTO_AUTH[dport]
-        if rx.search(text):
+        # Check high-confidence secret token signatures
+        for kind, severity, rx, remediation in SECRET_PATTERNS:
+            m = rx.search(text)
+            if m:
+                add(_make_finding(
+                    packet_info,
+                    kind,
+                    severity,
+                    'Cleartext Payload',
+                    f'Matched {kind} ([REDACTED, {len(m.group(0))} chars])',
+                    remediation,
+                ))
+
+        # Check form/JSON password or secret fields in body (skip HTTP header block to avoid duplicates)
+        body_text = text.split('\r\n\r\n', 1)[1] if '\r\n\r\n' in text else text
+        for m in BODY_KV_RE.finditer(body_text):
+            key = m.group('jkey')
             add(_make_finding(
                 packet_info,
-                label,
+                'Cleartext Secret/Password Field',
                 'high',
-                f'TCP Port {dport}',
-                f'{label} detected ([REDACTED])',
-                remediation,
+                f'Payload field: {key}',
+                f'{key}=[REDACTED]',
+                'Encrypt traffic with HTTPS/TLS and rotate any credentials transmitted in cleartext.',
             ))
-
-    # Check high-confidence secret token signatures
-    for kind, severity, rx, remediation in SECRET_PATTERNS:
-        m = rx.search(text)
-        if m:
-            add(_make_finding(
-                packet_info,
-                kind,
-                severity,
-                'Cleartext Payload',
-                f'Matched {kind} ([REDACTED, {len(m.group(0))} chars])',
-                remediation,
-            ))
-
-    # Check form/JSON password or secret fields in body (skip HTTP header block to avoid duplicates)
-    body_text = text.split('\r\n\r\n', 1)[1] if '\r\n\r\n' in text else text
-    for m in BODY_KV_RE.finditer(body_text):
-        key = m.group('jkey')
-        add(_make_finding(
-            packet_info,
-            'Cleartext Secret/Password Field',
-            'high',
-            f'Payload field: {key}',
-            f'{key}=[REDACTED]',
-            'Encrypt traffic with HTTPS/TLS and rotate any credentials transmitted in cleartext.',
-        ))
 
     return findings

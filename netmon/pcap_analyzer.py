@@ -38,6 +38,11 @@ try:
     from netmon import enrich
 except ImportError:  # running the file on its own outside the package
     enrich = None
+try:
+    from netmon.tshark_limit import TSHARK_SEM
+except ImportError:  # standalone pcap_analyzer.py execution
+    import threading
+    TSHARK_SEM = threading.BoundedSemaphore(4)
 from scapy.layers.inet6 import IPv6  # noqa: E402
 
 try:
@@ -253,6 +258,36 @@ def dechunk(data, pos):
 MAX_DECOMP_BYTES = 10 * 1024 * 1024  # 10 MB output cap against decompression bombs
 
 
+def _brotli_decompress_bounded(body, limit=MAX_DECOMP_BYTES):
+    """Stream-decompress brotli with an output cap (never fully inflate a bomb first)."""
+    if not brotli:
+        return None, 'decoder unavailable'
+    if len(body) > limit:
+        return None, 'input limit exceeded'
+    decompressor_cls = getattr(brotli, 'Decompressor', None)
+    if decompressor_cls is None:
+        # No streaming API available: fail closed rather than unbounded brotli.decompress().
+        return None, 'streaming decoder unavailable'
+    try:
+        dec = decompressor_cls()
+        if hasattr(dec, 'process'):
+            step_fn = dec.process
+        elif hasattr(dec, 'decompress'):
+            step_fn = dec.decompress
+        else:
+            return None, 'streaming decoder unavailable'
+        out = bytearray()
+        for pos in range(0, len(body), 65536):
+            piece = step_fn(body[pos:pos + 65536])
+            if piece:
+                out.extend(piece)
+                if len(out) > limit:
+                    return None, 'decompression limit exceeded'
+        return bytes(out), None
+    except Exception as exc:
+        return None, f'decode failed: {exc}'
+
+
 def decode_body(body, encoding):
     enc = (encoding or '').lower().strip()
     if not body or not enc or enc == 'identity':
@@ -275,11 +310,9 @@ def decode_body(body, encoding):
                 return body, 'deflate (decompression limit exceeded)'
             return out, 'deflate'
         if enc == 'br' and brotli:
-            if len(body) > MAX_DECOMP_BYTES:
-                return body, 'br (input limit exceeded)'
-            out = brotli.decompress(body)
-            if len(out) > MAX_DECOMP_BYTES:
-                return body, 'br (decompression limit exceeded)'
+            out, note = _brotli_decompress_bounded(body, MAX_DECOMP_BYTES)
+            if note:
+                return body, f'br ({note})'
             return out, 'br'
     except Exception as e:
         return body, f'{enc} (decode failed: {e})'
@@ -1156,8 +1189,9 @@ class PcapAnalyzer:
             self.w('tshark not installed - install wireshark/tshark for these statistics and a richer packet decode.')
             return
         try:
-            res = subprocess.run([self.tshark, '-n', '-r', self.path, '-q', '-z', 'io,phs', '-z', 'expert'],
-                                 capture_output=True, text=True, timeout=600)
+            with TSHARK_SEM:
+                res = subprocess.run([self.tshark, '-n', '-r', self.path, '-q', '-z', 'io,phs', '-z', 'expert'],
+                                     capture_output=True, text=True, timeout=600)
             self.w(res.stdout.rstrip() or res.stderr.rstrip())
         except Exception as e:
             self.w(f'tshark failed: {e}')
@@ -1262,15 +1296,16 @@ class PcapAnalyzer:
             if self.max_packets:
                 cmd += ['-c', str(self.max_packets)]
             try:
-                with tempfile.TemporaryFile(mode='w+', encoding='utf-8', errors='replace') as errf:
-                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, errors='replace')
-                    for line in proc.stdout:
-                        self.out.write(line)
-                    proc.wait()
-                    if proc.returncode == 0:
-                        return
-                    errf.seek(0)
-                    self.w(f'[tshark exited with {proc.returncode}: {errf.read().strip()} - falling back to scapy]')
+                with TSHARK_SEM:
+                    with tempfile.TemporaryFile(mode='w+', encoding='utf-8', errors='replace') as errf:
+                        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True, errors='replace')
+                        for line in proc.stdout:
+                            self.out.write(line)
+                        proc.wait()
+                        if proc.returncode == 0:
+                            return
+                        errf.seek(0)
+                        self.w(f'[tshark exited with {proc.returncode}: {errf.read().strip()} - falling back to scapy]')
             except Exception as e:
                 self.w(f'[tshark failed: {e} - falling back to scapy]')
         self.w('Decoder: scapy')

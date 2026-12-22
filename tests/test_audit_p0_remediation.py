@@ -1,20 +1,25 @@
 """Security regression tests for all P0 findings in docs/AUDIT.md."""
-import base64
-import json
 import time
 import zlib
 
 import pytest
 
+from conftest import oidc_jwks, sign_oidc_token
 from netmon import audit_log, auth, flight_recorder, oidc, pcap_analyzer, respond, web
 from scapy.all import IP, TCP, Ether
 from netmon.state import monitor_data
 
 
-def _fake_jwt(claims):
-    hdr = base64.urlsafe_b64encode(b'{"alg":"RS256","typ":"JWT"}').rstrip(b'=').decode()
-    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b'=').decode()
-    return f'{hdr}.{body}.fakesig'
+def _oidc_doc():
+    return {
+        'authorization_endpoint': 'https://idp.example.com/auth',
+        'token_endpoint': 'https://idp.example.com/token',
+        'jwks_uri': 'https://idp.example.com/jwks',
+    }
+
+
+def _oidc_fetcher(doc, jwks):
+    return lambda url: jwks if url == doc['jwks_uri'] else doc
 
 
 def test_p0_oidc_fail_closed_claims_and_https(monkeypatch):
@@ -27,29 +32,58 @@ def test_p0_oidc_fail_closed_claims_and_https(monkeypatch):
     # Valid HTTPS issuer, no admin group set -> must fail closed to 'viewer' (NEVER 'admin')
     monkeypatch.setenv('NETMON_OIDC_ISSUER', 'https://idp.example.com')
     monkeypatch.delenv('NETMON_OIDC_ADMIN_GROUP', raising=False)
-    doc = {
-        'authorization_endpoint': 'https://idp.example.com/auth',
-        'token_endpoint': 'https://idp.example.com/token',
-    }
-    url, state = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=lambda u: doc)
+    doc = _oidc_doc()
+    jwks = oidc_jwks()
+    fetch = _oidc_fetcher(doc, jwks)
+    url, state = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=fetch)
     assert 'nonce=' in url
     nonce = c._pending[state]['nonce']
-    valid_tok = _fake_jwt({
+    valid_tok = sign_oidc_token({
         'iss': 'https://idp.example.com', 'aud': 'wirepulse-client',
         'sub': 'u1', 'email': 'alice@example.com', 'nonce': nonce,
         'exp': int(time.time()) + 300, 'groups': ['admins'],
     })
-    res = c.complete_login('code1', state, fetcher=lambda u: doc, token_exchanger=lambda ep, f: {'id_token': valid_tok})
+    res = c.complete_login('code1', state, fetcher=fetch, token_exchanger=lambda ep, f: {'id_token': valid_tok})
     assert res['role'] == 'viewer'
+    assert res['subject'] == 'u1'
+
+    # Forged signature must be rejected
+    _, state_bad = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=fetch)
+    nonce_bad = c._pending[state_bad]['nonce']
+    good = sign_oidc_token({
+        'iss': 'https://idp.example.com', 'aud': 'wirepulse-client', 'sub': 'u1',
+        'nonce': nonce_bad, 'exp': int(time.time()) + 300,
+    })
+    forged = good.rsplit('.', 1)[0] + '.fakesig'
+    with pytest.raises(ValueError, match='signature'):
+        c.complete_login('code-forged', state_bad, fetcher=fetch,
+                         token_exchanger=lambda ep, f: {'id_token': forged})
 
     # Expired token must be rejected
-    _, state2 = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=lambda u: doc)
-    exp_tok = _fake_jwt({
+    _, state2 = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=fetch)
+    nonce2 = c._pending[state2]['nonce']
+    exp_tok = sign_oidc_token({
         'iss': 'https://idp.example.com', 'aud': 'wirepulse-client',
-        'sub': 'u1', 'exp': int(time.time()) - 300,
+        'sub': 'u1', 'nonce': nonce2, 'exp': int(time.time()) - 300,
     })
     with pytest.raises(ValueError, match='expired'):
-        c.complete_login('code2', state2, fetcher=lambda u: doc, token_exchanger=lambda ep, f: {'id_token': exp_tok})
+        c.complete_login('code2', state2, fetcher=fetch, token_exchanger=lambda ep, f: {'id_token': exp_tok})
+
+    # Missing nonce and missing exp must both fail closed (not skip validation)
+    _, state3 = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=fetch)
+    no_nonce = sign_oidc_token({
+        'iss': 'https://idp.example.com', 'aud': 'wirepulse-client', 'sub': 'u1',
+        'exp': int(time.time()) + 300,
+    })
+    with pytest.raises(ValueError, match='nonce'):
+        c.complete_login('code3', state3, fetcher=fetch, token_exchanger=lambda ep, f: {'id_token': no_nonce})
+    _, state4 = c.start_login('https://app.example.com/auth/oidc/callback', fetcher=fetch)
+    nonce4 = c._pending[state4]['nonce']
+    no_exp = sign_oidc_token({
+        'iss': 'https://idp.example.com', 'aud': 'wirepulse-client', 'sub': 'u1', 'nonce': nonce4,
+    })
+    with pytest.raises(ValueError, match='exp'):
+        c.complete_login('code4', state4, fetcher=fetch, token_exchanger=lambda ep, f: {'id_token': no_exp})
 
 
 def test_p0_demo_mode_and_viewer_block_raw_pcap_and_evidence(monkeypatch):
@@ -57,23 +91,30 @@ def test_p0_demo_mode_and_viewer_block_raw_pcap_and_evidence(monkeypatch):
     monkeypatch.setenv('NETMON_DEMO_MODE', '1')
     web.app.config['TESTING'] = True
     client = web.app.test_client()
-    for path in (
+    raw_paths = (
         '/api/export.pcap',
         '/api/processes',
         '/api/tls/keylog',
         '/api/recorder/snapshots/test.pcap/download',
         '/api/diagnostics/objects/obj1/download',
-    ):
+        '/api/packet/2',
+        '/api/packet/2/decode',
+        '/api/packet/2/tree',
+        '/api/packets/search?filter=http',
+        '/api/stream?packet_id=5',
+        '/api/workbench/sessions',
+    )
+    for path in raw_paths:
         r = client.get(path, base_url='http://localhost')
         assert r.status_code == 403, f'{path} should be blocked in demo mode'
 
-    # 2. Viewer token also blocked from raw PCAP / processes / keylog / evidence download
+    # 2. Viewer token also blocked from raw PCAP / processes / keylog / evidence / packet payloads
     monkeypatch.delenv('NETMON_DEMO_MODE', raising=False)
     web.configure_auth('127.0.0.1', password='secret-admin-pw', no_auth=False)
     monkeypatch.setattr(auth, 'verify_api_token', lambda tok: {'id': 'v1', 'label': 'viewer', 'role': 'viewer'} if tok == 'viewer-tok' else None)
     hdrs = {'Authorization': 'Bearer viewer-tok'}
     assert client.get('/api/full-stats', base_url='http://localhost', headers=hdrs).status_code == 200
-    for path in ('/api/export.pcap', '/api/processes', '/api/tls/keylog', '/api/recorder/snapshots/x.pcap/download'):
+    for path in raw_paths:
         r = client.get(path, base_url='http://localhost', headers=hdrs)
         assert r.status_code == 403, f'{path} should be blocked for viewer role'
 
