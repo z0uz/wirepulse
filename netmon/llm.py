@@ -249,7 +249,8 @@ class LLMClient:
         choices = r.json().get('choices') or []
         if not choices:
             return ''
-        return (choices[0].get('message') or {}).get('content') or ''
+        msg = choices[0].get('message') or {}
+        return msg.get('content') or msg.get('reasoning_content') or msg.get('reasoning') or ''
 
     def _openai_stream(self, messages, temperature, max_tokens):
         r = requests.post(f'{self.base_url}/chat/completions', headers=self._openai_headers(), json={
@@ -257,6 +258,9 @@ class LLMClient:
             'max_tokens': max_tokens or self.max_tokens, 'stream': True,
         }, timeout=self.timeout, stream=True)
         self._check(r)
+        r.encoding = 'utf-8'
+        saw_content = False
+        reasoning_buf = []
         for line in r.iter_lines(decode_unicode=True):
             if not line:
                 continue
@@ -279,7 +283,14 @@ class LLMClient:
                 delta = choices[0].get('delta') or {}
                 text = delta.get('content')
                 if text:
+                    saw_content = True
                     yield text
+                elif not saw_content:
+                    r_chunk = delta.get('reasoning_content') or delta.get('reasoning')
+                    if r_chunk:
+                        reasoning_buf.append(r_chunk)
+        if not saw_content and reasoning_buf:
+            yield ''.join(reasoning_buf)
 
     # ------------------------------------------------------------------ message helpers
     @staticmethod

@@ -225,3 +225,33 @@ def test_demo_mode_read_only_guard(tmp_path, monkeypatch):
         resp = getattr(c, method)(path, base_url='http://localhost', json=payload)
         assert resp.status_code == 403
         assert 'demo' in resp.get_json().get('error', '').lower()
+
+
+def test_ai_provider_runtime_config_and_toggle(monkeypatch):
+    monkeypatch.delenv('NETMON_DEMO_MODE', raising=False)
+    web.configure_auth('127.0.0.1', password=None, no_auth=True)
+    web.app.config['TESTING'] = True
+    c = web.app.test_client()
+    # Configure Groq preset in memory
+    r = c.post('/api/ai/config', base_url='http://localhost', json={
+        'preset': 'groq', 'api_key': 'dummy-groq-key-000',
+    })
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d['preset'] == 'groq' and d['provider'] == 'openai'
+    assert 'api.groq.com' in d['base_url'] and d['has_key'] is True
+    assert 'dummy-groq-key-000' not in str(d)
+    # Switch to DeepSeek preset
+    r = c.post('/api/ai/config', base_url='http://localhost', json={
+        'preset': 'deepseek', 'api_key': 'dummy-deepseek-key-000',
+    })
+    assert r.status_code == 200 and r.get_json()['preset'] == 'deepseek'
+    assert 'api.deepseek.com' in r.get_json()['base_url']
+    # Clear key & switch back to Ollama
+    r = c.post('/api/ai/config', base_url='http://localhost', json={'preset': 'ollama', 'clear_key': True})
+    assert r.status_code == 200 and r.get_json()['has_key'] is False
+    # Toggle auto-AI pause/resume
+    r = c.post('/api/ai/toggle', base_url='http://localhost', json={'paused': True})
+    assert r.status_code == 200 and r.get_json()['paused'] is True
+    r = c.post('/api/ai/toggle', base_url='http://localhost', json={'paused': False})
+    assert r.status_code == 200 and r.get_json()['paused'] is False

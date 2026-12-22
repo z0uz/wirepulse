@@ -3279,10 +3279,57 @@
 
                 <!-- AI ANALYST VIEW -->
                 <section id="view-ai" class="view">
+                    <div class="card" style="margin-bottom:12px;">
+                        <div class="card-header">
+                            <div class="card-title">AI Provider &amp; External API Configuration</div>
+                            <span class="badge" id="aiKeyBadge" style="background:rgba(255,255,255,.04);color:var(--text-3);">in-memory only</span>
+                        </div>
+                        <div class="card-body">
+                            <div id="aiPresetBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="ollama" onclick="selectAIPreset('ollama')">Ollama (Local)</button>
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="groq" onclick="selectAIPreset('groq')">Groq</button>
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="gemini" onclick="selectAIPreset('gemini')">Gemini</button>
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="chatgpt" onclick="selectAIPreset('chatgpt')">ChatGPT (OpenAI)</button>
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="deepseek" onclick="selectAIPreset('deepseek')">DeepSeek</button>
+                                <button type="button" class="icon-btn ai-preset-btn" data-preset="custom" onclick="selectAIPreset('custom')">Custom External API</button>
+                            </div>
+                            <div style="display:grid;grid-template-columns:150px 1.2fr 1fr 1.2fr auto auto;gap:8px;align-items:end;">
+                                <div>
+                                    <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;margin-bottom:3px;">Protocol</div>
+                                    <select id="aiCfgProvider" style="width:100%;padding:6px 8px;background:var(--bg-0);border:1px solid var(--border);color:var(--text-1);border-radius:var(--radius-sm);font-size:12px;">
+                                        <option value="openai">OpenAI-compatible</option>
+                                        <option value="ollama">Ollama</option>
+                                        <option value="gemini">Google Gemini</option>
+                                        <option value="anthropic">Anthropic</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;margin-bottom:3px;">Base URL</div>
+                                    <input id="aiCfgBaseUrl" type="text" placeholder="https://api.groq.com/openai/v1" style="width:100%;padding:6px 8px;background:var(--bg-0);border:1px solid var(--border);color:var(--text-1);border-radius:var(--radius-sm);font-family:var(--font-mono);font-size:11.5px;">
+                                </div>
+                                <div>
+                                    <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;margin-bottom:3px;">Model</div>
+                                    <input id="aiCfgModel" list="aiModelList" type="text" placeholder="llama-3.3-70b-versatile" style="width:100%;padding:6px 8px;background:var(--bg-0);border:1px solid var(--border);color:var(--text-1);border-radius:var(--radius-sm);font-family:var(--font-mono);font-size:11.5px;">
+                                    <datalist id="aiModelList"></datalist>
+                                </div>
+                                <div>
+                                    <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;margin-bottom:3px;">API Key (kept in memory only)</div>
+                                    <input id="aiCfgApiKey" type="password" autocomplete="off" placeholder="sk-... / gsk_... / AIza..." style="width:100%;padding:6px 8px;background:var(--bg-0);border:1px solid var(--border);color:var(--text-1);border-radius:var(--radius-sm);font-family:var(--font-mono);font-size:11.5px;">
+                                </div>
+                                <button type="button" class="icon-btn primary" onclick="saveAIConfig()">Apply &amp; Connect</button>
+                                <button type="button" class="icon-btn" onclick="clearAIKey()" title="Remove stored in-memory API key">Clear Key</button>
+                            </div>
+                            <div id="aiCfgMsg" style="font-size:11px;color:var(--text-3);margin-top:6px;">Select a preset or enter any external OpenAI-compatible / Gemini / Anthropic API endpoint. Keys stay in server memory only and are never saved to disk.</div>
+                        </div>
+                    </div>
+
                     <div class="card">
                         <div class="card-header">
                             <div class="card-title">AI Analyst Chat</div>
-                            <span class="badge" id="aiProviderBadge">checking...</span>
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <button class="icon-btn" id="aiPauseBtn" onclick="toggleAutoAI()" title="Pause or resume automatic 30s background AI analysis">Pause Auto-AI</button>
+                                <span class="badge" id="aiProviderBadge">checking...</span>
+                            </div>
                         </div>
                         <div class="card-body">
                             <div id="aiStatusLine" style="color:var(--text-2);font-size:12px;margin-bottom:10px;">Provider status...</div>
@@ -6714,19 +6761,145 @@
         // ---- v3: AI analyst chat ----
         let chatHistory = [];
         let chatBusy = false;
+        let aiPresetsCache = {
+            ollama:   { provider: 'ollama', base_url: 'http://localhost:11434', model: 'qwen2.5-coder:3b', needs_key: false },
+            groq:     { provider: 'openai', base_url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', needs_key: true },
+            gemini:   { provider: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.0-flash', needs_key: true },
+            chatgpt:  { provider: 'openai', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needs_key: true },
+            deepseek: { provider: 'openai', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat', needs_key: true },
+            custom:   { provider: 'openai', base_url: '', model: '', needs_key: false }
+        };
+        let activeAIPreset = 'ollama';
+
+        function highlightAIPreset(presetKey) {
+            activeAIPreset = presetKey || 'custom';
+            document.querySelectorAll('.ai-preset-btn').forEach(btn => {
+                const isAct = btn.dataset.preset === activeAIPreset;
+                btn.style.borderColor = isAct ? 'var(--crimson)' : '';
+                btn.style.background = isAct ? 'rgba(239,68,68,.16)' : '';
+                btn.style.color = isAct ? '#fff' : '';
+            });
+        }
+
+        function selectAIPreset(presetKey) {
+            const p = aiPresetsCache[presetKey] || aiPresetsCache.custom;
+            highlightAIPreset(presetKey);
+            const provEl = document.getElementById('aiCfgProvider');
+            const urlEl = document.getElementById('aiCfgBaseUrl');
+            const modEl = document.getElementById('aiCfgModel');
+            const keyEl = document.getElementById('aiCfgApiKey');
+            if (provEl) provEl.value = p.provider || 'openai';
+            if (urlEl) urlEl.value = p.base_url || '';
+            if (modEl) modEl.value = p.model || '';
+            if (keyEl) {
+                keyEl.placeholder = p.needs_key ? 'Enter API key for ' + presetKey + ' (kept in memory only)' : 'Optional API key (leave blank for local Ollama / unauthenticated endpoint)';
+            }
+            const msg = document.getElementById('aiCfgMsg');
+            if (msg) msg.textContent = `Preset "${presetKey}" loaded — enter your API key (if required) and click Apply & Connect.`;
+        }
+
+        async function saveAIConfig() {
+            const msg = document.getElementById('aiCfgMsg');
+            const payload = {
+                preset: activeAIPreset,
+                provider: document.getElementById('aiCfgProvider').value,
+                base_url: document.getElementById('aiCfgBaseUrl').value.trim(),
+                model: document.getElementById('aiCfgModel').value.trim(),
+                api_key: document.getElementById('aiCfgApiKey').value.trim()
+            };
+            if (msg) msg.textContent = 'Applying provider configuration...';
+            try {
+                const r = await apiFetch('/api/ai/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await r.json();
+                if (!r.ok) {
+                    if (msg) msg.innerHTML = `<span style="color:#fb7185;">Error: ${escapeHtml(d.error || r.status)}</span>`;
+                    return;
+                }
+                document.getElementById('aiCfgApiKey').value = '';
+                renderAIStatus(d);
+                if (msg) {
+                    msg.innerHTML = d.available
+                        ? `<span style="color:#34d399;">Connected to ${escapeHtml(d.preset || d.provider)} (${escapeHtml(d.model || '')}). Ready for analysis!</span>`
+                        : `<span style="color:#ffb000;">Saved ${escapeHtml(d.preset || d.provider)} config, but provider reports: ${escapeHtml(d.error || 'unavailable')}</span>`;
+                }
+            } catch (e) {
+                if (msg) msg.innerHTML = `<span style="color:#fb7185;">Network error: ${escapeHtml(e.message)}</span>`;
+            }
+        }
+
+        async function clearAIKey() {
+            const msg = document.getElementById('aiCfgMsg');
+            try {
+                const r = await apiFetch('/api/ai/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        preset: activeAIPreset,
+                        provider: document.getElementById('aiCfgProvider').value,
+                        base_url: document.getElementById('aiCfgBaseUrl').value.trim(),
+                        model: document.getElementById('aiCfgModel').value.trim(),
+                        clear_key: true
+                    })
+                });
+                const d = await r.json();
+                document.getElementById('aiCfgApiKey').value = '';
+                if (r.ok) {
+                    renderAIStatus(d);
+                    if (msg) msg.textContent = 'API key cleared from server memory.';
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        function renderAIStatus(d) {
+            if (d.presets) aiPresetsCache = d.presets;
+            const badge = document.getElementById('aiProviderBadge');
+            badge.textContent = `${d.preset || d.provider || '?'} · ${d.model || '?'}`;
+            badge.className = 'badge ' + (d.available ? 'badge-emerald' : 'badge-amber');
+            const keyBadge = document.getElementById('aiKeyBadge');
+            if (keyBadge) {
+                keyBadge.textContent = d.has_key ? 'API key loaded (in-memory)' : 'no API key set';
+                keyBadge.style.color = d.has_key ? '#34d399' : 'var(--text-3)';
+            }
+            const pBtn = document.getElementById('aiPauseBtn');
+            if (pBtn) {
+                pBtn.textContent = d.paused ? 'Resume Auto-AI' : 'Pause Auto-AI';
+                pBtn.style.borderColor = d.paused ? 'var(--amber)' : '';
+                pBtn.style.color = d.paused ? 'var(--amber)' : '';
+            }
+            highlightAIPreset(d.preset || 'custom');
+            const provEl = document.getElementById('aiCfgProvider');
+            const urlEl = document.getElementById('aiCfgBaseUrl');
+            const modEl = document.getElementById('aiCfgModel');
+            if (provEl && d.provider) provEl.value = d.provider;
+            if (urlEl && !urlEl.matches(':focus')) urlEl.value = d.base_url || '';
+            if (modEl && !modEl.matches(':focus')) modEl.value = d.model || '';
+            const dl = document.getElementById('aiModelList');
+            if (dl && Array.isArray(d.models) && d.models.length) {
+                dl.innerHTML = d.models.slice(0, 60).map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+            }
+            document.getElementById('aiStatusLine').innerHTML =
+                `Provider <strong>${escapeHtml(d.preset || d.provider || '')}</strong> · model <span class="mono">${escapeHtml(d.model || '')}</span> · ` +
+                (d.paused ? '<span style="color:#ffb000;">auto-analysis paused</span>' : (d.available ? '<span style="color:#34d399;">available</span>' : `<span style="color:#fb7185;">unavailable${d.error ? ': ' + escapeHtml(d.error) : ''}</span>`)) +
+                (d.last_analysis ? ` · last auto analysis ${escapeHtml(new Date(d.last_analysis).toLocaleTimeString())}` : '');
+        }
 
         async function loadAIStatus() {
             try {
                 const r = await apiFetch('/api/ai/status');
                 const d = await r.json();
                 if (!r.ok) return;
-                const badge = document.getElementById('aiProviderBadge');
-                badge.textContent = `${d.provider || '?'} · ${d.model || '?'}`;
-                badge.className = 'badge ' + (d.available ? 'badge-emerald' : 'badge-amber');
-                document.getElementById('aiStatusLine').innerHTML =
-                    `Provider <strong>${escapeHtml(d.provider || '')}</strong> · model <span class="mono">${escapeHtml(d.model || '')}</span> · ` +
-                    (d.available ? '<span style="color:#34d399;">available</span>' : `<span style="color:#fb7185;">unavailable${d.error ? ': ' + escapeHtml(d.error) : ''}</span>`) +
-                    (d.last_analysis ? ` · last auto analysis ${escapeHtml(new Date(d.last_analysis).toLocaleTimeString())}` : '');
+                renderAIStatus(d);
+            } catch (e) { /* ignore */ }
+        }
+
+        async function toggleAutoAI() {
+            try {
+                const r = await apiFetch('/api/ai/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                if (r.ok) await loadAIStatus();
             } catch (e) { /* ignore */ }
         }
 

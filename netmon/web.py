@@ -393,7 +393,9 @@ def get_ai_analysis():
                 'last_update': datetime.now().isoformat()
             }
     with monitor_data['lock']:
-        return jsonify(monitor_data['ai_analysis'])
+        out = dict(monitor_data['ai_analysis'])
+        out['paused'] = bool(ai_analyzer.paused)
+        return jsonify(out)
 
 
 @app.route('/api/packet/<int:packet_id>')
@@ -1456,6 +1458,37 @@ def _chat_system_prompt():
 @app.route('/api/ai/status')
 def api_ai_status():
     status = ai_analyzer.status()
+    with monitor_data['lock']:
+        status['last_analysis'] = monitor_data['ai_analysis'].get('last_update')
+    return jsonify(status)
+
+
+@app.route('/api/ai/toggle', methods=['POST'])
+def api_ai_toggle():
+    """Pause or resume automatic periodic AI traffic analysis."""
+    body = _json_body()
+    if 'paused' in body:
+        ai_analyzer.paused = bool(body['paused'])
+    else:
+        ai_analyzer.paused = not ai_analyzer.paused
+    return jsonify({'paused': bool(ai_analyzer.paused)})
+
+
+@app.route('/api/ai/config', methods=['POST'])
+def api_ai_config():
+    """Configure AI provider (Ollama, Groq, Gemini, ChatGPT, DeepSeek, or custom external API) in memory."""
+    body = _json_body()
+    try:
+        status = ai_analyzer.configure(
+            preset=body.get('preset'),
+            provider=body.get('provider'),
+            model=body.get('model'),
+            base_url=body.get('base_url'),
+            api_key=body.get('api_key'),
+            clear_key=bool(body.get('clear_key')),
+        )
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
     with monitor_data['lock']:
         status['last_analysis'] = monitor_data['ai_analysis'].get('last_update')
     return jsonify(status)

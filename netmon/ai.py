@@ -6,6 +6,52 @@ from netmon import config
 from netmon.llm import LLMClient, LLMError
 
 
+PROVIDER_PRESETS = {
+    'ollama': {
+        'label': 'Ollama (Local)',
+        'provider': 'ollama',
+        'base_url': 'http://localhost:11434',
+        'model': 'qwen2.5-coder:3b',
+        'needs_key': False,
+    },
+    'groq': {
+        'label': 'Groq',
+        'provider': 'openai',
+        'base_url': 'https://api.groq.com/openai/v1',
+        'model': 'llama-3.3-70b-versatile',
+        'needs_key': True,
+    },
+    'gemini': {
+        'label': 'Google Gemini',
+        'provider': 'gemini',
+        'base_url': 'https://generativelanguage.googleapis.com/v1beta',
+        'model': 'gemini-2.0-flash',
+        'needs_key': True,
+    },
+    'chatgpt': {
+        'label': 'ChatGPT (OpenAI)',
+        'provider': 'openai',
+        'base_url': 'https://api.openai.com/v1',
+        'model': 'gpt-4o-mini',
+        'needs_key': True,
+    },
+    'deepseek': {
+        'label': 'DeepSeek',
+        'provider': 'openai',
+        'base_url': 'https://api.deepseek.com/v1',
+        'model': 'deepseek-chat',
+        'needs_key': True,
+    },
+    'custom': {
+        'label': 'Custom External API',
+        'provider': 'openai',
+        'base_url': '',
+        'model': '',
+        'needs_key': False,
+    },
+}
+
+
 class AIAnalyzer:
     def __init__(self, ollama_url=config.OLLAMA_URL, client=None):
         self.ollama_url = ollama_url
@@ -13,6 +59,8 @@ class AIAnalyzer:
         self.model = config.LLM_MODEL or config.OLLAMA_MODEL
         self.last_analysis_time = None
         self.analysis_interval = config.AI_INTERVAL
+        self.paused = False
+        self.preset = None
 
     # ------------------------------------------------------------------ client plumbing
     @property
@@ -43,8 +91,61 @@ class AIAnalyzer:
         """Backwards-compatible availability check (works for every provider)."""
         return self.client.available()
 
+    def _infer_preset(self):
+        if self.preset in PROVIDER_PRESETS:
+            return self.preset
+        prov = (self.client.provider or '').lower()
+        base = (self.client.base_url or '').lower()
+        if prov == 'ollama':
+            return 'ollama'
+        if prov == 'gemini':
+            return 'gemini'
+        if 'groq.com' in base:
+            return 'groq'
+        if 'deepseek.com' in base:
+            return 'deepseek'
+        if 'openai.com' in base:
+            return 'chatgpt'
+        return 'custom'
+
+    def configure(self, preset=None, provider=None, model=None, base_url=None, api_key=None, clear_key=False):
+        """Reconfigure the active LLM provider at runtime (kept strictly in memory)."""
+        preset_key = (preset or '').strip().lower()
+        meta = PROVIDER_PRESETS.get(preset_key)
+        resolved_provider = (provider or (meta['provider'] if meta else None) or 'openai').strip().lower()
+        if resolved_provider not in ('ollama', 'openai', 'anthropic', 'gemini'):
+            raise ValueError(f'unsupported provider: {resolved_provider!r}')
+        resolved_base = (base_url if base_url is not None else (meta['base_url'] if meta else '')).strip()
+        if resolved_base and not (resolved_base.startswith('http://') or resolved_base.startswith('https://')):
+            raise ValueError('base_url must start with http:// or https://')
+        resolved_model = (model if model is not None else (meta['model'] if meta else '')).strip()
+        prev = self._client
+        if clear_key:
+            resolved_key = ''
+        elif api_key is not None and str(api_key).strip():
+            resolved_key = str(api_key).strip()
+        elif prev is not None and prev.provider == resolved_provider and (not resolved_base or prev.base_url == resolved_base.rstrip('/')):
+            resolved_key = prev.api_key
+        else:
+            resolved_key = ''
+        self._client = LLMClient(
+            provider=resolved_provider,
+            model=resolved_model or None,
+            base_url=resolved_base or None,
+            api_key=resolved_key,
+        )
+        self.model = self._client.model
+        self.preset = preset_key if preset_key in PROVIDER_PRESETS else None
+        self.last_analysis_time = None
+        return self.status()
+
     def status(self):
-        return self.client.status()
+        st = self.client.status()
+        st['paused'] = bool(self.paused)
+        st['preset'] = self._infer_preset()
+        st['has_key'] = bool(self.client.api_key)
+        st['presets'] = PROVIDER_PRESETS
+        return st
 
     def chat(self, messages, stream=False, **kwargs):
         return self.client.chat(messages, stream=stream, **kwargs)
@@ -54,6 +155,8 @@ class AIAnalyzer:
 
     def should_analyze(self):
         """Check if it's time to run analysis"""
+        if self.paused:
+            return False
         if self.last_analysis_time is None:
             return True
         return (datetime.now() - self.last_analysis_time).total_seconds() >= self.analysis_interval
@@ -90,7 +193,7 @@ THREATS: [explain any security concerns]
 RECOMMENDATIONS: [1-2 specific actions]
 """
         try:
-            analysis_text = self.client.chat([{'role': 'user', 'content': prompt}], temperature=0.5, max_tokens=260)
+            analysis_text = self.client.chat([{'role': 'user', 'content': prompt}], temperature=0.5, max_tokens=1200)
         except LLMError as exc:
             msg = str(exc)
             if 'timeout' in msg.lower():
