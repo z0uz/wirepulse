@@ -18,7 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use serde::Serialize;
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Clone)]
 pub struct BasicEvent {
     pub id: u64,
     pub ts: f64,
@@ -322,7 +322,34 @@ impl TcpReassembler {
     }
 }
 
+const REDACTED_PREVIEW: &str = "[REDACTED: cleartext credential material withheld]";
+
+fn contains_sensitive_preview(data: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(data).to_ascii_lowercase();
+    [
+        "pass ", "password", "passwd", "authorization:", "proxy-authorization:",
+        "cookie:", "set-cookie:", "auth login", "auth plain", "token=", "secret=",
+        "api_key=", "api-key=", "bearer ", "basic ", "x-api-key:", "private_key",
+        "begin private key", "client_secret", "access_token", "refresh_token",
+    ].iter().any(|needle| text.contains(needle))
+}
+
+pub fn redact_event_if_sensitive(ev: &mut BasicEvent) {
+    let payload = if ev.payload_hex.is_empty() {
+        hex_decode(&ev.raw_hex)
+    } else {
+        hex_decode(&ev.payload_hex)
+    };
+    if contains_sensitive_preview(&payload) {
+        ev.payload_hex.clear();
+        ev.raw_hex.clear();
+    }
+}
+
 fn preview(data: &[u8]) -> String {
+    if contains_sensitive_preview(data) {
+        return REDACTED_PREVIEW.to_string();
+    }
     let end = data.len().min(512);
     data[..end].iter().map(|&b| {
         if b == b'\n' || b == b'\r' || b == b'\t' { b as char }
@@ -360,6 +387,24 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+fn sanitize_http_path(path: &str) -> String {
+    let Some((base, query)) = path.split_once('?') else {
+        return path.to_string();
+    };
+    let sensitive = ["password", "passwd", "pwd", "secret", "token", "api_key", "api-key",
+        "access_token", "refresh_token", "auth_token", "private_key", "client_secret",
+        "session", "session_id", "authorization", "auth", "key"];
+    let safe_query = query.split('&').map(|part| {
+        if let Some((key, _value)) = part.split_once('=') {
+            if sensitive.iter().any(|k| key.eq_ignore_ascii_case(k)) {
+                return format!("{key}=[REDACTED]");
+            }
+        }
+        part.to_string()
+    }).collect::<Vec<_>>().join("&");
+    format!("{base}?{safe_query}")
+}
+
 fn parse_http_request(data: &[u8]) -> Option<(String, String, String)> {
     let end = find_bytes(data, b"\r\n\r\n").unwrap_or(data.len().min(4096));
     let head = String::from_utf8_lossy(&data[..end]);
@@ -380,7 +425,7 @@ fn parse_http_request(data: &[u8]) -> Option<(String, String, String)> {
             }
         }
     }
-    Some((method.to_string(), host, path.to_string()))
+    Some((method.to_string(), host, sanitize_http_path(path)))
 }
 
 fn parse_http_status(data: &[u8]) -> Option<String> {
@@ -796,6 +841,21 @@ mod tests {
         let insns = compile_bpf_filter("tcp port 80").expect("compile BPF");
         assert!(!insns.is_empty());
         assert!(compile_bpf_filter("not a valid filter syntax ((").is_err());
+    }
+
+    #[test]
+    fn redacts_cleartext_secrets_from_previews_and_events() {
+        assert_eq!(preview(b"USER ftpuser\r\nPASS supersecret\r\n"), REDACTED_PREVIEW);
+        assert_eq!(preview(b"GET / HTTP/1.1\r\nHost: ok\r\n\r\n"), "GET / HTTP/1.1\r\nHost: ok\r\n\r\n");
+        let (_m, _h, path) = parse_http_request(b"GET /x?user=bob&password=hunter2&x=1 HTTP/1.1\r\nHost: example.com\r\n\r\n").unwrap();
+        assert_eq!(path, "/x?user=bob&password=[REDACTED]&x=1");
+        assert!(!path.contains("hunter2"));
+        let mut ev = parse_frame(1, 0.0, b"GET / HTTP/1.1\r\nAuthorization: Bearer secret\r\n\r\n");
+        redact_event_if_sensitive(&mut ev);
+        assert!(ev.payload_hex.is_empty() && ev.raw_hex.is_empty());
+        let mut benign = BasicEvent { payload_hex: hex_encode(b"GET /"), raw_hex: hex_encode(b"frame"), ..Default::default() };
+        redact_event_if_sensitive(&mut benign);
+        assert!(!benign.payload_hex.is_empty() && !benign.raw_hex.is_empty());
     }
 
     #[test]

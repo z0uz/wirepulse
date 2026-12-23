@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import threading
 
-from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, stream_with_context
+from flask import Flask, Response, g, has_request_context, jsonify, redirect, render_template, request, send_file, stream_with_context
 from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 
 from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, carver, cases, config,
@@ -60,8 +60,15 @@ def _active_keylog_path():
 
 
 def _public_packet(pkt):
-    """Packet dict for list/polling endpoints (omit verbose detail-only fields)."""
+    """Packet dict for list/polling endpoints (omit verbose detail-only fields).
+
+    Viewer/demo roles never receive raw payload/hex content, even though list
+    endpoints remain available for sanitized telemetry.
+    """
     out = {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
+    if has_request_context() and (_is_demo_mode() or g.get('auth_role', 'admin') != 'admin'):
+        out.pop('payload', None)
+        out.pop('hex_dump', None)
     out['color_rule'] = display_filter.classify_packet_color(pkt)
     return out
 
@@ -81,10 +88,27 @@ def _find_packet_info(packet_id):
             if pkt.get('id') == packet_id:
                 out = dict(pkt)
                 detail = monitor_data.get('packet_details', {}).get(packet_id)
-                if detail:
-                    out.update(detail)
-                return out
-    return None
+                break
+        else:
+            return None
+    if detail:
+        out.update(detail)
+        return out
+    # Older packets may have fallen out of the small detail cache while still
+    # being present in the raw ring. Rebuild frame metadata for deep inspection.
+    if not out.get('frame_redacted') and not out.get('payload_redacted'):
+        raw_pkt = _raw_packets_by_id({packet_id}).get(packet_id)
+        if raw_pkt is not None:
+            try:
+                raw = bytes(raw_pkt)
+                out['raw_hex'] = raw[:65535].hex()
+                out['raw_frame_len'] = len(raw)
+                monitor = capture.capture_state.get('monitor')
+                if monitor is not None:
+                    out['layers'] = monitor._serialize_layers(raw_pkt)
+            except Exception:
+                pass
+    return out
 
 
 def _layers_as_text(pkt_info):

@@ -719,3 +719,23 @@ Verification after the final hardening pass:
 - Real external IdP/firewall/kernel/ClickHouse/Postgres/DuckDB environments still require staging runs (`docs/INTEGRATIONS.md`); local mock/fake/subprocess tests cover protocol/command behavior.
 - Continuous large-scale fuzzing/soak beyond the weekly 3-minute workflow remains an operational choice.
 - Rust stream parity is TCP reassembly + HTTP request/status + TLS SNI + BPF live capture; full Scapy HTTP/2/JA3/JA4/HASSH parity and direct HTTPS hub push from Rust (bridge uses Python stdlib HTTPS) are not implemented.
+
+---
+
+## 15. Critical Production Review Fixes
+
+A final production-focused review found and fixed these critical issues only (no style-only changes):
+
+- **Connection tracking regression:** the detail-cache variable shadowed `details`, so TCP ports/flags stopped being recorded. Renamed the cache local and added a regression test.
+- **Viewer/demo payload exposure:** `/api/full-stats` still returned cleartext packet payloads/hex dumps. `_public_packet()` now strips payload and hex dump for viewer/demo while preserving sanitized telemetry.
+- **Rust sensor credential leakage:** `wirepulse-sensor` flow previews and raw JSONL events could contain FTP/SMTP/Telnet/HTTP credentials and URL query secrets. Added preview redaction, raw event redaction, and HTTP sensitive-query masking (`password=[REDACTED]`, etc.), verified on the demo capture.
+- **Firewall unblock safety:** if a firewall-mode block existed while `NETMON_ALLOW_FIREWALL` was disabled, unblock silently removed only the in-memory record and left the host blocked. It now fails closed with `PermissionError`; the web route returns `403`.
+- **Older packet detail/decode regression:** when verbose details aged out of the small detail cache, `/api/packet/<id>` and `/decode` could falsely report redaction. `_find_packet_info()` now rebuilds frame metadata from the raw ring when available (without ever un-redacting credential frames).
+
+Verification after the review fixes:
+
+- **247 tests passed, 5 opt-in external integration tests skipped by default**
+- Rust `cargo test --locked`: **10 passed**
+- Sensor output checked against the demo capture: no cleartext credentials or `password=hunter2` query leakage
+- `ruff`, `compileall`, OpenAPI route check, fuzz/soak smoke, and `scripts/smoke_test.py` all passed
+- Coverage: **77.08%** (70% gate)

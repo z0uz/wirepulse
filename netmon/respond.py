@@ -303,6 +303,8 @@ class ResponseManager:
         allow_fw = os.environ.get('NETMON_ALLOW_FIREWALL', '').lower() in ('1', 'true', 'yes')
         webhook_url = os.environ.get('NETMON_RESPONSE_WEBHOOK_URL', '').strip()
         webhook_secret = os.environ.get('NETMON_RESPONSE_WEBHOOK_SECRET', '').strip()
+        if existing.get('mode') == 'firewall' and not allow_fw:
+            raise PermissionError('cannot remove a firewall block without NETMON_ALLOW_FIREWALL=1')
         if existing.get('mode') == 'firewall' and allow_fw:
             backend = _firewall_backend()
             if not backend:

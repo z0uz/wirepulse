@@ -8,7 +8,13 @@
 use std::env;
 use std::process;
 
-use wirepulse_core::{analyze_pcap_flows, capture_live_events_with_filter};
+use wirepulse_core::{analyze_pcap_flows, capture_live_events_with_filter, redact_event_if_sensitive};
+
+fn sanitized_event(ev: &wirepulse_core::BasicEvent) -> wirepulse_core::BasicEvent {
+    let mut out = ev.clone();
+    redact_event_if_sensitive(&mut out);
+    out
+}
 
 fn usage() -> ! {
     eprintln!(
@@ -101,7 +107,7 @@ fn main() {
         match capture_live_events_with_filter(&interface, count, timeout_ms, bpf.as_deref()) {
             Ok(events) => {
                 for ev in events {
-                    println!("{}", serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into()));
+                    println!("{}", serde_json::to_string(&sanitized_event(&ev)).unwrap_or_else(|_| "{}".into()));
                 }
             }
             Err(err) => {
@@ -115,7 +121,7 @@ fn main() {
         match capture_live_events_with_filter(&interface, 0, timeout_ms, bpf.as_deref()) {
             Ok(events) => {
                 for ev in events {
-                    println!("{}", serde_json::to_string(&ev).unwrap_or_else(|_| "{}".into()));
+                    println!("{}", serde_json::to_string(&sanitized_event(&ev)).unwrap_or_else(|_| "{}".into()));
                 }
             }
             Err(err) => {

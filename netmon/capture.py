@@ -1078,11 +1078,11 @@ class AdvancedPacketMonitor:
         with monitor_data['lock']:
             monitor_data['packets'].append(packet_info)
             if detail and config.DETAIL_PACKETS > 0:
-                details = monitor_data.setdefault('packet_details', OrderedDict())
-                details[packet_id] = detail
-                details.move_to_end(packet_id)
-                while len(details) > config.DETAIL_PACKETS:
-                    details.popitem(last=False)
+                detail_cache = monitor_data.setdefault('packet_details', OrderedDict())
+                detail_cache[packet_id] = detail
+                detail_cache.move_to_end(packet_id)
+                while len(detail_cache) > config.DETAIL_PACKETS:
+                    detail_cache.popitem(last=False)
             monitor_data['stats']['total_packets'] += 1
             monitor_data['stats']['total_bytes'] += packet_info['size']
             monitor_data['protocols'][packet_info['protocol']] += 1
