@@ -739,3 +739,54 @@ Verification after the review fixes:
 - Sensor output checked against the demo capture: no cleartext credentials or `password=hunter2` query leakage
 - `ruff`, `compileall`, OpenAPI route check, fuzz/soak smoke, and `scripts/smoke_test.py` all passed
 - Coverage: **77.08%** (70% gate)
+
+---
+
+## 16. Topology Polish, Production Hardening & CI Reliability
+
+This section records the most recent UI and production/CI improvements. The audit file is retained; no prior sections were removed.
+
+### T1 Topology visual and performance improvements
+
+Commits `0673578` and `d6101ac` upgraded the **T1 Live Network Topology Map**:
+
+- Added a twinkling starfield, ion dust, aurora ribbons, central singularity reactor rings, gateway orbiting satellites, scan beam, oscilloscope trace, and glass HUD panels for hosts/links/threats/zoom.
+- Fixed the jammed layout with larger radial spacing, iterative collision relaxation, and collision-aware label placement (below/above/left/right). Important nodes still always receive labels.
+- Made default edges subtler and reduced photon-packet count/trails so threat/hover states stand out instead of overwhelming the mesh.
+- Removed overlapping canvas sector text and preserved the cleaner HUD legend.
+- Reduced rendering cost: fewer particles, simpler dust rendering, shorter trails, and capped canvas device-pixel ratio at 1.5.
+- Verified visually with Playwright/Chromium: no console or page errors, populated HUD counters, and visibly cleaner spacing/labels.
+
+### Critical production fixes
+
+Commit `1a5f9ec` fixed production-impacting bugs found during review:
+
+- **Connection tracking regression:** the packet detail-cache variable shadowed protocol `details`, causing TCP ports/flags to stop being recorded. The cache local was renamed and covered by a regression test.
+- **Viewer/demo raw payload exposure:** `/api/full-stats` now strips `payload` and `hex_dump` for viewer/demo roles while retaining sanitized telemetry. Raw packet/stream/tree/evidence endpoints remain admin-only.
+- **Rust sensor credential leakage:** `wirepulse-sensor` flow previews and raw JSONL events are now redacted for FTP/SMTP/Telnet/HTTP credentials. Sensitive URL query values (for example `password=hunter2`) are masked. Verified on the demo capture.
+- **Firewall unblock safety:** unblock now fails closed with `PermissionError` if a firewall-mode block exists while `NETMON_ALLOW_FIREWALL` is disabled, preventing a false “unblocked” state while the host remains blocked.
+- **Older packet inspection regression:** `_find_packet_info()` rebuilds frame metadata from the raw ring when verbose details age out of the bounded detail cache, without ever un-redacting credential-bearing frames.
+
+### CI reliability fix
+
+Commit `7923436` resolved the Python 3.10 CI timeout:
+
+- The failure was an **Ubuntu apt mirror timeout while installing `tshark`/`tcpdump`**, not an application hang.
+- `tshark` is now installed only on the Python 3.12 matrix job; Python 3.10/3.11/3.13 use the built-in Scapy/display-filter fallback instead of waiting for slow apt downloads.
+- The new CI run passed all matrix jobs, Rust, lint, Docker, and security checks: https://github.com/z0uz/wirepulse/actions/runs/51312697619
+
+### Verification snapshot
+
+- **247 tests passed, 5 opt-in external integration tests skipped by default**
+- Coverage: **77.08%** (70% gate)
+- Rust `cargo test --locked`: **10 passed**
+- `ruff`, `compileall`, JS `node --check`, OpenAPI route check, fuzz/soak smoke, and `scripts/smoke_test.py` all passed
+- `pip-audit -r requirements.txt` and `requirements.lock`: no known vulnerabilities
+- CI: **success** — https://github.com/z0uz/wirepulse/actions/runs/51312697619
+
+### Remaining non-critical follow-ups
+
+- Frontend still uses inline event handlers (`script-src-attr 'unsafe-inline'`) and `innerHTML`; a full delegated-listener/DOM migration is a separate frontend refactor.
+- Real IdP, firewall/kernel, and external storage staging validation still requires external services/root; local mock/fake/subprocess tests cover the command/protocol behavior.
+- Rust stream parity is a strong baseline (TCP reassembly, HTTP request/status, TLS SNI, BPF live capture), not full Scapy HTTP/2/JA3/JA4/HASSH parity.
+- Large-scale dedicated fuzzing infrastructure beyond the weekly soak workflow remains an operational choice.
