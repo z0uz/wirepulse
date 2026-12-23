@@ -19,7 +19,10 @@ WorkingDirectory=/opt/netmon/app
 Environment=NETMON_DATA_DIR=/var/lib/netmon
 Environment=NETMON_HOST=127.0.0.1
 Environment=NETMON_PORT=9000
-# Put secrets (NETMON_PASSWORD, NETMON_SECRET_KEY, webhook URLs, LLM keys) here, mode 0600:
+# Put secrets and production settings (NETMON_ENV=production, NETMON_ALLOWED_HOSTS,
+# NETMON_TRUSTED_PROXIES=127.0.0.1,::1, NETMON_PASSWORD_HASH, NETMON_SECRET_KEY, etc.)
+# here, mode 0600. For internet-facing deployments terminate TLS at nginx/Caddy and keep
+# NETMON_HOST on loopback (see docs/DEPLOYMENT.md and .env.production.example):
 EnvironmentFile=-/etc/netmon/netmon.env
 # Optional YAML config (also readable via NETMON_CONFIG in netmon.env):
 #   --config /etc/netmon/netmon.yaml

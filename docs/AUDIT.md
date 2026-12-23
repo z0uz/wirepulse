@@ -790,3 +790,42 @@ Commit `7923436` resolved the Python 3.10 CI timeout:
 - Real IdP, firewall/kernel, and external storage staging validation still requires external services/root; local mock/fake/subprocess tests cover the command/protocol behavior.
 - Rust stream parity is a strong baseline (TCP reassembly, HTTP request/status, TLS SNI, BPF live capture), not full Scapy HTTP/2/JA3/JA4/HASSH parity.
 - Large-scale dedicated fuzzing infrastructure beyond the weekly soak workflow remains an operational choice.
+
+
+---
+
+## 17. Internet-Facing Production Hardening
+
+**Date:** 2026-12-23
+
+**Status:** Repository remains **private**; production deployment assets and fail-closed runtime hardening are ready for a TLS-fronted internet-facing deployment.
+
+### Reverse-proxy trust and client identity
+
+- Added `netmon/proxy.py` with strict trusted-proxy resolution. `X-Forwarded-For` and `X-Forwarded-Proto` are honored **only** when the immediate TCP peer is in `NETMON_TRUSTED_PROXIES`; chain walking stops at the first untrusted hop, so forged left-hand XFF entries are ignored.
+- Real client IP/scheme now drive login rate limiting, audit records, Secure cookies, HSTS and HTTPS redirects when behind nginx/Caddy.
+- Found and fixed a production-only issue: **Waitress 3.0.2 strips untrusted `X-Forwarded-*` headers by default**. The Waitress invocation now passes `clear_untrusted_proxy_headers=False` and the app applies its own strict trusted-peer policy. `waitress>=3.0.2` is now required.
+- Added `NETMON_REQUIRE_HTTPS` enforcement (`308` for GET/HEAD, `403` for plaintext API/form writes), Secure cookies under HTTPS/production enforcement, and kept `/healthz` available for local probes.
+
+### Host-header and production validation
+
+- Added `NETMON_ALLOWED_HOSTS` (exact hosts or `*.example.com`; bare `*` rejected) to block Host-header poisoning/DNS rebinding. Loopback Host is accepted only for loopback peers (container/local health checks).
+- Added fail-closed `netmon/production.py` validation with `NETMON_ENV=production` and `--check-production` CLI flag. It rejects demo/no-auth mode, public metrics, missing/weak/default passwords, missing/short `NETMON_SECRET_KEY`, missing/overbroad allowed-host or trusted-proxy settings, non-loopback bind behind a proxy, missing TLS/proxy configuration, and non-HTTPS production configs. Startup exits non-zero before capture if invalid.
+- Added raw `--env-file` dotenv loading that preserves `$` in PBKDF2 hashes without shell expansion, plus tests for hash preservation.
+
+### Deployment assets and secret hygiene
+
+- Added `.env.production.example`, `docker-compose.prod.yml`, `deploy/nginx/wirepulse.conf`, and `deploy/Caddyfile`.
+- Production compose uses raw `env_file`, loopback-only binding (`127.0.0.1:9000`) with host networking for capture, read-only rootfs, `cap_drop: ALL` + only `NET_RAW`/`NET_ADMIN`, `no-new-privileges`, tmpfs `/tmp`, named data volume and healthcheck.
+- Updated `.dockerignore` to exclude `.env*`, `*.env`, config/cert/secret files, databases and session logs so production secrets cannot be baked into images. Verified the built image contains no `.env*` files.
+- Nginx config provides TLS 1.2/1.3, HTTP→HTTPS redirect, per-IP rate limits (login/OIDC 10 req/min burst 5, general 20 req/s burst 60), SSE buffering disabled, upload cap, proxy header forwarding, and upstream `Server`/`Via`/`X-Powered-By` fingerprint hiding. Caddy config provides automatic HTTPS with equivalent streaming/body/header settings.
+- Updated `docs/DEPLOYMENT.md`, `netmon.example.yaml`, `deploy/netmon.service` comments and README production pointers. Repo visibility remains private.
+
+### Verification snapshot
+
+- **275 tests passed, 5 opt-in external integration tests skipped by default**
+- Coverage: **77.33%** (70% gate)
+- Rust `cargo test --locked`: **10 passed**
+- `ruff`, `compileall`, OpenAPI route check (106 routes), fuzz/soak smoke, `scripts/smoke_test.py`, `nginx -t` on generated TLS config, `docker compose -f docker-compose.prod.yml config` and production `--check-production` all passed.
+- Live container check with Waitress + mounted updated source: `/healthz` 200, unknown Host 400, HTTP `/login` 308 → HTTPS, trusted-proxy HTTPS login 200, Secure/HttpOnly/SameSite cookie + HSTS present.
+- Remaining production operations: actual DNS/TLS certificate issuance, host firewall rules and external IdP/storage/firewall integration validation are deployment-environment steps, not repository code gates.

@@ -7,6 +7,49 @@ from logging.handlers import RotatingFileHandler
 from threading import Thread
 
 
+def _preload_env_file():
+    """Load --env-file FILE as raw KEY=VALUE pairs before config computes constants.
+
+    No shell expansion is performed, so PBKDF2 hashes containing '$' stay intact.
+    Existing environment variables win over file values.
+    """
+    args = sys.argv[1:]
+    path = None
+    for i, arg in enumerate(args):
+        if arg == '--env-file' and i + 1 < len(args):
+            path = args[i + 1]
+            break
+        if arg.startswith('--env-file='):
+            path = arg.split('=', 1)[1]
+            break
+    if not path:
+        return
+    if not os.path.isfile(path):
+        raise SystemExit(f'env file not found: {path}')
+    try:
+        with open(path, encoding='utf-8') as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith('#'):
+                    continue
+                if line.startswith('export '):
+                    line = line[7:].strip()
+                if '=' not in line:
+                    continue
+                key, value = line.split('=', 1)
+                key = key.strip()
+                if not key or not (key[0].isalpha() or key[0] == '_'):
+                    continue
+                if not all(ch.isalnum() or ch == '_' for ch in key):
+                    continue
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                    value = value[1:-1]
+                os.environ.setdefault(key, value)
+    except OSError as exc:
+        raise SystemExit(f'could not read env file {path}: {exc}') from exc
+
+
 def _preload_config():
     """Pick up --config FILE from argv before netmon.config computes its constants."""
     args = sys.argv[1:]
@@ -19,9 +62,10 @@ def _preload_config():
             break
 
 
+_preload_env_file()
 _preload_config()
 
-from netmon import __version__, capture, config, pcap_analyzer, store  # noqa: E402
+from netmon import __version__, capture, config, pcap_analyzer, production, store  # noqa: E402
 from netmon.capture import ARPScanner, AdvancedPacketMonitor  # noqa: E402
 from netmon.web import AUTH, app, configure_auth  # noqa: E402
 
@@ -131,7 +175,10 @@ def serve(host, port, tls_cert='', tls_key='', server='auto'):
                     raise SystemExit('waitress is not installed (pip install waitress)')
                 waitress_serve = None
             if waitress_serve is not None:
-                waitress_serve(app, host=host, port=port, threads=config.THREADS)
+                # Waitress 3.0.2+ strips X-Forwarded-* headers by default. Preserve
+                # them here; netmon.proxy applies its own strict trusted-peer check.
+                waitress_serve(app, host=host, port=port, threads=config.THREADS,
+                               clear_untrusted_proxy_headers=False)
                 return
         app.run(host=host, port=port, debug=False, threaded=True)
     finally:
@@ -154,6 +201,7 @@ def main():
     if '--pcap' in sys.argv or any(a.startswith('--pcap=') for a in sys.argv):
         p = argparse.ArgumentParser(description='WirePulse - offline PCAP analysis')
         p.add_argument('--pcap', required=True, metavar='FILE', help='pcap/pcapng file to analyze')
+        p.add_argument('--env-file', metavar='FILE', help='Load raw KEY=VALUE environment variables from FILE')
         pcap_analyzer.add_cli_args(p)
         args = p.parse_args()
         pcap_analyzer.run_cli(args, args.pcap)
@@ -162,6 +210,7 @@ def main():
     parser = argparse.ArgumentParser(description='WirePulse - live network security console')
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--config', metavar='FILE', help='YAML/JSON config file (also NETMON_CONFIG env var)')
+    parser.add_argument('--env-file', metavar='FILE', help='Load raw KEY=VALUE environment variables from FILE (no shell expansion)')
     parser.add_argument('--interface', '-i', default=config.INTERFACE or None, help='Network interface')
     parser.add_argument('--port', '-p', type=int, default=config.PORT, help=f'Web server port (default {config.PORT})')
     parser.add_argument('--host', default=config.HOST,
@@ -189,6 +238,8 @@ def main():
     parser.add_argument('--tls-key', metavar='FILE', default=config.TLS_KEY or None, help='TLS private key (PEM)')
     parser.add_argument('--server', choices=('auto', 'waitress', 'werkzeug'), default=config.SERVER,
                         help='WSGI server: auto (Waitress when installed, Werkzeug fallback), waitress or werkzeug')
+    parser.add_argument('--check-production', action='store_true',
+                        help='Validate the internet-facing production configuration and exit')
 
     args = parser.parse_args()
     if bool(args.tls_cert) != bool(args.tls_key):
@@ -215,6 +266,10 @@ def main():
             args.replay = demo_capture
     if args.no_detections:
         config.DETECTIONS = False
+    if args.no_auth:
+        config.NO_AUTH = True
+    if args.password:
+        config.PASSWORD = args.password
     if args.bpf:
         config.BPF = args.bpf
     if args.tls_cert:
@@ -225,6 +280,21 @@ def main():
         config.INTERFACE = args.interface
     config.HOST, config.PORT = args.host, args.port
     config.LOG_LEVEL = args.log_level
+
+    errors = production.validate_production()
+    if args.check_production:
+        if errors:
+            print('Production configuration is NOT ready:', file=sys.stderr)
+            for error in errors:
+                print(f'  - {error}', file=sys.stderr)
+            raise SystemExit(1)
+        print('[+] Production configuration OK')
+        return
+    if config.PRODUCTION and errors:
+        print('Refusing to start in production with unsafe configuration:', file=sys.stderr)
+        for error in errors:
+            print(f'  - {error}', file=sys.stderr)
+        raise SystemExit(1)
 
     setup_logging(args.log_level)
     if args.update_intel:
@@ -243,6 +313,10 @@ def main():
     scheme = 'https' if (args.tls_cert and args.tls_key) else 'http'
     shown = 'localhost' if args.host in ('127.0.0.1', 'localhost', '::1') else args.host
     print(f"[+] Web dashboard: {scheme}://{shown}:{args.port}")
+    if config.PRODUCTION:
+        public_hosts = ', '.join(getattr(config, 'ALLOWED_HOSTS', []) or []) or '(no allowed hosts)'
+        print(f"[+] Production mode: terminate TLS at a reverse proxy for {public_hosts} "
+              f"(app bound to {args.host}:{args.port})")
     if args.demo or str(os.environ.get('NETMON_DEMO_MODE', '')).strip().lower() in ('1', 'true', 'yes', 'on'):
         print("[+] DEMO MODE: read-only public sandbox (all write/mutating API calls return 403)")
     elif password:

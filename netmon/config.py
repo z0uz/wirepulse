@@ -67,6 +67,8 @@ _SIMPLE_KEYS = {
     'exfil_bytes': 'NETMON_EXFIL_BYTES', 'host_sweep_threshold': 'NETMON_HOST_SWEEP_THRESHOLD',
     'rst_flood_threshold': 'NETMON_RST_FLOOD_THRESHOLD', 'icmp_tunnel_min': 'NETMON_ICMP_TUNNEL_MIN',
     'retention_days': 'NETMON_RETENTION_DAYS',
+    'environment': 'NETMON_ENV', 'allowed_hosts': 'NETMON_ALLOWED_HOSTS',
+    'trusted_proxies': 'NETMON_TRUSTED_PROXIES', 'require_https': 'NETMON_REQUIRE_HTTPS',
 }
 _SECTION_KEYS = {
     'llm': {
@@ -143,6 +145,13 @@ def _list(name, default=''):
     raw = os.environ.get(name, default)
     return [item.strip() for item in raw.split(',') if item.strip()]
 
+
+# Environment / internet-facing deployment
+ENVIRONMENT = _env('NETMON_ENV', 'development').strip().lower()
+PRODUCTION = ENVIRONMENT in ('prod', 'production')
+ALLOWED_HOSTS = [h.strip().lower().rstrip('.') for h in _list('NETMON_ALLOWED_HOSTS')]
+TRUSTED_PROXIES = _list('NETMON_TRUSTED_PROXIES')
+REQUIRE_HTTPS = _env('NETMON_REQUIRE_HTTPS', PRODUCTION, _bool)
 
 # Dashboard
 HOST = _env('NETMON_HOST', '127.0.0.1')

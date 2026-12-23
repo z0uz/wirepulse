@@ -20,7 +20,7 @@ from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, carver, cases, config,
                     detections, diagnostics, dissect, display_filter, ebpf_probe, enrich, eta, events, fleet,
                     flight_recorder, incident, ingest, metrics, notify, oidc, pcap_analyzer, pcap_diff, proc_attrib,
-                    respond, rule_import, storage_backends, store, threat_feeds, workbench)
+                    proxy, respond, rule_import, storage_backends, store, threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -209,6 +209,40 @@ def _safe_next(url):
     return url
 
 
+def _normalize_host(value):
+    host = str(value or '').strip().lower().rstrip('.')
+    if host.startswith('[') and ']' in host:
+        host = host[1:host.index(']')]
+    elif host.count(':') == 1:
+        host = host.split(':', 1)[0]
+    return host
+
+
+def _host_matches(host, allowed):
+    allowed = str(allowed or '').strip().lower().rstrip('.')
+    if allowed.startswith('[') and allowed.endswith(']'):
+        allowed = allowed[1:-1]
+    if allowed.startswith('*.'):
+        suffix = allowed[1:]
+        return host.endswith(suffix) and len(host) > len(suffix)
+    return host == allowed
+
+
+def _host_allowed():
+    """Enforce NETMON_ALLOWED_HOSTS and fail closed for production without one."""
+    hosts = config.ALLOWED_HOSTS
+    host = _normalize_host(request.host)
+    if not hosts:
+        return not config.PRODUCTION
+    if any(_host_matches(host, allowed) for allowed in hosts):
+        return True
+    # Local container/load-balancer health checks use a loopback Host and peer.
+    if (_normalize_host(request.remote_addr) in ('127.0.0.1', '::1', 'localhost')
+            or str(request.remote_addr or '').startswith('127.')):
+        return host in ('127.0.0.1', '::1', 'localhost')
+    return False
+
+
 def _authenticate_request():
     """Return (ok, method, csrf_token, role). Supports Basic auth, API tokens and session cookies."""
     a = request.authorization
@@ -277,11 +311,25 @@ def _is_privileged_raw_path(path):
 
 @app.before_request
 def _check_access():
+    # Resolve real client IP/scheme from trusted reverse proxies before any
+    # Host, HTTPS, throttling, audit or access-control decision.
+    proxy.apply_forwarded_headers()
     g.auth_via = 'none'
     g.csrf = ''
     g.auth_role = 'viewer' if _is_demo_mode() else 'admin'
     g.auth_user = 'demo' if _is_demo_mode() else 'local'
     path = request.path
+    if not _host_allowed():
+        if path.startswith('/api/'):
+            return jsonify({'error': 'invalid Host header'}), 400
+        return Response('Invalid Host header\n', 400, content_type='text/plain')
+    if config.REQUIRE_HTTPS and path != '/healthz' and not request.is_secure:
+        if request.method in ('GET', 'HEAD'):
+            target = 'https://' + request.host + (request.full_path if request.query_string else request.path)
+            return redirect(target, code=308)
+        if path.startswith('/api/'):
+            return jsonify({'error': 'HTTPS required'}), 403
+        return Response('HTTPS required\n', 403, content_type='text/plain')
     # Per-route body size guard (prevents 500 MB DoS on /login, /api/fleet/heartbeat, and JSON APIs)
     if request.content_length and request.content_length > _MAX_NON_UPLOAD_BYTES:
         if not any(path.startswith(p) for p in _UPLOAD_PATHS):
@@ -335,6 +383,8 @@ def _check_access():
 
 @app.after_request
 def _security_headers(resp):
+    resp.headers.pop('Server', None)
+    resp.headers.pop('X-Powered-By', None)
     resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
     resp.headers.setdefault('X-Frame-Options', 'DENY')
     resp.headers.setdefault('Referrer-Policy', 'same-origin')
@@ -387,7 +437,7 @@ def login():
             else:
                 resp = redirect(next_url)
             resp.set_cookie(auth.SESSION_COOKIE, token, max_age=config.SESSION_HOURS * 3600, httponly=True,
-                            samesite='Lax', secure=request.is_secure, path='/')
+                            samesite='Lax', secure=request.is_secure or config.REQUIRE_HTTPS, path='/')
             return resp
         auth.login_throttle.record_failure(ip)
         message = 'Invalid username or password.'
@@ -2332,7 +2382,7 @@ def auth_oidc_callback():
     _audit('auth.oidc_login', info['user'], {'role': info['role'], 'subject': subject})
     resp = redirect(_safe_next(info['next']))
     resp.set_cookie(auth.SESSION_COOKIE, tok, httponly=True, samesite='Lax',
-                    secure=request.is_secure, max_age=config.SESSION_HOURS * 3600)
+                    secure=request.is_secure or config.REQUIRE_HTTPS, max_age=config.SESSION_HOURS * 3600)
     return resp
 
 

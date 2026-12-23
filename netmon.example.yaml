@@ -7,8 +7,17 @@
 # in this file. Uncomment and edit what you need — omitted keys keep their defaults.
 # Keep this file mode 0600 if it contains passwords, webhook URLs or API keys.
 
+# ---------------------------------------------------------------- Internet-facing production
+# Set environment: production (or NETMON_ENV=production), fill in the settings below,
+# and validate with: python3 advanced_packet_monitor.py --check-production
+# Keep TLS termination at nginx/Caddy (see docs/DEPLOYMENT.md) and bind to loopback.
+environment: development     # production enables fail-closed startup validation + HTTPS requirement
+# allowed_hosts: [netmon.example.com]   # required in production; exact hosts or *.example.com
+# trusted_proxies: [127.0.0.1, "::1"]   # only these peers may supply X-Forwarded-For/Proto
+# require_https: true         # defaults true in production; redirects GET and rejects plaintext writes
+
 # ---------------------------------------------------------------- Dashboard / server
-host: 127.0.0.1              # use 0.0.0.0 to listen on all interfaces (a password is then required)
+host: 127.0.0.1              # keep 127.0.0.1 behind a reverse proxy; 0.0.0.0 only for direct bind
 port: 9000
 username: admin
 # password: change-me        # plaintext password (prefer password_hash or NETMON_PASSWORD)

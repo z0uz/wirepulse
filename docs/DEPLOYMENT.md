@@ -19,6 +19,146 @@ and `netmon-intel`. `waitress` (production WSGI server), `pyyaml` (config + rule
 are regular dependencies; `maxminddb`/`brotli` are optional extras. Live capture needs
 root or `CAP_NET_RAW` (+ `CAP_NET_ADMIN` for some modes); replay and PCAP analysis do not.
 
+## Internet-facing production
+
+WirePulse is designed to sit **behind an HTTPS reverse proxy** (nginx or Caddy on the same host)
+with the app bound to `127.0.0.1:9000`. `NETMON_ENV=production` makes startup **fail closed**:
+it refuses to start with missing/weak credentials, an auto-generated or short session key,
+no allowed-host list, public metrics, HTTP allowed, or an unsafe bind/proxy combination.
+
+Ready-to-edit files in the repo:
+
+- [`.env.production.example`](../.env.production.example) — production environment template
+- [`docker-compose.prod.yml`](../docker-compose.prod.yml) — hardened container stack (read-only rootfs, dropped capabilities, loopback bind, healthcheck)
+- [`deploy/nginx/wirepulse.conf`](../deploy/nginx/wirepulse.conf) — TLS 1.2/1.3, HTTP→HTTPS redirect, per-IP rate limits, SSE streaming, 100 MB upload cap
+- [`deploy/Caddyfile`](../deploy/Caddyfile) — automatic HTTPS alternative
+
+### 1. Generate secrets
+
+```bash
+# Password hash (never store the plaintext in env for production)
+python3 -c "from netmon.auth import hash_password; print(hash_password('A-LONG-RANDOM-PASSWORD'))"
+
+# Session signing key (>= 32 chars)
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Copy `.env.production.example` to `.env.production`, set
+`NETMON_ALLOWED_HOSTS=<your domain>`, `NETMON_PASSWORD_HASH`, `NETMON_SECRET_KEY`,
+`NETMON_INTERFACE`, and `chmod 600 .env.production`. Keep `NETMON_HOST=127.0.0.1`,
+`NETMON_TRUSTED_PROXIES=127.0.0.1,::1`, `NETMON_REQUIRE_HTTPS=1`, `NETMON_METRICS_PUBLIC=0`.
+Leave `NETMON_NO_AUTH`, `NETMON_DEMO_MODE`, and public metrics off. Keep values unquoted and do
+not shell-source this file: both the CLI `--env-file` loader and the container's raw `env_file`
+preserve `$` characters in PBKDF2 hashes and API keys literally.
+
+### 2. Validate before launch
+
+```bash
+python3 advanced_packet_monitor.py --env-file .env.production --check-production
+# [+] Production configuration OK
+```
+
+`--env-file` reads raw `KEY=VALUE` pairs without shell expansion, so PBKDF2 hashes containing
+`$` are not mangled (do not use `source .env.production`).
+
+The same validation runs automatically at startup in production mode and exits non-zero with a
+list of blocking problems instead of starting a misconfigured public service.
+
+### 3. Put TLS in front of WirePulse
+
+Point DNS `A`/`AAAA` at the host and open only **80/443** (plus your SSH/admin path/port) in the
+host firewall and cloud security group. Do **not** expose port 9000 publicly.
+
+**nginx (recommended):**
+
+```bash
+chmod 600 .env.production                     # keep secrets out of world-readable files
+sudo mkdir -p /etc/nginx/conf.d
+sudo cp deploy/nginx/wirepulse.conf /etc/nginx/conf.d/wirepulse.conf
+sudo sed -i 's/netmon\.example\.com/your.domain.example/g' /etc/nginx/conf.d/wirepulse.conf
+# Obtain the certificate (certbot webroot shown in the nginx config), then:
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Keep nginx's `client_max_body_size` at least as large as `PCAP_MAX_UPLOAD_MB`. The supplied config
+also rate-limits per client IP (`/login` and OIDC login/callback at 10 req/min, burst 5; general
+requests at 20 req/s with a burst of 60) and disables buffering for SSE `/api/events`.
+
+**Caddy alternative:** install `deploy/Caddyfile` as `/etc/caddy/Caddyfile`, set your domain, then
+`sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`. Caddy obtains
+and renews certificates automatically.
+
+### 4. Run WirePulse (loopback only)
+
+**Docker Compose (hardened):**
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f netmon
+```
+
+The container keeps `NETMON_HOST=127.0.0.1` with host networking (needed for live capture on a
+real interface), runs with a read-only root filesystem and only `NET_RAW`/`NET_ADMIN` capabilities,
+persists state in the `wirepulse-data` volume and mounts a tmpfs at `/tmp`. Only nginx/Caddy on
+the host is reachable from the internet. Validate the rendered config with
+`docker compose -f docker-compose.prod.yml config` before deploying. The compose file uses
+`env_file: format: raw` (Docker Compose v2.30+) so `$` characters in password hashes/API keys are
+not interpolated; `NETMON_INTERFACE` from `.env.production` selects the capture interface.
+
+**systemd:**
+
+Install the unit in [`deploy/netmon.service`](../deploy/netmon.service), put the production
+variables from `.env.production` into `/etc/netmon/netmon.env` (mode 0600, owned by root) **without**
+`NETMON_DATA_DIR` so the unit's `/var/lib/netmon` state directory is used, keep the unit's
+`Environment=NETMON_HOST=127.0.0.1`, and add `--check-production` to a deploy step or run
+`python3 advanced_packet_monitor.py --env-file /etc/netmon/netmon.env --check-production` manually
+before `systemctl restart netmon`. The unit grants only `CAP_NET_RAW`/`CAP_NET_ADMIN`, uses a
+dedicated `netmon` user and `ProtectSystem=strict` with writable state in `/var/lib/netmon`.
+
+### 5. Post-deploy verification
+
+```bash
+curl -fsS https://your.domain.example/healthz
+curl -sSI http://your.domain.example/ | head -n 1          # expect 308 redirect to HTTPS
+curl -sSI https://your.domain.example/healthz | grep -i strict-transport-security
+# Direct app port must not be reachable from outside the host:
+curl -m 3 http://YOUR_PUBLIC_IP:9000/healthz || echo "port 9000 not public (good)"
+```
+
+Then log in over HTTPS, confirm the cookie is `HttpOnly; Secure; SameSite=Lax`, create per-integration
+API tokens instead of sharing the admin password, and check the Audit tab shows the real client IPs
+(not only `127.0.0.1`). A wrong client IP means the proxy headers/trusted proxies are misconfigured.
+
+### What production mode enforces
+
+- **Trusted proxy headers only:** `X-Forwarded-For`/`X-Forwarded-Proto` are ignored unless the TCP
+  peer is in `NETMON_TRUSTED_PROXIES`; real client IPs drive login throttling, audit logs and
+  per-IP protection, and HTTPS scheme drives Secure cookies and HSTS.
+- **Allowed hosts:** `Host` must match `NETMON_ALLOWED_HOSTS` (exact or `*.example.com`), blocking
+  DNS-rebinding/Host-header poisoning; loopback health checks remain available locally.
+  A bare `*` is rejected.
+- **HTTPS required:** plaintext GET/HEAD gets a 308 redirect to HTTPS; plaintext API writes and
+  form posts get 403. Cookies are `Secure` when HTTPS or production enforcement is active.
+- **Fail-closed startup:** weak/default passwords, missing explicit session key, missing allowed
+  hosts, `NETMON_METRICS_PUBLIC=1`, demo/no-auth mode, or a missing TLS/proxy configuration stop
+  startup in production with actionable errors.
+- **Headers/fingerprint:** app strips `X-Powered-By`, keeps CSP/frame denial/nosniff/referrer
+  policy/COOP/CORP, and sends HSTS on HTTPS responses. The supplied nginx/Caddy config hides the
+  upstream WSGI `Server` fingerprint (`proxy_hide_header Server` + `server_tokens off`); direct
+  native TLS with Werkzeug still emits Werkzeug's own Server header unless put behind a proxy.
+
+### Operational checklist
+
+- [ ] Back up `DATA_DIR/netmon.db` and any custom rules; test a restore.
+- [ ] Set retention (`NETMON_REPORT_TTL_HOURS`, `NETMON_RETENTION_DAYS`) to match policy.
+- [ ] Restrict SSH and host firewall to admin IPs where possible; fail2ban or provider firewall in front of nginx.
+- [ ] Configure TLS renewal monitoring (certbot timer/Caddy) and uptime checks against `/healthz`.
+- [ ] Keep `NETMON_METRICS_PUBLIC=0`; scrape `/metrics` with a viewer/admin token from localhost or a private monitoring network.
+- [ ] Review audit log/anchor settings and per-integration API tokens; rotate `NETMON_SECRET_KEY` to invalidate sessions if needed.
+- [ ] Keep dependencies and the base Docker image updated; follow `SECURITY.md` disclosure process.
+- [ ] Validate external IdP/firewall/storage integrations in staging before enabling them in production.
+
 ## Configuration file
 
 Settings can come from environment variables, a YAML/JSON file (`--config FILE` or
@@ -41,6 +181,10 @@ CLI flags override both (`--host`, `--port`, `--password`, `--bpf`, `--rules`, `
 
 | Variable | Default | Description |
 |---|---|---|
+| `NETMON_ENV` | `development` | Set `production` for fail-closed validation and production defaults. |
+| `NETMON_ALLOWED_HOSTS` | – | Comma-separated public hostnames accepted in `Host` (required in production; `*.example.com` supported). |
+| `NETMON_TRUSTED_PROXIES` | – | Comma-separated IPs/CIDRs whose `X-Forwarded-For`/`X-Forwarded-Proto` headers are trusted. |
+| `NETMON_REQUIRE_HTTPS` | `true` in production | Redirect plaintext GET/HEAD to HTTPS and reject plaintext writes; Secure cookies/HSTS. |
 | `NETMON_HOST` | `127.0.0.1` | Bind address. Non-loopback binds require a password (auto-generated if none given). |
 | `NETMON_PORT` | `9000` | HTTP(S) port. |
 | `NETMON_USER` | `admin` | Login username. |
@@ -256,6 +400,9 @@ netmon.example.com {
 
 When binding to localhost behind a proxy, remember that NetMon's "no password = localhost only"
 guard checks the `Host` header. Set a password (or hash) for remote access through the proxy.
+For production, use the complete hardened [`deploy/nginx/wirepulse.conf`](../deploy/nginx/wirepulse.conf)
+(or [`deploy/Caddyfile`](../deploy/Caddyfile)) and set `NETMON_ENV=production`,
+`NETMON_ALLOWED_HOSTS`, and `NETMON_TRUSTED_PROXIES=127.0.0.1,::1`.
 
 ## Docker
 
@@ -353,6 +500,7 @@ returns `200` with `"paused": true` — alert on that field if pausing should pa
 
 ## Hardening checklist
 
+- [ ] For internet-facing use, follow the production section above: `NETMON_ENV=production`, `NETMON_ALLOWED_HOSTS`, `NETMON_TRUSTED_PROXIES`, and `--check-production`.
 - [ ] Bind to `127.0.0.1` behind a TLS reverse proxy, or enable `--tls-cert/--tls-key`.
 - [ ] Use `NETMON_PASSWORD_HASH` (or a secret manager) instead of plaintext passwords.
 - [ ] Set a fixed `NETMON_SECRET_KEY`.

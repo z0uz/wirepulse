@@ -24,3 +24,18 @@ docs
 Makefile
 docker-compose.yml
 .pre-commit-config.yaml
+# Never bake local secrets, production env files, certificates or session data into images
+.env*
+*.env
+netmon.yaml
+netmon.yml
+netmon.local.yaml
+*.pem
+*.key
+*.crt
+*.p12
+session.key
+*.db
+*.sqlite
+*.sqlite3
+SESSION_LOG_*.md

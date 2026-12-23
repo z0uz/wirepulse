@@ -21,6 +21,7 @@ netmon.yml
 netmon.local.yaml
 *.env
 .env.*
+!.env.production.example
 *.key
 *.pem
 *.crt
