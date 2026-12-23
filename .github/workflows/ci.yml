@@ -96,7 +96,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      # tshark coverage is tested on 3.12 only. Other Python versions use the
+      # built-in Scapy/display-filter fallback, avoiding slow apt mirror stalls.
       - name: System tools
+        if: matrix.python == '3.12'
         timeout-minutes: 20
         run: |
           sudo rm -f /var/lib/man-db/auto-update   # skip the slow man-db rebuild
