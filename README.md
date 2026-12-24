@@ -470,6 +470,8 @@ docs/                        banner, demo MP4/GIF, architecture, rules, API, Ope
 - **Rules reference** — [docs/RULES.md](docs/RULES.md)
 - **API &amp; OpenAPI** — [docs/API.md](docs/API.md) · [docs/openapi.yaml](docs/openapi.yaml)
 - **Deployment** — [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **Enterprise roadmap** — [TO_ENTERPRISE.md](TO_ENTERPRISE.md)
+- **Threat model &amp; ADRs** — [docs/security/THREAT_MODEL.md](docs/security/THREAT_MODEL.md) · [docs/adr/](docs/adr/README.md)
 - **AI setup** — [AI_SETUP.md](AI_SETUP.md) · [OLLAMA_FIX.md](OLLAMA_FIX.md)
 - **Contributing** — [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - **Security &amp; Changelog** — [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
