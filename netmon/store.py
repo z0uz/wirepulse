@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS http (id INTEGER PRIMARY KEY, ts TEXT, src TEXT, dst 
     host TEXT, path TEXT, status TEXT, user_agent TEXT);
 CREATE TABLE IF NOT EXISTS sites (domain TEXT PRIMARY KEY, type TEXT, count INTEGER, last_seen TEXT);
 CREATE TABLE IF NOT EXISTS api_tokens (id INTEGER PRIMARY KEY, label TEXT, token_hash TEXT UNIQUE, role TEXT,
-    created TEXT, last_used TEXT, revoked INTEGER DEFAULT 0);
+    scopes TEXT, expires_at TEXT, created TEXT, last_used TEXT, revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS suppressions (id TEXT PRIMARY KEY, rule_id TEXT, src TEXT, dst TEXT, until REAL,
     minutes INTEGER, created TEXT, note TEXT);
 CREATE INDEX IF NOT EXISTS alerts_ts ON alerts(ts);
@@ -42,6 +42,8 @@ ALERT_COLUMNS = [
     ('src', 'TEXT'), ('dst', 'TEXT'), ('fingerprint', 'TEXT'), ('note', "TEXT DEFAULT ''"),
     ('updated_at', 'TEXT'),
 ]
+
+TOKEN_COLUMNS = [('scopes', 'TEXT'), ('expires_at', 'TEXT')]
 
 HISTORY = {
     'alerts': ('alerts', ['uid', 'ts', 'type', 'severity', 'message', 'rule_id', 'status', 'mitre'],
@@ -99,6 +101,10 @@ class Store:
             self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS alerts_uid ON alerts(uid)')
             self.db.execute('CREATE INDEX IF NOT EXISTS alerts_status ON alerts(status)')
             self.db.execute('CREATE INDEX IF NOT EXISTS alerts_fingerprint ON alerts(fingerprint)')
+            token_cols = {row[1] for row in self.db.execute('PRAGMA table_info(api_tokens)').fetchall()}
+            for name, ddl in TOKEN_COLUMNS:
+                if name not in token_cols:
+                    self.db.execute(f'ALTER TABLE api_tokens ADD COLUMN {name} {ddl}')
 
     def close(self):
         """Close the SQLite connection (idempotent)."""
@@ -369,30 +375,49 @@ class Store:
         return cur.rowcount > 0
 
     # ------------------------------------------------------------ API tokens
-    def create_token(self, label, token_hash, role='admin'):
+    @staticmethod
+    def _token_row(row):
+        keys = ('id', 'label', 'role', 'scopes', 'expires_at', 'created', 'last_used', 'revoked')
+        item = dict(zip(keys, row))
+        raw_scopes = item.get('scopes')
+        if raw_scopes:
+            try:
+                parsed = json.loads(raw_scopes)
+                item['scopes'] = parsed if isinstance(parsed, list) else None
+            except (TypeError, ValueError):
+                item['scopes'] = None
+        else:
+            item['scopes'] = None
+        return item
+
+    def create_token(self, label, token_hash, role='admin', scopes=None, expires_at=None):
         created = datetime.now().isoformat(timespec='seconds')
+        scopes_json = json.dumps(sorted(set(scopes))) if scopes is not None else None
         with self.db_lock, self.db:
             cur = self.db.execute(
-                'INSERT INTO api_tokens(label, token_hash, role, created, revoked) VALUES (?,?,?,?,0)',
-                (label or 'token', token_hash, role or 'admin', created))
-        return {'id': cur.lastrowid, 'label': label or 'token', 'role': role or 'admin', 'created': created,
-                'last_used': None, 'revoked': 0}
+                'INSERT INTO api_tokens(label, token_hash, role, scopes, expires_at, created, revoked) '
+                'VALUES (?,?,?,?,?,?,0)',
+                (label or 'token', token_hash, role or 'admin', scopes_json, expires_at, created))
+        return {'id': cur.lastrowid, 'label': label or 'token', 'role': role or 'admin',
+                'scopes': sorted(set(scopes)) if scopes is not None else None,
+                'expires_at': expires_at, 'created': created, 'last_used': None, 'revoked': 0}
 
     def list_tokens(self):
         with self.db_lock:
             rows = self.db.execute(
-                'SELECT id, label, role, created, last_used, revoked FROM api_tokens ORDER BY id DESC').fetchall()
-        keys = ('id', 'label', 'role', 'created', 'last_used', 'revoked')
-        return [dict(zip(keys, r)) for r in rows]
+                'SELECT id, label, role, scopes, expires_at, created, last_used, revoked '
+                'FROM api_tokens ORDER BY id DESC').fetchall()
+        return [self._token_row(r) for r in rows]
 
     def find_token(self, token_hash):
         with self.db_lock:
             row = self.db.execute(
-                'SELECT id, label, role, created, last_used, revoked FROM api_tokens WHERE token_hash = ? AND revoked = 0',
+                'SELECT id, label, role, scopes, expires_at, created, last_used, revoked '
+                'FROM api_tokens WHERE token_hash = ? AND revoked = 0',
                 (token_hash,)).fetchone()
         if not row:
             return None
-        return dict(zip(('id', 'label', 'role', 'created', 'last_used', 'revoked'), row))
+        return self._token_row(row)
 
     def touch_token(self, token_id):
         with self.db_lock, self.db:

@@ -829,3 +829,36 @@ Commit `7923436` resolved the Python 3.10 CI timeout:
 - `ruff`, `compileall`, OpenAPI route check (106 routes), fuzz/soak smoke, `scripts/smoke_test.py`, `nginx -t` on generated TLS config, `docker compose -f docker-compose.prod.yml config` and production `--check-production` all passed.
 - Live container check with Waitress + mounted updated source: `/healthz` 200, unknown Host 400, HTTP `/login` 308 → HTTPS, trusted-proxy HTTPS login 200, Secure/HttpOnly/SameSite cookie + HSTS present.
 - Remaining production operations: actual DNS/TLS certificate issuance, host firewall rules and external IdP/storage/firewall integration validation are deployment-environment steps, not repository code gates.
+
+---
+
+## 18. Identity & RBAC Foundation
+
+**Date:** 2026-12-24
+
+**Scope:** Roadmap Phase 1 (`E1.1`–`E1.3` scoped tokens) — centralized RBAC and token governance.
+
+### Implemented
+
+- **Central permission catalog and system roles** (`netmon/roles.py`):
+  - Default-deny permission map covering all 106 Flask routes with per-method permissions.
+  - System roles: `owner`, `admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`.
+  - Separation of duties: token issuing/revoking (`tokens:write`) is limited to owner/admin; `security_admin` has security operations without token issuing; `analyst` gets investigation/raw access without containment; `responder` adds `response:execute`; `viewer` is sanitized read-only; `auditor` gets audit read/verify/export + case/token metadata read; `integration` gets ingest + read-only telemetry.
+- **Central authorization enforcement** (`netmon/web.py`):
+  - Every authenticated/non-public request is checked against the endpoint/method permission map; unknown endpoints/methods fail closed.
+  - Raw packet payloads are only returned to identities with `raw:read` (viewer/auditor/integration remain sanitized).
+  - Demo mode uses viewer permissions; local no-auth mode retains admin behavior.
+- **Scoped and expiring API tokens** (`netmon/auth.py`, `netmon/store.py`):
+  - Optional `scopes` (validated subset of role permissions), optional `expires_in_days` (1–3650), expiry enforcement on every verification, and expired-token rejection/status.
+  - SQLite migration adds `scopes`/`expires_at` token columns for existing databases; memory backend parity retained.
+  - Token create/revoke API audit events; `GET /api/session` returns effective permissions for the current identity.
+  - Token UI updated with all system roles, optional scopes and expiry, plus scopes/expires/expired status in the table.
+- **Documentation:** `docs/DEPLOYMENT.md`, `docs/API.md`, `docs/openapi.yaml`, `README.md`, `TO_ENTERPRISE.md` progress, and `docs/security/THREAT_MODEL.md` §6/§11 updates.
+
+### Verification
+
+- New `tests/test_rbac.py` covers route/method permission coverage, role separation-of-duties invariants, role enforcement across representative endpoints, scoped token narrowing/rejection, expiry enforcement and API validation.
+- **280 tests passed, 5 opt-in external integration tests skipped by default**
+- Coverage: **77.40%** (70% gate)
+- `ruff` and OpenAPI route coverage checks passed.
+- Remaining Phase 1 work: admin-defined custom roles, token rotation/IP metadata, MFA/WebAuthn, SAML/SCIM, and server-side session revocation.

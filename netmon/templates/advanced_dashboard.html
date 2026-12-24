@@ -3545,14 +3545,22 @@
                         <div class="card-body">
                             <p style="color:var(--text-2);font-size:12px;margin-bottom:12px;">
                                 Tokens authenticate API clients without sharing the dashboard password. Only a SHA-256 hash is stored — the plaintext token is shown once at creation. Send it as <code>Authorization: Bearer nm_…</code> or <code>X-API-Key: nm_…</code>.
-                                <strong style="color:var(--amber);">admin</strong> tokens can change state; <strong style="color:var(--sky);">viewer</strong> tokens are read-only (GET only).
+                                Tokens use system roles (<strong style="color:var(--amber);">admin/owner</strong> full control; <strong style="color:var(--sky);">viewer</strong> sanitized read-only; analyst, responder, security_admin, auditor and integration roles), optional permission scopes and optional expiry.
                             </p>
-                            <div class="controls-row">
-                                <input class="input" type="text" id="tokenLabel" placeholder="Token label (e.g. ci-pipeline)" size="30">
+                            <div class="controls-row" style="flex-wrap:wrap;">
+                                <input class="input" type="text" id="tokenLabel" placeholder="Token label (e.g. ci-pipeline)" size="24">
                                 <select id="tokenRole" title="Token role">
+                                    <option value="viewer">viewer · sanitized read-only</option>
+                                    <option value="analyst">analyst · investigate/cases/raw</option>
+                                    <option value="responder">responder · analyst + containment</option>
+                                    <option value="security_admin">security_admin · security ops</option>
+                                    <option value="auditor">auditor · audit/compliance</option>
+                                    <option value="integration">integration · ingest/read</option>
                                     <option value="admin">admin · full control</option>
-                                    <option value="viewer">viewer · read-only</option>
+                                    <option value="owner">owner · full control</option>
                                 </select>
+                                <input class="input" type="text" id="tokenScopes" placeholder="Optional scopes (comma-separated)" size="28">
+                                <input class="input" type="number" id="tokenExpires" min="1" max="3650" placeholder="Expires in days" style="width:130px;">
                                 <button class="icon-btn primary" onclick="createToken()">Create Token</button>
                             </div>
                             <div id="newTokenBox"></div>

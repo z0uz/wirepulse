@@ -6,7 +6,7 @@
 | Version | 2.0 |
 | Status | Draft for security/architecture review |
 | Date | 2026-12-23 |
-| Baseline | WirePulse v4.0.0, commit `10dec55` (internet-facing production hardening) + `e238303` roadmap |
+| Baseline | WirePulse v4.0.0, commit `10dec55` (internet-facing production hardening) + RBAC slice 2026-12-24 |
 | Owner | Security Architecture / Platform Engineering (assign named owners in Phase 0) |
 | Review cadence | Every major release, significant architecture change, or at least quarterly |
 | Related documents | [`TO_ENTERPRISE.md`](../../TO_ENTERPRISE.md), [`docs/DEPLOYMENT.md`](../DEPLOYMENT.md), [`SECURITY.md`](../../SECURITY.md), [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md), [`docs/adr/`](../adr/) |
@@ -34,8 +34,9 @@ response defaults, and hash-chained audit logging.
 
 The largest remaining risks are **enterprise capability gaps rather than single-node auth defects**:
 
-1. **Coarse authorization and identity:** only `admin`/`viewer` roles; no granular RBAC, MFA,
-   SAML, SCIM, session revocation, or custom/tenant roles (TM-IA-02, TM-IA-04, TM-IA-05).
+1. **Identity depth:** system RBAC, route-level permissions, scoped/expiring tokens and token audit
+   are now implemented; MFA, SAML, SCIM, custom/tenant roles and session revocation remain
+   (TM-IA-02, TM-IA-04, TM-IA-05, TM-IA-11).
 2. **Frontend XSS/CSP weakness:** inline event handlers and `innerHTML` require `unsafe-inline`
    script attributes/styles; stored untrusted packet/alert/case content can become XSS if any sink
    is missed (TM-API-04, TM-IA-03, ADR-0013).
@@ -226,7 +227,7 @@ multi-tenant or regulated enterprise platform** until the P0 items in Section 7 
 | Domain | Implemented Controls | Gaps / Owner Notes |
 |---|---|---|
 | Authentication | PBKDF2/scrypt passwords, HMAC-signed `HttpOnly; Secure; SameSite=Lax` session cookies, CSRF token on cookie mutations, login lockout `429`/`Retry-After`, API tokens stored SHA-256 hashed, OIDC PKCE/state/nonce/JWKS/iss/aud/exp validation | No MFA/WebAuthn, SAML, SCIM, session revocation list; throttle is in-memory/per-IP; OIDC group mapping limited |
-| Authorization | `admin`/`viewer` roles; viewer blocked from raw/PCAP/evidence/decode/stream/search/case/audit/token management; demo blocks writes/raw; admin gates | No granular permission matrix/custom roles/scopes/token expiry/tenant scoping; route checks are partly path-list based |
+| Authorization | Central default-deny permission catalog and endpoint/method map (`netmon/roles.py`); system roles owner/admin/security_admin/analyst/responder/viewer/auditor/integration; scoped + expiring API tokens with create/revoke audit; viewer/analyst raw separation; demo blocks writes/raw | No admin-defined custom roles, token rotation/IP history, MFA step-up, tenant scoping, or response approval workflow yet |
 | Edge/transport | `NETMON_ENV=production` fail-closed validator, HTTPS enforcement (308/403), allowed hosts, trusted proxy resolution (ignores untrusted XFF/XFP), Secure cookies/HSTS, CSP/frame/nosniff/referrer/COOP/CORP/Permissions-Policy, proxy hides Server/Via | CSP still needs `unsafe-inline` for script attributes/styles; app-level global rate limit absent (proxy only); native TLS uses Werkzeug server |
 | Input/upload/parser | Request body caps (`MAX_CONTENT_LENGTH`, 2 MB non-upload), JSON object checks, integer bounds, archive/PCAP limits in pipeline, tshark concurrency semaphore + per-call timeouts in current call sites, argv-only subprocesses | No per-process CPU/memory/filesystem/seccomp sandbox for tshark/parsers; archive bomb tests/limits need proof; Rust/Python parser fuzzing is partial |
 | Data/redaction | Viewer/demo strips payload/hex dump; admin-only raw endpoints; credential/secret redaction in secrets audit and Rust sensor previews/query paths; viewer raw path gates; `.dockerignore` excludes env/keys/certs/databases/session logs | Local DB/files/backups not encrypted by default; retention/legal hold/WORM not complete; redaction tests need expansion |
@@ -248,11 +249,11 @@ multi-tenant or regulated enterprise platform** until the P0 items in Section 7 
 | ID | STRIDE | Threat / Scenario | Current Controls | Residual | Required Mitigation (Roadmap) |
 |---|---|---|---|---|---|
 | TM-IA-01 | Spoofing | Password brute force / credential stuffing against `/login` or Basic auth from distributed bots | PBKDF2 hashes, per-IP lockout, proxy rate limits | **High** | MFA/WebAuthn, IdP federation, breached-password checks where possible, distributed rate limits/WAF, per-account alerts (E1.4, E1.6/7) |
-| TM-IA-02 | Elevation | Admin account compromise or insider misuse: one admin role can change rules, tokens, raw data, AI config and firewall actions | Strong auth baseline, audit chain, role checks | **High** | Granular RBAC, separation of duties, approval workflow for response/config, alerting on sensitive actions (E1.1/2, E5.2) |
+| TM-IA-02 | Elevation | Admin account compromise or insider misuse: admin/owner can change rules, tokens, raw data, AI config and firewall actions; security_admin cannot issue tokens but still broad | Strong auth baseline, audit chain, system RBAC separation of duties (token issuing vs security ops), scoped tokens | **High** | Approval workflow for response/config, MFA step-up, custom role tuning, alerting on sensitive actions (E1.3/4, E5.2) |
 | TM-IA-03 | Spoofing / Elevation | Stolen session cookie or XSS lets attacker act as admin; inline handlers/`innerHTML` widen XSS risk | HttpOnly/SameSite/Secure cookies, CSRF token, CSP (partial), Origin checks | **High** | Strict CSP without `unsafe-inline`, Trusted Types/safe DOM rendering, session revocation/device list, re-auth for high-risk actions (E1.5, E6.7, E10.1/2) |
 | TM-IA-04 | Spoofing | Phishing/IdP session without MFA; OIDC admin group misconfiguration grants admin | OIDC strict signature/iss/aud/nonce/exp; unset admin group defaults viewer | **Medium** | MFA/step-up, SAML/OIDC role mapping review UI, SCIM deprovisioning, explicit admin group allowlist + startup validation (E1.4/6/7/8) |
-| TM-IA-05 | Tampering / Elevation | Over-privileged or leaked API token; no token expiry/scopes; viewer token might be abused if a raw route is missed | Only SHA-256 hash stored, revocable, admin viewer raw-path gates, path tests | **Medium** | Scoped tokens, expiry/rotation, per-route permission matrix tests, token usage/audit (E1.3, E11.4) |
-| TM-IA-06 | Info disclosure | Viewer/demo bypasses via export/search/stream/tree endpoints leaks raw payloads or credentials | `_is_privileged_raw_path`, `_public_packet` strips payload/hex for viewer/demo, admin gates, tests | **Medium** | Central permission layer covering every route, tenant scoping, automated redaction matrix tests (E1.2, E1.12, E11.4) |
+| TM-IA-05 | Tampering / Elevation | Over-privileged or leaked API token; viewer token abused via missed route | Hashed storage, role + scope permission map, expiry/rejection, central route/method matrix tests, token create/revoke audit | **Medium** | Token rotation flow, last-used IP/device display, automated expiry notifications, custom scope review (E1.3, E8.4) |
+| TM-IA-06 | Info disclosure | Viewer/demo bypasses via export/search/stream/tree endpoints leaks raw payloads or credentials | Central `raw:read`/case/audit permission gates; `_public_packet` strips payload/hex unless `raw:read`; explicit route/method coverage tests | **Medium** | Tenant scoping, automated redaction matrix tests across all roles, ongoing route classification review (E1.12, E11.4) |
 | TM-IA-07 | Spoofing | Host header poisoning/DNS rebinding tricks app into accepting cross-origin/forged Host requests | `NETMON_ALLOWED_HOSTS` enforced; prod fails if empty; loopback health only for loopback peer; Origin check | **Medium** | Keep allowlist mandatory; add security regression tests for every host/proxy mode; WAF/Host checks at edge (E11.4) |
 | TM-IA-08 | Spoofing | Forged `X-Forwarded-For`/`X-Forwarded-Proto` poisons audit IPs, bypasses HTTPS or evades IP throttle | Headers trusted only from configured proxy peers, right-to-left chain parsing, broad ranges rejected, Waitress preserves headers for app policy | **Medium** | Proxy templates/tests, deployment lint, monitor for proxy config drift; avoid exposing app port; periodic audit IP validation (E8, E11) |
 | TM-IA-09 | Denial | Attacker triggers per-IP lockout on a known victim IP (login DoS) | Throttle scoped to real client IP behind trusted proxy | **Medium** | Adaptive/delayed rate limits, account-based escalation, CAPTCHA/IdP lockout, monitoring/alerts (E1.4, E8.4) |
@@ -451,6 +452,7 @@ Incident runbook requirement: security contact, severity levels, containment/iso
 |---|---|---|---|
 | 1.0 (historical audit) | 2026-12-22 | Initial audit | Pre-hardening audit context in `docs/AUDIT.md`; findings remediated in subsequent batches |
 | 2.0 | 2026-12-23 | Security/Platform roadmap | Enterprise threat model with current v4 controls, STRIDE analysis, residual risk ranking, verification plan, and open Phase 0 decisions |
+| 2.1 | 2026-12-24 | Identity/RBAC slice | Updated authorization controls for centralized RBAC, role matrix, scoped/expiring tokens and token audit |
 
 **Review checklist before marking Approved:**
 

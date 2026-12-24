@@ -4398,15 +4398,17 @@
                 const rows = await r.json();
                 if (!r.ok) throw new Error(rows.error || `HTTP ${r.status}`);
                 document.getElementById('tokensContainer').innerHTML = rows.length ? `
-                    <table><thead><tr><th>ID</th><th>Label</th><th>Role</th><th>Created</th><th>Last Used</th><th>Status</th><th></th></tr></thead>
+                    <table><thead><tr><th>ID</th><th>Label</th><th>Role</th><th>Scopes</th><th>Expires</th><th>Created</th><th>Last Used</th><th>Status</th><th></th></tr></thead>
                     <tbody>${rows.map(t => `<tr>
                         <td class="mono">${escapeHtml(t.id)}</td>
                         <td>${escapeHtml(t.label || '')}</td>
                         <td>${escapeHtml(t.role || '')}</td>
+                        <td class="mono" style="font-size:10.5px;">${escapeHtml(Array.isArray(t.scopes) ? t.scopes.join(', ') : 'role default')}</td>
+                        <td class="mono" style="font-size:11px;">${escapeHtml(t.expires_at || 'never')}</td>
                         <td class="mono" style="font-size:11px;">${escapeHtml(t.created || '')}</td>
                         <td class="mono" style="font-size:11px;">${escapeHtml(t.last_used || 'never')}</td>
-                        <td>${t.revoked ? '<span class="badge">revoked</span>' : '<span class="badge badge-emerald">active</span>'}</td>
-                        <td>${t.revoked ? '' : `<button class="icon-btn" onclick="revokeToken(${Number(t.id)})">Revoke</button>`}</td>
+                        <td>${t.revoked ? '<span class="badge">revoked</span>' : (t.expired ? '<span class="badge badge-rose">expired</span>' : '<span class="badge badge-emerald">active</span>')}</td>
+                        <td>${(t.revoked || t.expired) ? '' : `<button class="icon-btn" onclick="revokeToken(${Number(t.id)})">Revoke</button>`}</td>
                     </tr>`).join('')}</tbody></table>` : '<div class="empty-state">No API tokens yet.</div>';
             } catch (e) {
                 document.getElementById('tokensContainer').innerHTML = `<div class="empty-state">Could not load tokens: ${escapeHtml(e.message)}</div>`;
@@ -4416,21 +4418,31 @@
         async function createToken() {
             const label = document.getElementById('tokenLabel').value.trim() || 'token';
             const roleEl = document.getElementById('tokenRole');
-            const role = roleEl ? roleEl.value : 'admin';
+            const role = roleEl ? roleEl.value : 'viewer';
+            const scopesEl = document.getElementById('tokenScopes');
+            const scopes = scopesEl ? scopesEl.value.split(',').map(x => x.trim()).filter(Boolean) : [];
+            const expiresEl = document.getElementById('tokenExpires');
+            const expiresDays = expiresEl ? expiresEl.value.trim() : '';
+            const payload = { label, role };
+            if (scopes.length) payload.scopes = scopes;
+            if (expiresDays) payload.expires_in_days = Number(expiresDays);
             try {
                 const r = await apiFetch('/api/tokens', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ label, role })
+                    body: JSON.stringify(payload)
                 });
                 const d = await r.json();
                 if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+                const expiry = d.expires_at ? ` · expires ${escapeHtml(d.expires_at)}` : '';
                 document.getElementById('newTokenBox').innerHTML = `
                     <div class="token-box">
-                        <strong>New ${escapeHtml(d.role || role)} token “${escapeHtml(d.label)}” (shown once):</strong><br>
+                        <strong>New ${escapeHtml(d.role || role)} token “${escapeHtml(d.label)}” (shown once${expiry}):</strong><br>
                         <span id="newTokenValue">${escapeHtml(d.token)}</span>
                         <button class="icon-btn" style="margin-left:8px;" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('newTokenValue').textContent)">Copy</button>
                     </div>`;
                 document.getElementById('tokenLabel').value = '';
+                if (scopesEl) scopesEl.value = '';
+                if (expiresEl) expiresEl.value = '';
                 loadTokens();
             } catch (e) { alert('Could not create token: ' + e.message); }
         }

@@ -109,9 +109,11 @@ These are proposed targets to turn into signed-off SLOs in Phase 0. Do not treat
 
 **Goal:** Replace the two-role single-tenant model with enterprise-grade identity, least-privilege authorization, and tenant isolation.
 
-- [ ] **E1.1 — Permission model design (P0, M):** Define permissions (`packets:read`, `raw:read`, `alerts:write`, `cases:write`, `tokens:manage`, `audit:read`, `response:execute`, `settings:manage`, etc.) and system roles (`owner`, `admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`).
-- [ ] **E1.2 — Central authorization layer (P0, L):** Implement a single policy/permission check used by every Flask route, API token, session, and WebSocket/SSE path; remove ad-hoc role string checks. Add exhaustive route-to-permission tests.
+- [x] **E1.1 — Permission model design (P0, M):** *(Completed 2026-12-24: `netmon/roles.py` permission catalog + system roles `owner/admin/security_admin/analyst/responder/viewer/auditor/integration`; see `tests/test_rbac.py`.)* Define permissions (`packets:read`, `raw:read`, `alerts:write`, `cases:write`, `tokens:manage`, `audit:read`, `response:execute`, `settings:manage`, etc.) and system roles (`owner`, `admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`).
+- [x] **E1.2 — Central authorization layer (P0, L):** *(Completed 2026-12-24: default-deny endpoint/method permission map in `netmon/roles.py`, enforced in `_check_access`, route/method coverage test + role enforcement tests.)* Implement a single policy/permission check used by every Flask route, API token, session, and WebSocket/SSE path; remove ad-hoc role string checks. Add exhaustive route-to-permission tests.
 - [ ] **E1.3 — Custom roles and scoped API tokens (P1, M):** Allow admin-defined roles or scoped tokens with explicit permission sets and expiry/rotation; show token last-used/IP/scope; support one-time secret display.
+  - [x] Scoped API tokens, expiry (`expires_in_days`), expired-token rejection/status, token UI and create/revoke audit (2026-12-24).
+  - [ ] Admin-defined custom roles, token rotation flow and last-used IP display (next).
 - [ ] **E1.4 — MFA / WebAuthn (P0, L):** TOTP and/or WebAuthn/passkey enrollment, recovery codes, step-up authentication for response actions, token management, audit export, and permission changes.
 - [ ] **E1.5 — Session management hardening (P0, M):** Server-side session registry or revocation list; device/session list; revoke all sessions; idle/absolute timeout; rotation on privilege change; session binding/audit events.
 - [ ] **E1.6 — SAML 2.0 SSO (P0, L):** SP/IdP metadata, signed assertions, audience/recipient/time validation, group/attribute mapping, logout handling, config validation, and test IdP fixtures.

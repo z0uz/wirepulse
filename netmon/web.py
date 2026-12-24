@@ -20,7 +20,7 @@ from scapy.all import IP, IPv6, TCP, UDP, wrpcap
 from netmon import (__version__, alerts, allowlist, audit_log, auth, baseline, capture, carver, cases, config,
                     detections, diagnostics, dissect, display_filter, ebpf_probe, enrich, eta, events, fleet,
                     flight_recorder, incident, ingest, metrics, notify, oidc, pcap_analyzer, pcap_diff, proc_attrib,
-                    proxy, respond, rule_import, storage_backends, store, threat_feeds, workbench)
+                    proxy, respond, roles, rule_import, storage_backends, store, threat_feeds, workbench)
 from netmon.ai import ai_analyzer
 from netmon.jobs import JobManager
 from netmon.llm import LLMError
@@ -66,9 +66,13 @@ def _public_packet(pkt):
     endpoints remain available for sanitized telemetry.
     """
     out = {k: v for k, v in pkt.items() if k not in PACKET_DETAIL_FIELDS}
-    if has_request_context() and (_is_demo_mode() or g.get('auth_role', 'admin') != 'admin'):
-        out.pop('payload', None)
-        out.pop('hex_dump', None)
+    if has_request_context():
+        perms = g.get('auth_permissions')
+        if perms is None:
+            perms = roles.permissions_for_role(g.get('auth_role', 'admin'))
+        if _is_demo_mode() or 'raw:read' not in perms:
+            out.pop('payload', None)
+            out.pop('hex_dump', None)
     out['color_rule'] = display_filter.classify_packet_color(pkt)
     return out
 
@@ -244,10 +248,10 @@ def _host_allowed():
 
 
 def _authenticate_request():
-    """Return (ok, method, csrf_token, role). Supports Basic auth, API tokens and session cookies."""
+    """Return (ok, method, csrf_token, role, user, permissions) for the request identity."""
     a = request.authorization
     if a and (a.type or '').lower() == 'basic' and _verify_credentials(a.username, a.password):
-        return True, 'basic', '', 'admin', str(AUTH.get('user') or a.username or 'admin')
+        return True, 'basic', '', 'admin', str(AUTH.get('user') or a.username or 'admin'), roles.ALL_PERMISSIONS
     token = ''
     header = request.headers.get('Authorization', '')
     if header.lower().startswith('bearer '):
@@ -260,15 +264,21 @@ def _authenticate_request():
             role = str(record.get('role') or 'admin').lower()
             if role not in auth.VALID_ROLES:
                 role = 'viewer'
+            scopes = record.get('scopes')
+            if isinstance(scopes, str):
+                scopes = [part.strip() for part in scopes.split(',') if part.strip()]
+            elif scopes is not None and not isinstance(scopes, (list, tuple, set)):
+                scopes = None
+            perms = roles.resolve_permissions(role, scopes)
             user = str(record.get('label') or record.get('id') or 'token')
-            return True, 'token', '', role, user
+            return True, 'token', '', role, user, perms
     session = auth.verify_session(request.cookies.get(auth.SESSION_COOKIE))
     if session and session.get('u'):
         role = str(session.get('role') or 'admin').lower()
         if role not in auth.VALID_ROLES:
-            role = 'admin'
-        return True, 'session', session.get('csrf', ''), role, str(session.get('u'))
-    return False, '', '', '', ''
+            role = 'viewer'
+        return True, 'session', session.get('csrf', ''), role, str(session.get('u')), roles.permissions_for_role(role)
+    return False, '', '', '', '', frozenset()
 
 
 def _csrf_from_request():
@@ -317,6 +327,7 @@ def _check_access():
     g.auth_via = 'none'
     g.csrf = ''
     g.auth_role = 'viewer' if _is_demo_mode() else 'admin'
+    g.auth_permissions = roles.permissions_for_role(g.auth_role)
     g.auth_user = 'demo' if _is_demo_mode() else 'local'
     path = request.path
     if not _host_allowed():
@@ -354,7 +365,7 @@ def _check_access():
     if path == '/metrics' and config.METRICS_PUBLIC:
         return None
     if _auth_required():
-        ok, via, csrf, role, user = _authenticate_request()
+        ok, via, csrf, role, user, perms = _authenticate_request()
         if not ok:
             if path.startswith('/api/') or path in ('/metrics', '/api'):
                 return Response(json.dumps({'error': 'authentication required'}) + '\n', 401,
@@ -365,19 +376,18 @@ def _check_access():
         g.csrf = csrf
         g.auth_role = role
         g.auth_user = user
+        g.auth_permissions = perms
         if via == 'session' and request.method not in ('GET', 'HEAD', 'OPTIONS'):
             if not auth.csrf_matches(csrf, _csrf_from_request()):
                 return jsonify({'error': 'invalid or missing CSRF token'}), 403
-        if role != 'admin':
-            if path.startswith('/api/tokens') or path.startswith('/api/tokens/'):
-                return jsonify({'error': 'admin role required for token management'}), 403
-            if _is_privileged_raw_path(path):
-                return jsonify({'error': 'admin role required for raw capture/evidence access'}), 403
-            if request.method not in ('GET', 'HEAD', 'OPTIONS'):
-                return jsonify({'error': 'read-only viewer token cannot perform this action'}), 403
     elif request.host.rsplit(':', 1)[0] not in LOOPBACK_HOSTS:
         # No password: only answer to localhost names (blocks DNS-rebinding from web pages)
         return Response('Dashboard has no password; set NETMON_PASSWORD to allow remote access\n', 403)
+    required = roles.required_permissions(request.endpoint, request.method)
+    if required is not None and not required.issubset(g.get('auth_permissions') or frozenset()):
+        if path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'insufficient permissions', 'required': sorted(required)}), 403
+        return Response('Forbidden: insufficient permissions\n', 403, content_type='text/plain')
     return None
 
 
@@ -467,6 +477,7 @@ def api_session():
         'authenticated': (not required) or via != 'none',
         'user': getattr(g, 'auth_user', '') if required else '',
         'role': getattr(g, 'auth_role', 'admin'),
+        'permissions': sorted(getattr(g, 'auth_permissions', frozenset())),
         'via': via,
         'csrf_token': getattr(g, 'csrf', ''),
         'hashed_password': bool(AUTH.get('hashed')),
@@ -1595,11 +1606,25 @@ def api_tokens():
         return jsonify(auth.list_api_tokens())
     body = _json_body()
     role = str(body.get('role') or 'admin').lower()
+    scopes = body.get('scopes')
+    if isinstance(scopes, str):
+        scopes = [part.strip() for part in scopes.split(',') if part.strip()]
+    expires_in_days = body.get('expires_in_days')
     try:
-        record = auth.create_api_token(label=str(body.get('label') or 'token')[:80], role=role)
+        record = auth.create_api_token(
+            label=str(body.get('label') or 'token')[:80],
+            role=role,
+            scopes=scopes,
+            expires_in_days=expires_in_days,
+        )
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
-    events.bus.publish('token_created', {'id': record['id'], 'label': record['label'], 'role': record['role']})
+    _audit('token.create', record['id'], {'role': record['role'], 'scopes': record.get('scopes'),
+                                          'expires_at': record.get('expires_at')})
+    events.bus.publish('token_created', {
+        'id': record['id'], 'label': record['label'], 'role': record['role'],
+        'scopes': record.get('scopes'), 'expires_at': record.get('expires_at'),
+    })
     return jsonify(record), 201
 
 
@@ -1607,6 +1632,7 @@ def api_tokens():
 def api_token_delete(token_id):
     if not auth.revoke_api_token(token_id):
         return jsonify({'error': 'token not found'}), 404
+    _audit('token.revoke', token_id)
     return jsonify({'revoked': token_id})
 
 
@@ -1900,6 +1926,7 @@ def public_config():
             'session_hours': config.SESSION_HOURS,
             'login_max_failures': config.LOGIN_MAX_FAILURES,
             'roles': list(auth.VALID_ROLES),
+            'role_labels': dict(roles.ROLE_LABELS),
         },
     }
 

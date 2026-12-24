@@ -553,6 +553,19 @@ paths:
               type: object
               properties:
                 label: {type: string, default: token}
+                role:
+                  type: string
+                  default: admin
+                  enum: [owner, admin, security_admin, analyst, responder, viewer, auditor, integration]
+                scopes:
+                  type: array
+                  items: {type: string}
+                  description: Optional permission scopes, must be a subset of the selected role permissions.
+                expires_in_days:
+                  type: number
+                  minimum: 1
+                  maximum: 3650
+                  description: Optional token lifetime in days; omitted means no expiry.
       responses:
         '201':
           description: Token created
@@ -564,6 +577,7 @@ paths:
                   - type: object
                     properties:
                       token: {type: string, example: nm_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx}
+        '400': {$ref: '#/components/responses/BadRequest'}
 
   /api/tokens/{token_id}:
     delete:
@@ -2339,9 +2353,17 @@ components:
       properties:
         id: {type: integer}
         label: {type: string}
-        role: {type: string}
-        created: {type: number}
-        last_used: {type: number, nullable: true}
+        role:
+          type: string
+          enum: [owner, admin, security_admin, analyst, responder, viewer, auditor, integration]
+        scopes:
+          type: array
+          nullable: true
+          items: {type: string}
+        expires_at: {type: string, nullable: true, format: date-time}
+        expired: {type: boolean}
+        created: {type: string}
+        last_used: {type: string, nullable: true}
         revoked: {type: integer}
 
     AIStatus:

@@ -324,19 +324,38 @@ depend on `DATA_DIR`:
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 ```
 
-### API tokens
+### API tokens and RBAC
 
 Create tokens from **API Tokens** in the dashboard or via the API:
 
 ```bash
-curl -u admin:PASS -H 'Content-Type: application/json' -d '{"label":"prometheus"}' \
+# Example: read-only Prometheus-style token with a 90-day expiry
+curl -u admin:PASS -H 'Content-Type: application/json' \
+  -d '{"label":"monitoring","role":"auditor","scopes":["metrics:read","telemetry:read"],"expires_in_days":90}' \
   http://localhost:9000/api/tokens
-# {"id": 1, "label": "prometheus", "role": "admin", "token": "nm_...", ...}
+# {"id": 1, "label": "monitoring", "role": "auditor", "scopes": [...], "expires_at": "...", "token": "nm_...", ...}
 ```
 
 The token is shown once; only its SHA-256 hash is stored. Use it as
 `Authorization: Bearer nm_...` or `X-API-Key: nm_...`. Revoke with `DELETE /api/tokens/<id>` or the
-dashboard. Tokens are not subject to CSRF (they are not ambient browser credentials).
+dashboard. Tokens are not subject to CSRF (they are not ambient browser credentials). Expired
+tokens are rejected and shown as `expired` in the token list.
+
+Every non-public route is guarded by a centralized default-deny permission map
+(`netmon/roles.py`) with a route/method coverage test. System roles:
+
+| Role | Summary |
+|---|---|
+| `owner`, `admin` | Full control including token issuing. |
+| `security_admin` | Security operations, rules, capture, response, audit, tokens read; **cannot issue/revoke tokens**. |
+| `analyst` | Sanitized telemetry + raw packets/workbench, alerts/cases/suppressions, PCAP analysis, AI use, evidence capture; no containment execution or token/rule administration. |
+| `responder` | Analyst permissions plus active containment execution (`response:execute`). |
+| `viewer` | Sanitized read-only telemetry/alerts/rules/config/metrics/fleet; no raw packets, cases, audit, tokens, or mutations. |
+| `auditor` | Viewer-safe telemetry plus audit read/verify/export, cases read/export and token metadata read. |
+| `integration` | Ingest (`ingest:write`) and read-only telemetry/alerts/rules/config. |
+
+Tokens may be narrowed further with `scopes` (a subset of the role permissions); unknown or
+out-of-role scopes are rejected with `400`. Use `expires_in_days` (1–3650) for automatic expiry.
 
 ### Login lockout
 

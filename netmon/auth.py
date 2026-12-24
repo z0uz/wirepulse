@@ -10,15 +10,16 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from netmon import config, store
+from netmon import config, roles, store
 
 SESSION_COOKIE = 'netmon_session'
 CSRF_HEADER = 'X-CSRF-Token'
 TOKEN_PREFIX = 'nm_'
-VALID_ROLES = ('admin', 'viewer')
+VALID_ROLES = roles.VALID_ROLES
 _PBKDF2_ITERATIONS = 260000
 
 _secret = None
@@ -104,7 +105,7 @@ def create_session(user, csrf=None, hours=None, now=None, role='admin'):
     ttl = (config.SESSION_HOURS if hours is None else hours) * 3600
     role = str(role or 'admin').lower()
     if role not in VALID_ROLES:
-        role = 'admin'
+        role = 'viewer'
     payload = {'u': str(user), 'role': role, 'exp': now + ttl,
                'csrf': csrf or new_csrf_token(), 'iat': now}
     body = _b64e(json.dumps(payload, separators=(',', ':')).encode('utf-8'))
@@ -200,27 +201,31 @@ class _MemoryTokens:
         self._rows = {}
         self._next_id = 1
 
-    def create(self, label, token_hash, role):
-        from datetime import datetime
+    @staticmethod
+    def _public(row):
+        return {k: row.get(k) for k in ('id', 'label', 'role', 'scopes', 'expires_at',
+                                        'created', 'last_used', 'revoked')}
+
+    def create(self, label, token_hash, role, scopes=None, expires_at=None):
         with self._lock:
             tid = self._next_id
             self._next_id += 1
             row = {'id': tid, 'label': label or 'token', 'role': role or 'admin',
-                   'created': datetime.now().isoformat(timespec='seconds'), 'last_used': None,
-                   'revoked': 0, 'token_hash': token_hash}
+                   'scopes': sorted(set(scopes)) if scopes is not None else None,
+                   'expires_at': expires_at, 'created': datetime.now().isoformat(timespec='seconds'),
+                   'last_used': None, 'revoked': 0, 'token_hash': token_hash}
             self._rows[tid] = row
-            return {k: row[k] for k in ('id', 'label', 'role', 'created', 'last_used', 'revoked')}
+            return self._public(row)
 
     def list(self):
         with self._lock:
-            return [{k: r[k] for k in ('id', 'label', 'role', 'created', 'last_used', 'revoked')}
-                    for r in sorted(self._rows.values(), key=lambda x: x['id'], reverse=True)]
+            return [self._public(r) for r in sorted(self._rows.values(), key=lambda x: x['id'], reverse=True)]
 
     def find(self, token_hash):
         with self._lock:
             for r in self._rows.values():
                 if r['token_hash'] == token_hash and not r['revoked']:
-                    return {k: r[k] for k in ('id', 'label', 'role', 'created', 'last_used', 'revoked')}
+                    return self._public(r)
         return None
 
     def touch(self, token_id):
@@ -249,33 +254,95 @@ def _token_backend():
             _memory_tokens.touch, _memory_tokens.revoke)
 
 
-def create_api_token(label='token', role='admin'):
-    """Create an API token. The plaintext value is returned once and only its SHA-256 is stored."""
-    role = str(role or 'admin').lower()
-    if role not in VALID_ROLES:
-        raise ValueError(f'role must be one of {", ".join(VALID_ROLES)}')
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _parse_timestamp(value):
+    if not value:
+        return None
+    text = str(value).strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        parsed = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def token_expired(record, now=None):
+    if not record or not record.get('expires_at'):
+        return False
+    exp = _parse_timestamp(record.get('expires_at'))
+    if exp is None:
+        return True
+    current = now or _utcnow()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return exp <= current.astimezone(timezone.utc)
+
+
+def create_api_token(label='token', role='admin', scopes=None, expires_in_days=None, expires_at=None):
+    """Create a role/scoped API token; plaintext is returned once, only SHA-256 stored."""
+    role = roles.normalize_role(role or 'admin')
+    scope_list = roles.normalize_scopes(scopes)
+    if scope_list is not None:
+        allowed = roles.permissions_for_role(role)
+        outside = [scope for scope in scope_list if scope not in allowed]
+        if outside:
+            raise ValueError('scope(s) not permitted for role ' + role + ': ' + ', '.join(outside))
+    if expires_at is not None and str(expires_at).strip():
+        parsed = _parse_timestamp(expires_at)
+        if parsed is None:
+            raise ValueError('expires_at must be an ISO-8601 timestamp')
+        if parsed <= _utcnow():
+            raise ValueError('expires_at must be in the future')
+        expires_at = parsed.isoformat()
+    elif expires_in_days is not None and str(expires_in_days).strip() != '':
+        try:
+            days = float(expires_in_days)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('expires_in_days must be a number') from exc
+        if days <= 0 or days > 3650:
+            raise ValueError('expires_in_days must be between 0 and 3650 (max 10 years)')
+        expires_at = (_utcnow() + timedelta(days=days)).isoformat()
+    else:
+        expires_at = None
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     create, _list, _find, _touch, _revoke = _token_backend()
-    record = create(label or 'token', hash_token(raw), role)
+    record = create(label or 'token', hash_token(raw), role, scopes=scope_list, expires_at=expires_at)
     return {**record, 'token': raw}
 
 
 def list_api_tokens():
     _create, list_fn, _find, _touch, _revoke = _token_backend()
-    return list_fn()
+    rows = list_fn()
+    now = _utcnow()
+    out = []
+    for row in rows:
+        item = dict(row)
+        item['expired'] = token_expired(item, now)
+        out.append(item)
+    return out
 
 
 def verify_api_token(token):
-    """Return the token record if valid and not revoked (updates last_used)."""
+    """Return the token record if valid, unrevoked and unexpired (updates last_used)."""
     if not token or not str(token).startswith(TOKEN_PREFIX):
         return None
     _create, _list, find, touch, _revoke = _token_backend()
     record = find(hash_token(token))
-    if record:
-        try:
-            touch(record['id'])
-        except Exception:
-            pass
+    if not record:
+        return None
+    if token_expired(record):
+        return None
+    try:
+        touch(record['id'])
+    except Exception:
+        pass
     return record
 
 

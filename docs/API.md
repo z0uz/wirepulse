@@ -12,7 +12,7 @@ A machine-readable OpenAPI 3.0 description lives in [`docs/openapi.yaml`](openap
 
 | Method | Header / cookie | CSRF required? | Notes |
 |---|---|---|---|
-| API token | `Authorization: Bearer nm_…` or `X-API-Key: nm_…` | No | Create at `POST /api/tokens` (or dashboard → API Tokens). Only the SHA-256 hash is stored. Roles: `admin` (default, full control) or `viewer` (read-only GET, no token management). |
+| API token | `Authorization: Bearer nm_…` or `X-API-Key: nm_…` | No | Create at `POST /api/tokens` (or dashboard → API Tokens). Only the SHA-256 hash is stored. System roles: `owner`/`admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`; optional `scopes` subset and `expires_in_days` (1–3650). Authorization is enforced per endpoint/method by the central permission map; expired/revoked tokens are rejected. |
 | HTTP Basic | `Authorization: Basic base64(user:password)` | No | Backward compatible with v2. Default user `admin`; password from `--password` / `NETMON_PASSWORD` / `NETMON_PASSWORD_HASH`. |
 | Session cookie | `netmon_session=…` (set by `POST /login`) | **Yes** for non-GET | Send `X-CSRF-Token: <csrf_token>` (or `csrf_token` form/JSON field). Token is returned by login and `GET /api/session`. |
 
@@ -301,11 +301,16 @@ List tokens (hashes are never returned): `[{"id": 1, "label": "ci", "role": "adm
 
 ### `POST /api/tokens`
 
-Body: `{"label": "ci"}`. Returns `201` with the plaintext token **once**:
+Body: `{"label": "ci"}` or with RBAC options `{"label": "monitoring", "role": "auditor", "scopes": ["metrics:read", "telemetry:read"], "expires_in_days": 90}`.
+Returns `201` with the plaintext token **once** (hashes is stored, never returned):
 
 ```json
-{"id": 1, "label": "ci", "role": "admin", "token": "nm_…", "created": 1797840000.0}
+{"id": 1, "label": "monitoring", "role": "auditor", "scopes": ["metrics:read", "telemetry:read"],
+ "expires_at": "2027-03-24T12:00:00+00:00", "token": "nm_…", "created": "2026-12-24T12:00:00"}
 ```
+
+Invalid roles, unknown/out-of-role scopes and invalid expiry return `400`. Requires `tokens:write`
+(owner/admin by default; `security_admin` can read tokens but not issue/revoke them).
 
 ### `DELETE /api/tokens/<id>`
 
