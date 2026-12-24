@@ -16,6 +16,7 @@ network_monitor_backup_*.tgz
 !samples/demo.pcap
 
 # Local configuration and secrets may contain passwords, webhook URLs and API keys
+SESSION_LOG_*.md
 netmon.yaml
 netmon.yml
 netmon.local.yaml

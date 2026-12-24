@@ -1,8 +1,32 @@
 # Changelog
 
-All notable changes to **Advanced Packet Monitor** are documented here.
+All notable changes to **WirePulse** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **Internet-facing production hardening**: trusted reverse-proxy handling, allowed-host enforcement,
+  HTTPS enforcement, Secure cookies/HSTS, fail-closed `NETMON_ENV=production` validation with
+  `--check-production`, raw `--env-file` loader, nginx/Caddy TLS configs, hardened production
+  Compose stack, `.env.production.example`, and secret-safe `.dockerignore`.
+- **Central RBAC and scoped tokens**: default-deny endpoint/method permission map with 8 system roles
+  (`owner`, `admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`),
+  scoped/expiring API tokens, expired-token rejection, token create/revoke audit, and updated token UI.
+- **Security/governance docs**: threat model v2, initial ADRs (0001–0013), enterprise roadmap, public
+  roadmap, support/governance docs, ADR template/index, and architecture refresh.
+- **Open-source repository preparation**: unified branding/repository URLs, contributor/support
+  metadata, CODEOWNERS, cargo Dependabot, and release SBOM/checksum/signing hardening.
+
+### Security
+
+- Viewer/demo payloads are stripped by `raw:read` permission; older packet detail fallback rebuilds
+  metadata from the raw ring without un-redacting credential-bearing frames.
+- Firewall unblock now fails closed when `NETMON_ALLOW_FIREWALL=1` is not set.
+- Rust sensor/parser previews and raw JSONL events redact cleartext credentials and URL query secrets.
+- Fixed capture connection-tracking variable shadowing regression (`detail_cache`).
 
 ## [4.0.0] - 2026-12-22
 
@@ -226,6 +250,6 @@ the `/api/full-stats` response shape.
   summaries and the standalone raw-text PCAP analyzer (`--pcap` / `pcap_analyzer.py`) with
   tshark/Scapy engines, stream reassembly, credential extraction and start scripts.
 
-[3.0.0]: https://github.com/z0uz/advanced-packet-monitor/compare/v2.0.0...v3.0.0
-[2.0.0]: https://github.com/z0uz/advanced-packet-monitor/compare/v1.0.0...v2.0.0
-[1.0.0]: https://github.com/z0uz/advanced-packet-monitor/releases/tag/v1.0.0
+[3.0.0]: https://github.com/z0uz/wirepulse/compare/v2.0.0...v3.0.0
+[2.0.0]: https://github.com/z0uz/wirepulse/compare/v1.0.0...v2.0.0
+[1.0.0]: https://github.com/z0uz/wirepulse/releases/tag/v1.0.0

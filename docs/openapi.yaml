@@ -11,7 +11,7 @@ info:
     Cookie-authenticated state-changing requests must send `X-CSRF-Token`.
   license:
     name: MIT
-    url: https://github.com/z0uz/advanced-packet-monitor/blob/main/LICENSE
+    url: https://github.com/z0uz/wirepulse/blob/main/LICENSE
 servers:
   - url: http://localhost:9000
     description: Default local dashboard

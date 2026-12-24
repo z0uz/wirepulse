@@ -1,6 +1,6 @@
 # Deployment & Configuration Guide
 
-This guide covers running NetMon v3 in production: configuration files, authentication, TLS,
+This guide covers running WirePulse v4 in production: configuration files, authentication, TLS,
 Docker/Compose, systemd, Prometheus, notifications and AI providers.
 
 > **Legal note:** only capture on networks you own or are explicitly authorized to monitor. See
@@ -9,8 +9,8 @@ Docker/Compose, systemd, Prometheus, notifications and AI providers.
 ## Installation
 
 ```bash
-git clone https://github.com/z0uz/advanced-packet-monitor.git
-cd advanced-packet-monitor
+git clone https://github.com/z0uz/wirepulse.git
+cd wirepulse
 python3 -m venv /opt/netmon/venv && /opt/netmon/venv/bin/pip install -r requirements.txt
 ```
 

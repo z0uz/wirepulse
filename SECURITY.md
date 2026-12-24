@@ -45,7 +45,8 @@ This network monitoring tool is designed for **legitimate network administration
 3. **Access Control**
    - Only authorized users should access the tool
    - Use strong passwords for web dashboard if exposed
-   - Don't expose the dashboard to the internet
+   - Prefer localhost or a trusted network; for internet-facing deployments follow
+     `docs/DEPLOYMENT.md` (TLS reverse proxy, allowed hosts, trusted proxies and production validation)
 
 ### What This Tool Can See
 
@@ -211,13 +212,13 @@ export NETMON_PERSIST=0               # don't keep history on disk
 export MONITOR_KEEP_PACKETS=2000      # fewer packets kept in memory
 ```
 
-#### Dashboard & API authentication (v3)
+#### Dashboard & API authentication (v4)
 
 | Mechanism | Use case | Notes |
 |---|---|---|
 | Login page (`/login`) | Humans in a browser | Signed HMAC session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS), CSRF token required on mutations |
 | HTTP Basic auth | Legacy scripts / existing integrations | Still supported for backward compatibility; password is hashed in memory for login verification |
-| API tokens (`Authorization: Bearer nm_…` or `X-API-Key`) | Automation, CI, scripts | Only the SHA-256 hash is stored in SQLite; shown once at creation; revoke at any time from the dashboard or `DELETE /api/tokens/<id>` |
+| API tokens (`Authorization: Bearer nm_…` or `X-API-Key`) | Automation, CI, scripts | Only the SHA-256 hash is stored in SQLite; roles/scopes/optional expiry enforced by central RBAC; shown once at creation; revoke at any time from the dashboard or `DELETE /api/tokens/<id>` |
 | `--no-auth` / `NETMON_NO_AUTH=1` | Local-only debugging | Only answers to `localhost`/`127.0.0.1`; remote requests get 403 |
 
 Additional protections:
@@ -249,9 +250,11 @@ Additional protections:
 
 ### Reporting a Vulnerability
 
+See [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) for trust boundaries, assets and known residual risks.
+
 Please **do not** open a public issue for security vulnerabilities.
 
-- Preferred: use GitHub's [private vulnerability reporting](https://github.com/z0uz/advanced-packet-monitor/security/advisories/new)
+- Preferred: use GitHub's [private vulnerability reporting](https://github.com/z0uz/wirepulse/security/advisories/new)
   for this repository.
 - Include: affected version/commit, reproduction steps or proof of concept, impact assessment and
   any suggested fix.
@@ -263,8 +266,8 @@ Please **do not** open a public issue for security vulnerabilities.
 
 | Version | Supported |
 |---|---|
-| 3.x | ✅ security fixes |
-| 2.x and older | ❌ upgrade to 3.x |
+| 4.x | ✅ security fixes |
+| 3.x and older | ❌ upgrade to 4.x |
 
 ## Compliance Considerations
 

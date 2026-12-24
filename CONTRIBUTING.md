@@ -1,6 +1,6 @@
-# Contributing to Advanced Packet Monitor
+# Contributing to WirePulse
 
-Thanks for your interest in improving Advanced Packet Monitor! This guide covers how to set up a
+Thanks for your interest in improving WirePulse! This guide covers how to set up a
 development environment, the conventions we follow and how to submit changes.
 
 ## Code of Conduct
@@ -21,12 +21,12 @@ unacceptable behavior to the maintainer listed in that document.
 
 ## Development setup
 
-Requires Python 3.9+ (3.13 recommended). System tools `tshark` and `tcpdump` are optional but
+Requires Python 3.10+ (3.13 recommended; CI runs 3.10–3.13). System tools `tshark` and `tcpdump` are optional but
 used by some tests and the PCAP analyzer.
 
 ```bash
-git clone https://github.com/z0uz/advanced-packet-monitor.git
-cd advanced-packet-monitor
+git clone https://github.com/z0uz/wirepulse.git
+cd wirepulse
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 pip install -e .
@@ -46,7 +46,8 @@ Or directly:
 
 ```bash
 python -m pytest -q
-ruff check netmon tests advanced_packet_monitor.py pcap_analyzer.py
+ruff check netmon tests scripts advanced_packet_monitor.py pcap_analyzer.py
+python scripts/check_openapi_routes.py
 ```
 
 Live capture requires root/`CAP_NET_RAW`; everything else (PCAP analysis, replay, tests) works
@@ -54,8 +55,8 @@ without privileges. **Only capture on networks you own or are authorized to moni
 
 ## Project conventions
 
-- **Python 3.9 compatibility**: no `match` statements, no `X | Y` type unions evaluated at
-  runtime, no `list[str]` in annotations that are evaluated at import time.
+- **Python 3.10+ compatibility**: target Python 3.10 (CI covers 3.10–3.13); keep new code
+  readable and avoid unnecessary syntax/new heavy dependencies.
 - **Style**: Ruff rules `E4`, `E7`, `E9`, `F` (see `[tool.ruff]` in `pyproject.toml`). Line length
   limit is 140. Keep new code type-annotation friendly where it helps readability.
 - **No new required heavy dependencies** without discussion. Optional features should degrade
@@ -67,9 +68,9 @@ without privileges. **Only capture on networks you own or are authorized to moni
 - **Thread safety**: capture, detection and web threads run concurrently. Guard shared state
   with `monitor_data['lock']` or the owning component's lock. Never block packet processing on
   network I/O (use the notification queue).
-- **Dashboard** is a single self-contained HTML file with inline scripts and no external CDNs.
+- **Dashboard** uses self-hosted static JS (`netmon/static/app.js`) with no external CDNs.
   Use the `apiFetch()` wrapper (adds the CSRF token) for mutations and escape untrusted values
-  with the existing `esc()` helper.
+  with the existing HTML-escaping helpers. Strict CSP/XSS cleanup is an active roadmap item.
 - **Rules** live in `netmon/rulepacks/builtin.yml`; thresholds are gated by the detection engine
   using `config` values, so built-in rules should not hard-code numeric thresholds that duplicate
   config (override via `when:` only for non-threshold conditions).
@@ -80,8 +81,8 @@ without privileges. **Only capture on networks you own or are authorized to moni
 
 - Put tests in `tests/test_*.py`; `tests/conftest.py` isolates `NETMON_DATA_DIR` in a temp folder.
 - Mock network calls (`requests`, `smtplib`) — tests must run offline and quickly.
-- For web tests, use Flask's `test_client()`; see `tests/test_web_v3.py` for auth, CSRF, token
-  and lockout examples. Remember to restore `web.AUTH` and any singleton state in fixtures.
+- For web tests, use Flask's `test_client()`; see `tests/test_web_v3.py`, `tests/test_rbac.py`,
+  and `tests/test_production_hardening.py` for auth, RBAC, CSRF, token, proxy and lockout examples. Remember to restore `web.AUTH` and any singleton state in fixtures.
 - For new detection rules or detectors, add a test in `tests/test_detections.py` that feeds
   synthetic `packet_info` dicts with a controlled `now` timestamp.
 - New endpoints need tests and an entry in `docs/openapi.yaml` and `docs/API.md`.

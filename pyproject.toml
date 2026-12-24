@@ -86,7 +86,7 @@ ignore = [
     "E402",   # legacy conditional imports in capture.py
     "E741",   # short loop names kept for readability in existing analyzers
     "E501",   # long lines are fine in HTML/report templates
-    "UP006",  # typing.List etc. kept for Python 3.9 compatibility in places
+    "UP006",  # typing.List etc. kept for older typing compatibility in places
     "UP007",
     "UP035",
     "UP045",

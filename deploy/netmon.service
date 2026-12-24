@@ -1,6 +1,6 @@
 [Unit]
 Description=Advanced Packet Monitor (NetMon) network security console
-Documentation=https://github.com/z0uz/advanced-packet-monitor
+Documentation=https://github.com/z0uz/wirepulse
 After=network-online.target
 Wants=network-online.target
 

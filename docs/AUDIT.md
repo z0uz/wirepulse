@@ -1,7 +1,7 @@
 # WirePulse / NetMon — Full Code & Security Audit
 
 **Audit date:** 2026-12-22  
-**Repository:** `advanced-packet-monitor` (branded WirePulse)  
+**Repository:** `z0uz/wirepulse` (originally `advanced-packet-monitor`)
 **Commit audited:** `53b4d4d` (`ui(cases): render full AI investigation report inline inside C1 Incident Case Locker`)  
 **Version:** `4.0.0`  
 **Scope:** 137 tracked files, ~20.6k lines of Python/templates/tests, configuration, Docker/systemd assets, CI, and documentation.

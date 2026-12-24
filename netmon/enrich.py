@@ -210,7 +210,7 @@ def reload_blocklist():
 
 
 def _fetch(url, dest, gz=False):
-    req = urllib.request.Request(url, headers={'User-Agent': 'advanced-packet-monitor'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'WirePulse'})
     with urllib.request.urlopen(req, timeout=60) as r:
         data = r.read()
     if gz:

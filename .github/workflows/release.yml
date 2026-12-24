@@ -5,11 +5,12 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   build:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,12 +39,21 @@ jobs:
         run: |
           python -m pip install --upgrade twine
           python -m twine check dist/*
+      - name: Generate SBOM and checksums
+        run: |
+          python -m pip install --upgrade pip-audit
+          pip-audit -r requirements.txt -f cyclonedx-json -o dist/sbom-python.cdx.json
+          cd dist && sha256sum * > SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
 
   docker:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -66,6 +76,7 @@ jobs:
             type=semver,pattern={{major}}
             type=raw,value=latest
       - uses: docker/build-push-action@v7
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -74,9 +85,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          sbom: true
+          provenance: mode=max
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+      - name: Sign container image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}"
 
   release:
     needs: [build, docker]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

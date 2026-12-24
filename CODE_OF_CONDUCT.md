@@ -62,7 +62,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainer, Zaher El Siddik, via the contact information
 on the [GitHub profile](https://github.com/z0uz) or by opening a confidential
-report through GitHub's [private vulnerability reporting](https://github.com/z0uz/advanced-packet-monitor/security/advisories/new)
+report through GitHub's [private vulnerability reporting](https://github.com/z0uz/wirepulse/security/advisories/new)
 if the matter is sensitive. All complaints will be reviewed and investigated
 promptly and fairly.
 

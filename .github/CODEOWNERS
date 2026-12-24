@@ -1,0 +1,12 @@
+# Default code owners: maintainers review changes across the repository.
+* @z0uz
+
+# Security-sensitive areas require explicit maintainer review.
+/netmon/auth.py @z0uz
+/netmon/roles.py @z0uz
+/netmon/oidc.py @z0uz
+/netmon/proxy.py @z0uz
+/netmon/production.py @z0uz
+/netmon/respond.py @z0uz
+/.github/workflows/ @z0uz
+/docs/security/ @z0uz

@@ -1,193 +1,171 @@
-# Architecture
+# WirePulse Architecture
 
-Advanced Packet Monitor v3 is a single Python process with a Scapy capture thread, a background
-detection/AI pipeline, and a Flask web application served by Waitress (or Werkzeug). Everything
-is stored locally; the only outbound network calls are optional (threat-intel downloads, LLM
-providers, notifications).
+WirePulse is a self-hosted **network detection and response (NDR) console** written primarily in
+Python (Flask + Scapy) with an optional Rust parser/sensor core. It combines live or replay packet
+capture, a Wireshark-style browser workbench, MITRE ATT&CK-aligned detections, alerting, AI-assisted
+triage, incident cases, audit logging, optional active response, and a distributed fleet hub.
+
+> This document describes the current v4 architecture. For security boundaries and threats see
+> [`docs/security/THREAT_MODEL.md`](security/THREAT_MODEL.md); for enterprise evolution see
+> [`TO_ENTERPRISE.md`](../TO_ENTERPRISE.md) and [`docs/adr/`](adr/README.md).
+
+## High-Level Topology
 
 ```
-                       ┌────────────────────────────────────────────────────────────┐
- pcap file ──replay──▶ │  Capture thread (netmon/capture.py)                        │
- NIC ──sniff()────────▶ │   decode → streams (HTTP/TLS) → secrets audit → state      │
-                       └───────────────┬───────────────────────────────┬────────────┘
-                                       │ packet_info + extra_events    │ alerts
-                                       ▼                               ▼
-                       ┌───────────────────────────────┐   ┌──────────────────────────┐
-                       │ DetectionEngine (detections.py)│   │ AlertManager (alerts.py)  │
-                       │  detectors → events → RuleSet  │──▶│  lifecycle, notes,        │
-                       │  cooldown · suppression · MITRE│   │  suppressions             │
-                       └───────┬───────────────┬───────┘   └────────────┬─────────────┘
-                               │               │                        │
-                     notify.submit()     events.bus.publish()      store (SQLite)
-                               ▼               ▼                        │
-                       ┌──────────────┐  ┌──────────────────┐           │
-                       │ Notifier     │  │ SSE /api/events  │           │
-                       │ webhook/slack│  └──────────────────┘           │
-                       │ discord/tg/  │                                 │
-                       │ ntfy/email   │                                 │
-                       └──────────────┘                                 │
-                                                                        ▼
-   browser ◀── dashboard (single HTML + inline JS, SSE + polling) ──▶ Flask app (web.py)
-   curl/CI ◀── REST API / OpenAPI ◀──────────────────────────────────▶  auth (Basic/session/token)
-   Prometheus ◀── GET /metrics ────────────────────────────────────────▶  metrics.py
+            Internet / monitored network
+                         │
+              TLS reverse proxy (nginx/Caddy)
+              trusted X-Forwarded-* headers
+                         │ loopback HTTP
+                         ▼
+   ┌──────────────────────────────────────────────────────────────┐
+   │ Web/API process — Flask app served by Waitress/Werkzeug       │
+   │  proxy trust → Host allowlist → HTTPS check → auth/RBAC →    │
+   │  CSRF → permission map → Flask routes → SSE/static/UI         │
+   └───────┬──────────────────────┬───────────────────────────────┘
+           │                      │
+           │                      ├──► Outbound integrations (optional)
+           │                      │    OIDC IdP, LLM providers, threat feeds,
+           │                      │    webhooks/SMTP, storage backends, audit anchor
+           │                      ▼
+           │            ┌──────────────────────────────┐
+           │            │ Persistence                  │
+           │            │ SQLite WAL (netmon.db)       │
+           │            │ audit_log.db + local anchor  │
+           │            │ reports/PCAP/keylogs/fleet   │
+           │            │ optional CH/DuckDB/Postgres  │
+           │            └──────────────────────────────┘
+           │
+           ▼
+   ┌──────────────────────────────────────────────┐
+   │ Capture / ingest pipeline                    │
+   │  Scapy sniff or replay                       │
+   │  optional dumpcap PCAPNG ring backend        │
+   │  Rust parser/sensor (optional)               │
+   │  decode → TCP reassembly → secret redaction  │
+   └───────────────────────┬──────────────────────┘
+                           ▼
+   ┌──────────────────────────────────────────────┐
+   │ Detection & response pipeline                │
+   │  behavioral detectors + YAML rules + Sigma/  │
+   │  Suricata import + baselines/fingerprints    │
+   │  → alerts → notifications/AI/audit/SSE       │
+   └──────────────────────────────────────────────┘
 ```
 
-## Modules
+## Process Model (Current Single-Node Baseline)
 
-| Module | Responsibility |
-|---|---|
-| `netmon/cli.py` | Entry point: preloads `--config`, parses CLI flags, sets up logging, starts capture + ARP scanner thread, configures auth and serves the WSGI app. |
-| `netmon/config.py` | All settings from env vars and an optional YAML/JSON config file (env takes precedence). Imported by every module. |
-| `netmon/capture.py` | `AdvancedPacketMonitor`: Scapy sniffing or pcap replay, packet decoding into normalized `packet_info` dicts, TCP reassembly via `StreamAssembler`, redacted secrets audit, state updates, alert emission, pcap writing, pause flag. |
-| `netmon/streams.py` | Lightweight TCP reassembly for HTTP headers and TLS ClientHello records (out-of-order tolerant). `parse_client_hello()` extracts SNI, ALPN, supported version (incl. TLS 1.3), cipher count and JA3; `last_tls` exposes details to the capture thread. |
-| `netmon/state.py` | Thread-safe in-memory `monitor_data` (packets, stats, devices, connections, sites, HTTP, alerts deque of 200, secret leaks, AI summary) guarded by `monitor_data['lock']`. |
-| `netmon/detections.py` | `DetectionEngine`: stateful behavioral detectors → normalized events → rule matching → alerts (cooldown, suppression, MITRE, evidence). Tracks stats for `/metrics`. |
-| `netmon/rules.py` | `Rule`, `RuleSet`, `validate_rule_dict`, field operators, safe templating, built-in + custom loading/overrides. |
-| `netmon/rulepacks/builtin.yml` | 18 built-in YAML rules (`NETMON-001` … `NETMON-018`). |
-| `netmon/mitre.py` | ATT&CK technique lookup (`T1046` → `{id, technique, tactic}`). |
-| `netmon/alerts.py` | `AlertManager`: list/filter/get alerts, status transitions (`new`/`acked`/`resolved`), notes, suppression CRUD and matching, counts. |
-| `netmon/notify.py` | `Channel` subclasses (webhook, Slack, Discord, Telegram, ntfy, email), `Notifier` with severity filter, per-rule cooldown and bounded async queue, `format_alert_text()`. |
-| `netmon/events.py` | `EventBus`: thread-safe pub/sub used by SSE clients and alert/update broadcasts. |
-| `netmon/store.py` | SQLite persistence (`netmon.db`) with schema migrations: history tables (alerts, dns, http, devices, sites), alert lifecycle columns, suppressions, API tokens. No-ops gracefully when `NETMON_PERSIST=0`. |
-| `netmon/auth.py` | Password hashing/verification (Werkzeug PBKDF2), HMAC-signed session cookies, CSRF comparison, per-IP `LoginThrottle`, API token generation/verification (SHA-256 hashes, SQLite or in-memory fallback). |
-| `netmon/llm.py` | `LLMClient`: unified chat/stream/status for Ollama, OpenAI-compatible, Anthropic and Gemini with provider auto-detection. |
-| `netmon/ai.py` | `AIAnalyzer` singleton wrapping `LLMClient`: background live summaries, PCAP report assessment, incident assessment, chat/streaming, status. |
-| `netmon/incident.py` | Incident context builder and Markdown / self-contained HTML renderers (escaped, printable). |
-| `netmon/metrics.py` | Prometheus text exposition (0.0.4) with no extra dependency. |
-| `netmon/web.py` | Flask app: authentication middleware (Basic, session cookie + CSRF, API token, lockout), dashboard, REST API, SSE, `/healthz`, `/metrics`, security headers, cross-origin blocking. |
-| `netmon/jobs.py` | Background PCAP analysis jobs: progress, preview, report download, TTL cleanup. |
-| `netmon/pcap_analyzer.py` | Offline raw-text PCAP report engine (tshark or Scapy). |
-| `netmon/enrich.py` | MAC vendor lookup (OUI), GeoIP/ASN (MaxMind/DB-IP `.mmdb`), threat-intel blocklists and `--update-intel`. |
-| `netmon/secrets_audit.py` | Redacted cleartext secret/credential and encryption-hygiene audit with A+–F grading. |
-| `netmon/templates/` | `advanced_dashboard.html` (single-file dashboard with inline CSS/JS, no CDN), `login.html`, `packet_detail.html`. |
+- **Main/WSGI process:** configuration, authentication/RBAC, Flask API/dashboard, SSE stream,
+  background threads (capture, AI worker, notifier queue, PCAP jobs, threat-feed refresh).
+- **Capture thread:** Scapy `sniff()`/replay or opt-in dumpcap ring watcher; packet processing is
+  kept non-blocking for network I/O.
+- **Shared state:** protected in-memory structures in `netmon/state.py` plus SQLite for
+  history/alerts/tokens/suppressions and `audit_log.db` for the hash-chained audit trail.
+- **Optional Rust core/sensor:** `rust/wirepulse_core` exposes a PyO3 parser and a Linux
+  `wirepulse-sensor` binary (AF_PACKET live capture with optional classic BPF filter). Python keeps
+  the full Scapy fallback for exotic protocol/stream cases.
 
-## Threading model
+The enterprise roadmap replaces single-node SQLite/in-memory pieces with PostgreSQL, ClickHouse,
+object storage, shared Redis/Valkey state, and durable worker queues; see `TO_ENTERPRISE.md` and
+ADRs `0001`–`0005`.
 
-| Thread | Created by | Work |
+## Module Responsibilities
+
+| Area | Modules | Responsibility |
 |---|---|---|
-| Main | `cli.main()` | Config, capture startup, WSGI server (`waitress.serve` or Werkzeug). |
-| Capture | `start_monitor()` / Scapy | `sniff()` loop or `replay_file()`; calls `process_packet()` sequentially per packet. |
-| ARP scanner | `start_monitor()` (live only) | Periodic ARP scan of the local subnet for device discovery. |
-| AI worker | `ai.py` | Periodic traffic summary when AI is configured (`NETMON_AI_INTERVAL`, default 30 s). |
-| Notifier | first `Notifier.submit()` | Drains the bounded queue and posts to channels; never blocks capture. |
-| Flask request threads | Waitress/Werkzeug | Dashboard/API requests. Shared state is protected by `monitor_data['lock']`, `AlertManager.lock`, `EventBus` subscriber locks and `metrics._lock`. |
-| PCAP jobs | `JobManager` | Background report generation for uploaded captures. |
+| Entry point & config | `netmon/cli.py`, `netmon/config.py` | CLI/env/YAML config, `--check-production`, `--env-file`, server startup, logging, graceful shutdown |
+| Production policy | `netmon/production.py`, `netmon/proxy.py` | Fail-closed production validation, trusted reverse-proxy IP/scheme resolution |
+| Web/API | `netmon/web.py` | Flask routes, SSE, uploads/downloads, CSP/security headers, CSRF/origin checks, rate limits/body caps |
+| Identity & access | `netmon/auth.py`, `netmon/roles.py`, `netmon/oidc.py` | Password hashing, signed sessions, OIDC PKCE/JWKS, login throttle, hashed/scoped/expiring API tokens, central permission catalog/role matrix |
+| Capture & parsing | `netmon/capture.py`, `netmon/streams.py`, `netmon/ring_capture.py` | Live/replay capture, protocol decoding, TCP reassembly for HTTP/TLS, bounded packet rings, dumpcap backend |
+| PCAP workbench | `netmon/pcap_analyzer.py`, `netmon/dissect.py`, `netmon/display_filter.py`, `netmon/workbench.py`, `netmon/tshark_limit.py` | Offline PCAP reports, tshark/Scapy protocol tree, display filters, isolated uploaded capture sessions, tshark concurrency control |
+| Detection & intel | `netmon/detections.py`, `netmon/rules.py`, `netmon/fingerprint.py`, `netmon/baseline.py`, `netmon/enrich.py`, `netmon/threat_feeds.py`, `netmon/ingest.py`, `netmon/rule_import.py` | Behavioral detectors, YAML rules, JA3/JA4/HASSH/DHCP/HTTP2/OS fingerprints, baselines, GeoIP/ASN, feeds, EVE/Zeek ingest, Sigma/Suricata import |
+| Alerting & cases | `netmon/alerts.py`, `netmon/cases.py`, `netmon/notify.py`, `netmon/incident.py` | Alert lifecycle/suppression, case locker/STIX export, notifications, Markdown/HTML incident reports |
+| AI analyst | `netmon/ai.py`, `netmon/llm.py` | Provider abstraction (Ollama/OpenAI-compatible/Anthropic/Gemini), metadata summaries/chat/streaming, packet/filter assistance |
+| Response & fleet | `netmon/respond.py`, `netmon/fleet.py`, `netmon/ebpf_probe.py`, `netmon/flight_recorder.py` | Guarded iptables/nftables/webhook containment, fleet heartbeat/edge agent, eBPF readiness probe, evidence snapshots |
+| Persistence & audit | `netmon/store.py`, `netmon/audit_log.py`, `netmon/storage_backends.py`, `netmon/jobs.py` | SQLite WAL history/tokens/suppressions, optional ClickHouse/DuckDB/PostgreSQL mirrors, SHA-256 audit chain + anchors, PCAP report jobs |
+| Frontend | `netmon/templates/*.html`, `netmon/static/app.js`, `netmon/static/packet_detail.js` | Zero-scroll SOC wallboard, topology/workbench UI, login/packet pages; self-hosted assets, no CDN |
+| Verification | `tests/`, `scripts/`, `.github/workflows/` | 280+ pytest tests, Rust tests, smoke/fuzz/soak, OpenAPI route check, CI/CodeQL/security/SBOM/Docker |
 
-Capture must stay non-blocking: detection evaluation is pure in-memory work, notifications are
-queued, and AI calls happen in the AI worker or request threads.
+## Request Authorization Flow
 
-## Packet pipeline
+1. `proxy.apply_forwarded_headers()` resolves client IP/scheme only from `NETMON_TRUSTED_PROXIES`.
+2. `NETMON_ALLOWED_HOSTS` and HTTPS enforcement run before any handler.
+3. Body-size caps and demo-mode read-only guards run early.
+4. Authentication resolves one of: Basic auth, API token (`Authorization: Bearer` / `X-API-Key`),
+   or signed session cookie. API tokens carry a role and optional scopes/expiry; revocation and
+   expiry reject authentication.
+5. Session-authenticated mutations require `X-CSRF-Token`; cross-origin mutations are rejected.
+6. `netmon/roles.py:required_permissions(endpoint, method)` maps every non-public Flask route to
+   explicit permission(s). Missing/unknown mappings fail closed.
+7. Effective permissions are the role permissions (or scoped token intersection); routes check the
+   full required set, raw packet/evidence endpoints require `raw:read`, and viewer/demo payloads
+   are stripped unless `raw:read` is held.
+8. Sensitive actions write hash-chained audit records with actor, role, target and client IP.
 
-1. `sniff()` (optionally with a BPF filter) or `replay_file()` yields a Scapy packet.
-2. `process_packet()` checks `is_paused()`; when paused the packet is ignored (capture thread stays alive).
-3. Decoders extract link/network/transport info into `packet_info` (`src_ip`, `dst_ip`,
-   `protocol`, `size`, `payload_size`, `details`, `http_info`, `payload`).
-   - TCP payloads go through `StreamAssembler.feed()`, which returns complete HTTP heads and the
-     SNI of a ClientHello; `last_tls` carries full TLS details (version, ALPN, cipher count, JA3).
-   - DNS details include `qtype`, `rcode`, `query`; ICMP includes type/code/payload size.
-4. `secrets_audit` scans for cleartext credentials; findings are stored redacted and exposed as
-   `credential_exposure` events to the detection engine.
-5. `monitor_data` is updated (packets deque, stats, protocol counters, devices, connections,
-   sites, HTTP, secret leaks).
-6. If the detection engine is active (`NETMON_DETECTIONS=1`, default), `engine.evaluate(packet_info,
-   extra_events=...)` runs. Each returned alert gets `uid`, `status`, `timestamp`, is appended to
-   `monitor_data['alerts']`, persisted via `store`, and published on `events.bus` (`alert`).
-   Without the engine (`--no-detections`), the legacy inline alerts still fire.
-7. When a notification channel is configured, alerts are queued to the `Notifier`.
+## Capture & Detection Pipeline
 
-## Detection engine
+1. Scapy sniff/replay (or dumpcap ring / Rust sensor) yields packets.
+2. Packet decoder extracts L2–L7 metadata, HTTP/DNS/TLS/FTP/SMTP/Telnet details, TCP streams, and
+   fingerprints. Cleartext credential findings are redacted before storage/display.
+3. Bounded packet/ring buffers and detail caches update live state; raw frames may be kept for the
+   workbench and exports subject to configured limits.
+4. `DetectionEngine` evaluates stateful detectors and YAML rules, applies allowlists/suppressions
+   and cooldown, writes alerts to live state/SQLite and publishes events.
+5. Notifications are queued; AI analysis uses metadata/redacted findings only; optional containment
+   actions run only through guarded adapters with audit logging.
 
-`DetectionEngine.evaluate()` runs stateful detectors over each packet and produces events. A
-`RuleSet` matches events against enabled rules. For each match:
+## Storage & Data Handling
 
-- **Cooldown** — fingerprint = `rule_id|dedupe fields…`; suppressed for `ALERT_COOLDOWN` seconds.
-- **Suppression** — checked via `AlertManager.is_suppressed(rule_id, src, dst)`.
-- **Alert** — built with rendered title/message, MITRE expansion, tags, evidence (scalar event
-  fields), remediation, references, fingerprint.
+- **SQLite WAL** (`DATA_DIR/netmon.db`): alerts, alert lifecycle, history (DNS/HTTP/devices/sites),
+  suppressions, API tokens (hashed SHA-256, role, scopes, expiry). Optional retention pruning.
+- **Audit** (`DATA_DIR/audit_log.db`): append-only SHA-256 hash chain, optional local anchor file
+  and remote HMAC-signed anchor POST. WORM/independent checkpoints are an enterprise roadmap item.
+- **Local files** (`DATA_DIR`): uploaded PCAP workbench sessions, generated reports, flight-recorder
+  evidence snapshots, uploaded TLS keylog (`0600`), session signing key, fleet state, blocklists.
+- **Optional external mirrors** (`netmon/storage_backends.py`): ClickHouse HTTP, DuckDB, PostgreSQL
+  for queued telemetry; not yet primary transactional stores.
+- **Redaction:** secret audit findings and decoded previews are redacted; raw packet endpoints are
+  admin/`raw:read` only; viewer/demo roles receive sanitized telemetry.
 
-State is bounded: per-key dictionaries/deques are cleared when they exceed 20 000 keys, cooldown
-entries when they exceed 50 000, and all windows are time-bounded.
+## Production Deployment
 
-## Alert lifecycle & storage
-
-- Live alerts live in `monitor_data['alerts']` (deque, max 200) and are also written to SQLite
-  (`alerts` table) when persistence is on.
-- `AlertManager` updates the live deque and the DB row by `uid`; `counts()` feeds the dashboard
-  badges and `/api/full-stats`.
-- Suppressions and API tokens are stored in SQLite (`suppressions`, `api_tokens`); when
-  `store.store is None` (tests or `NETMON_PERSIST=0`) they fall back to process memory.
-- Older alerts remain queryable through the history API (`/api/history?type=alerts`).
-
-## Authentication & authorization
-
-```
-Request ──▶ before_request (_check_access)
-              ├─ non-GET with foreign Origin → 403 (always)
-              ├─ /login, /logout, /healthz → public
-              ├─ /metrics when METRICS_PUBLIC → public
-              ├─ auth disabled → allow only localhost Host header, else 403
-              └─ auth enabled → _authenticate_request():
-                   1. Basic auth header → verify against in-memory hash/plain (legacy compatible)
-                   2. Bearer / X-API-Key → sha256(token) lookup, must not be revoked
-                   3. session cookie → HMAC verify, expiry, username match
-                 if session: non-GET requires X-CSRF-Token == cookie csrf
-```
-
-- **Sessions**: `create_session()` builds `base64url(json{u, exp, csrf}).base64url(hmac_sha256)`
-  using the key from `NETMON_SECRET_KEY` or a generated `DATA_DIR/session.key` (0600).
-- **CSRF**: only enforced for cookie-authenticated mutations; Basic and token clients are exempt.
-- **Lockout**: `LoginThrottle` keeps failure timestamps per IP (`LOGIN_WINDOW` = 300 s,
-  `LOGIN_MAX_FAILURES` default 8) and returns `429` with `Retry-After`.
-- **Passwords**: plaintext `NETMON_PASSWORD` is hashed in memory at `configure_auth()` for login
-  verification while remaining usable for Basic auth. `NETMON_PASSWORD_HASH` allows hash-only
-  deployments. `--no-auth` and no-password local mode keep working as in v2.
-
-## Real-time updates
-
-- **SSE** `GET /api/events` subscribes to `events.bus` (bounded per-subscriber queue, slow
-  consumers drop events rather than blocking publishers). Events: `hello`, `alert`,
-  `alert_update`, `secret_leak`, `suppression`, `suppression_removed`, `capture`, `rules`,
-  `token_created`, plus `stats` snapshots every 5 s and keep-alives every 10 s.
-- The dashboard opens an `EventSource` (cookies are sent automatically) and falls back to its
-  original polling loop if SSE is unavailable.
-
-## AI layer
-
-`LLMClient` resolves the provider (`auto` inspects `NETMON_LLM_MODEL` / API keys, defaulting to
-Ollama), normalizes messages, calls the provider-specific REST API with `requests` and exposes:
-
-- `chat(messages, temperature, max_tokens)` → text
-- `chat(..., stream=True)` / `stream_chat(...)` → generator of text chunks (SSE parsing)
-- `status()` → `{provider, model, base_url, configured, available, error, stats}`
-- `list_models()` → available models (Ollama `/api/tags`, OpenAI-compatible `/models`)
-
-`AIAnalyzer` adds NetMon-specific prompts and context: live traffic summaries, PCAP report
-assessments and incident assessments. Only metadata and redacted findings are sent; raw payloads
-and credential values never leave the host.
-
-## Offline PCAP analysis
-
-The `--pcap` path and the dashboard's PCAP Lab share `pcap_analyzer.py`: tshark dissectors when
-available, Scapy otherwise. Sections: info, hierarchy, conversations, endpoints, dns, http, tls,
-credentials, iocs, alerts, tshark, streams, packets. Dashboard uploads are processed by
-`JobManager` in background threads with progress, a 2 MB preview, TTL cleanup and optional AI
-assessment.
+- Default bind is `127.0.0.1`. Non-loopback binds require authentication.
+- `NETMON_ENV=production` enables fail-closed validation (`--check-production` or startup refusal):
+  strong password/hash, explicit `NETMON_SECRET_KEY`, allowed hosts, trusted proxies/TLS setup,
+  HTTPS required, no public metrics/no-auth/demo mode, loopback bind behind proxy.
+- Reference deployment assets: `docker-compose.prod.yml`, `deploy/nginx/wirepulse.conf`,
+  `deploy/Caddyfile`, `deploy/netmon.service`, `.env.production.example` and
+  [`docs/DEPLOYMENT.md`](DEPLOYMENT.md).
+- Container production stack uses loopback binding with host networking for capture, read-only
+  rootfs, dropped capabilities except `NET_RAW`/`NET_ADMIN`, `no-new-privileges`, tmpfs `/tmp`, and
+  a named data volume.
 
 ## Frontend
 
-`netmon/templates/advanced_dashboard.html` is a single self-contained file (no external CDNs,
-inline CSS/JS, CSP-friendly `'unsafe-inline'`). Views: Overview, Activity, Secret Audit, Devices,
-Connections, Packets, Sites, HTTP, Detections, AI Analyst, Reports, PCAP Lab, History, Settings,
-API Tokens. Mutations go through `apiFetch()` (adds `X-CSRF-Token`). Lazy loading on view switch,
-SSE-driven refresh with polling fallback.
+The dashboard is served from Flask templates plus local static JS (`app.js` and
+`packet_detail.js`), with no third-party CDNs. It provides the SOC wallboard, topology, alert/case
+views, packet workbench, diagnostics, AI chat, settings/tokens, and audit views. CSP and security
+headers are set on all responses. Strict CSP cleanup (removing remaining inline event handlers and
+unsafe `innerHTML` patterns) and accessibility work are tracked in the enterprise roadmap and
+`TO_ENTERPRISE.md` (see `E6.7`, `E10.*`).
 
-## Testing strategy
+## Testing & CI
 
-- `tests/conftest.py` redirects `NETMON_DATA_DIR` to a temp directory before `netmon` imports.
-- Unit tests cover rules, detectors, alert lifecycle, notifications, auth primitives, LLM
-  providers (mocked `requests`), incident rendering and TLS ClientHello parsing.
-- Web tests use Flask's `test_client()` with fixtures that save/restore `web.AUTH` and isolate
-  singleton state. SSE is tested through the bus and formatting helper rather than an unbounded
-  stream read.
-- 123 tests; CI runs them on Python 3.9–3.13 with coverage, plus CLI/API smoke tests and a Docker
-  build.
+- `python -m pytest -q` — unit/API/security tests with isolated `NETMON_DATA_DIR`.
+- `ruff check ...`, `python -m compileall -q netmon tests`.
+- `scripts/check_openapi_routes.py` — verifies Flask routes are covered in `docs/openapi.yaml`.
+- `scripts/smoke_test.py` and `scripts/fuzz_soak.py` — end-to-end CLI/API/SSE smoke and replay
+  fuzz/soak.
+- Rust: `cargo test --locked` in `rust/wirepulse_core`.
+- GitHub Actions: lint, Python 3.10–3.13 test matrix with coverage, Rust build/tests, security
+  audit/SBOM, Docker build/smoke, CodeQL, and release workflow.
+- Live external integration tests (ClickHouse/PostgreSQL/DuckDB/OIDC/firewall) are env-gated; see
+  [`docs/INTEGRATIONS.md`](INTEGRATIONS.md).
+
+## Known Gaps / Roadmap
+
+Current single-node constraints and the enterprise/open-source evolution are detailed in
+[`TO_ENTERPRISE.md`](../TO_ENTERPRISE.md), [`ROADMAP.md`](../ROADMAP.md), and the ADRs. Main known
+gaps: strict CSP/XSS cleanup, MFA/session revocation, custom RBAC roles, HA/PostgreSQL/ClickHouse
+data layer, WORM audit, fleet mTLS/signed updates, and full live-dependency CI.
