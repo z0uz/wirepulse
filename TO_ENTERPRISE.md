@@ -21,15 +21,16 @@ Do not rebuild these; harden, extend, and productionize them.
 - Threat intel feeds, enrichment, alerting (webhook/Slack/Discord/Telegram/ntfy/email/SMTP).
 - Active containment adapters for iptables/nftables with dry-run and safety guards.
 - Incident case locker, STIX 2.1 export, SHA-256 hash-chained audit log, optional external audit anchors.
-- OIDC SSO with JWKS validation, signed sessions, CSRF, login throttling, PBKDF2/scrypt password hashes, API tokens with `admin`/`viewer` roles.
+- OIDC SSO with JWKS validation, signed sessions, CSRF, login throttling, PBKDF2/scrypt password hashes.
+- Centralized default-deny RBAC with 8 system roles (`owner`, `admin`, `security_admin`, `analyst`, `responder`, `viewer`, `auditor`, `integration`) and scoped/expiring API tokens with create/revoke audit.
 - Internet-facing production hardening: trusted reverse proxy support, allowed hosts, HTTPS enforcement, fail-closed production validation, nginx/Caddy configs, hardened compose stack.
 - Fleet heartbeat hub, optional ClickHouse/DuckDB/PostgreSQL telemetry export, Prometheus metrics, SSE live updates, eBPF readiness probe.
 - Rust parser core and Linux `wirepulse-sensor` baseline (PCAP/PCAPNG, TCP stream reassembly, HTTP/TLS SNI, optional BPF live capture).
-- Current verification baseline: **275 tests passing, 5 opt-in external integration tests skipped, 77.33% coverage, 10 Rust tests passing, CI/CodeQL green.**
+- Current verification baseline: **280 tests passing, 5 opt-in external integration tests skipped, 77.40% coverage, 10 Rust tests passing, CI/CodeQL green.**
 
 ### Known Gaps Blocking "Full Enterprise"
 
-- Only two fixed roles (`admin`/`viewer`); no granular RBAC, custom roles, MFA/WebAuthn, SAML, SCIM, or tenant isolation.
+- System RBAC and scoped/expiring API tokens are implemented, but admin-defined custom roles, MFA/WebAuthn, SAML, SCIM, server-side session revocation, and tenant isolation remain.
 - Single-node state: SQLite, local files, local session key, in-memory rate limits/caches; no HA or horizontal API scaling.
 - No Kubernetes/Helm/Terraform deployment assets, zero-downtime migration process, or fleet management at scale.
 - External storage backends are optional telemetry mirrors, not transactional primary stores.
@@ -82,6 +83,19 @@ These are proposed targets to turn into signed-off SLOs in Phase 0. Do not treat
 | 12 | Documentation, enablement & commercialization | Deploy, operate, support, and sell/roll out | P1 | Continuous | Admin/security/DR docs, training, support/SLA policy |
 | 13 | Enterprise release gates & certification | Formal go/no-go for enterprise GA | P0 | Final 2–4 weeks | Signed checklist, pilot, DR game day, security sign-off |
 
+### Progress Snapshot
+
+| Date | Completed work | Evidence / commit |
+|---|---|---|
+| 2026-12-23 | Internet-facing production hardening (trusted proxies, allowed hosts, HTTPS enforcement, fail-closed validation, nginx/Caddy/compose) | `10dec55` |
+| 2026-12-23 | Enterprise roadmap created | `TO_ENTERPRISE.md` (`e238303`) |
+| 2026-12-23 | **E0.3** Threat model v2 draft; **E0.4** initial ADR set (13 Proposed ADRs + template/index) | `docs/security/THREAT_MODEL.md`, `docs/adr/`, `986101c` |
+| 2026-12-24 | **E1.1** permission model + 8 system roles; **E1.2** central default-deny authorization map; **E1.3 (partial)** scoped/expiring tokens, expired-token rejection, token UI/audit | `netmon/roles.py`, `netmon/auth.py`, `netmon/store.py`, `tests/test_rbac.py`, `e869ac9` |
+| 2026-12-24 | README linked to roadmap, threat model and ADRs | `8623faf` |
+
+**Completed checkboxes:** E0.3, E0.4, E1.1, E1.2, plus the scoped-token sub-item of E1.3 and the permission-route coverage sub-item of E11.4.
+**Immediate next items:** review/accept threat model + ADRs; E1.4 MFA/WebAuthn; E1.5 session revocation; remaining E1.3 custom roles/token rotation; then E2 data-layer foundations.
+
 ---
 
 ## 4. Detailed Work Breakdown
@@ -92,8 +106,10 @@ These are proposed targets to turn into signed-off SLOs in Phase 0. Do not treat
 
 - [ ] **E0.1 — Stakeholder requirements (P0, S):** Identify target buyers/users (SOC, network team, MSSP), deployment model (single-tenant vs multi-tenant), required compliance regimes (SOC 2, ISO 27001, GDPR, HIPAA, PCI-DSS), data residency, and procurement constraints.
 - [ ] **E0.2 — Supported platform matrix (P0, S):** Decide supported Linux versions, architectures (amd64/arm64), container runtimes, Kubernetes versions, browsers, Python/Rust toolchains, and database versions.
-- [ ] **E0.3 — Threat model v2 (P0, M):** *(Draft created 2026-12-23: [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) — pending security/architecture review/sign-off.)* STRIDE/attack-tree review covering capture, parser, tshark/subprocess, PCAP upload/decompression, auth/OIDC, proxies, API tokens, multi-tenancy, plugins, AI egress, response actions, supply chain, and admin operations. Store in `docs/security/THREAT_MODEL.md`.
-- [ ] **E0.4 — Architecture Decision Records (P0, S):** *(Initial Proposed ADRs created 2026-12-23: [`docs/adr/`](docs/adr/README.md) — pending review/acceptance.)* Create `docs/adr/` and record decisions on: database strategy, object storage, queue/message bus, multi-tenancy model, RBAC model, worker topology, sensor management, plugin sandbox, and identity providers.
+- [x] **E0.3 — Threat model v2 (P0, M):** *(Draft created 2026-12-23: [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md); security/architecture review/sign-off remains a Phase 13 gate.)* STRIDE/attack-tree review covering capture, parser, tshark/subprocess, PCAP upload/decompression, auth/OIDC, proxies, API tokens, multi-tenancy, plugins, AI egress, response actions, supply chain, and admin operations. Store in `docs/security/THREAT_MODEL.md`.
+- [x] **E0.4 — Architecture Decision Records (P0, S):** *(Initial 13 Proposed ADRs + template/index created 2026-12-23: [`docs/adr/`](docs/adr/README.md).)* Create `docs/adr/` and record decisions on: database strategy, object storage, queue/message bus, multi-tenancy model, RBAC model, worker topology, sensor management, plugin sandbox, and identity providers.
+  - [x] Initial ADR set (`0001`–`0013`) written with context/options/decision/consequences/security/rollout/verification.
+  - [ ] Named deciders review and move accepted ADRs from `Proposed` to `Accepted` (or supersede them).
 - [ ] **E0.5 — Enterprise SLOs and capacity targets (P0, S):** Ratify measurable availability, RPO/RTO, packet/event throughput, retention, user concurrency, and upgrade downtimes.
 - [ ] **E0.6 — Versioning, release, and support policy (P0, S):** Semantic versioning, LTS cadence, deprecation policy, compatibility guarantees, security patch SLA, supported upgrade paths.
 - [ ] **E0.7 — Licensing and open-source/commercial boundary (P0, S):** Decide whether enterprise features are in the private repo, a separate enterprise overlay, or commercial license; define third-party dependency license policy.
@@ -305,6 +321,8 @@ These are proposed targets to turn into signed-off SLOs in Phase 0. Do not treat
 - [ ] **E11.2 — Real dependency CI (P0, L):** Ephemeral PostgreSQL, ClickHouse, Redis/Valkey, MinIO/S3, mock SAML/OIDC/SCIM IdP, fake firewall/cloud APIs in CI (Docker Compose/testcontainers); run integration suites on PRs.
 - [ ] **E11.3 — Parser/fuzz/security testing (P0, M):** Continuous fuzzing for PCAP/PCAPNG/ZIP/HTTP/JSON/YAML parsers and Rust core; property tests; malformed input corpus; bounded resource use assertions.
 - [ ] **E11.4 — Contract/API tests (P0, M):** OpenAPI validation, permission matrix route tests, tenant isolation tests, backward compatibility tests, webhook signature tests.
+  - [x] Route/method permission-matrix coverage + role enforcement tests (`tests/test_rbac.py`) and Flask-route vs OpenAPI coverage script.
+  - [ ] Full OpenAPI schema/contract validation, tenant isolation, backward-compatibility and webhook-signature suites.
 - [ ] **E11.5 — End-to-end tests (P0, M):** Playwright flows for all critical user journeys including SSO, MFA, response approval, case export, audit verification, sensor enrollment.
 - [ ] **E11.6 — Performance benchmarks in CI (P1, L):** Track parser throughput, ingest, query latency, API p50/p95/p99, UI render; fail on regressions beyond threshold; publish trend dashboard.
 - [ ] **E11.7 — Chaos/resilience suite (P1, L):** Kill pods/workers, drop network, fill disk, expire certificates, corrupt queue messages, fail DB failover; assert recovery/no data loss.
