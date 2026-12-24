@@ -15,7 +15,7 @@ path = "src/bin/wirepulse_sensor.rs"
 
 [dependencies]
 pyo3 = { version = "0.23", features = ["extension-module", "abi3-py310"] }
-etherparse = "0.15"
+etherparse = "0.21"
 pcap-file = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
