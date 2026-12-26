@@ -1,0 +1,36 @@
+# WirePulse internet-facing Caddy site (automatic HTTPS via ACME).
+# Install as /etc/caddy/Caddyfile, replace netmon.example.com, then:
+#   sudo caddy validate --config /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+#
+# Caddy connects to WirePulse on 127.0.0.1:9000 and sets X-Forwarded-For/Proto.
+# Keep NETMON_TRUSTED_PROXIES=127.0.0.1,::1 and NETMON_ALLOWED_HOSTS including this domain.
+
+netmon.example.com {
+    encode zstd gzip
+
+    request_body {
+        max_size 100MB
+    }
+
+    reverse_proxy 127.0.0.1:9000 {
+        # Stream Server-Sent Events immediately without response buffering.
+        flush_interval -1
+        header_up X-Forwarded-Proto {scheme}
+        header_down -Server
+        header_down -Via
+        header_down -X-Powered-By
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+
+    log {
+        output file /var/log/caddy/wirepulse.log {
+            roll_size 20mb
+            roll_keep 5
+        }
+    }
+}

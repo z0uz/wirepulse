@@ -1,0 +1,55 @@
+# Internet-facing production stack for WirePulse.
+#
+# Prerequisites on the host:
+#   - nginx or Caddy terminating TLS and proxying to 127.0.0.1:9000
+#   - .env.production copied from .env.production.example (mode 0600)
+#   - Docker Compose v2.30+ (for env_file format: raw)
+#
+# Start/validate:
+#   docker compose -f docker-compose.prod.yml config
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# The app binds only to host loopback (network_mode: host is needed for live
+# capture on a real interface); only the reverse proxy is reachable publicly.
+services:
+  netmon:
+    build:
+      context: .
+    image: wirepulse:4.0.0-prod
+    container_name: wirepulse
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    env_file:
+      # Raw format preserves '$' in PBKDF2 password hashes and API keys.
+      - path: .env.production
+        format: raw
+    environment:
+      NETMON_ENV: production
+      NETMON_HOST: 127.0.0.1
+      NETMON_DATA_DIR: /data
+      NETMON_SERVER: waitress
+      NETMON_REQUIRE_HTTPS: "1"
+      NETMON_TRUSTED_PROXIES: "127.0.0.1,::1"
+      NETMON_METRICS_PUBLIC: "0"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - wirepulse-data:/data
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    # NETMON_INTERFACE from .env.production selects the capture interface.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${NETMON_PORT:-9000}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  wirepulse-data:

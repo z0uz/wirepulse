@@ -1,0 +1,324 @@
+# Security and Privacy Guidelines
+
+## ⚠️ Important Legal Notice
+
+This network monitoring tool is designed for **legitimate network administration and security purposes only**.
+
+### Legal Use Only
+
+✅ **Acceptable Use**:
+- Monitoring your own home network
+- Monitoring networks you own
+- Monitoring with explicit written permission from the network owner
+- Educational purposes on isolated test networks
+- Security research on your own infrastructure
+
+❌ **Prohibited Use**:
+- Monitoring networks without permission
+- Intercepting communications you're not authorized to access
+- Any use that violates local, state, or federal laws
+- Accessing or monitoring other people's private communications
+- Commercial surveillance without proper authorization
+
+### Legal Considerations
+
+- **United States**: May be subject to the Computer Fraud and Abuse Act (CFAA) and Wiretap Act
+- **European Union**: Subject to GDPR and ePrivacy Directive
+- **Other jurisdictions**: Check your local laws regarding network monitoring and data interception
+
+**You are responsible for ensuring your use complies with all applicable laws.**
+
+## Privacy Best Practices
+
+### Data Handling
+
+1. **Minimize Data Collection**
+   - Only capture what you need
+   - Don't store packet captures unless necessary
+   - Clear data regularly
+
+2. **Secure Storage**
+   - Keep logs on encrypted drives
+   - Restrict access to monitoring data
+   - Delete data when no longer needed
+
+3. **Access Control**
+   - Only authorized users should access the tool
+   - Use strong passwords for web dashboard if exposed
+   - Prefer localhost or a trusted network; for internet-facing deployments follow
+     `docs/DEPLOYMENT.md` (TLS reverse proxy, allowed hosts, trusted proxies and production validation)
+
+### What This Tool Can See
+
+#### ✅ Visible Information
+- Source and destination IP addresses
+- MAC addresses
+- Domain names (from DNS queries)
+- Protocols used (HTTP, HTTPS, DNS, etc.)
+- Data volume (bytes transferred)
+- Timing of connections
+
+#### 🔒 Protected Information (Encrypted Traffic)
+- Content of HTTPS websites (encrypted)
+- Passwords sent over HTTPS (encrypted)
+- Email content over secure connections (encrypted)
+- Encrypted messaging app content (encrypted)
+
+**Note**: While HTTPS content is encrypted, you can still see:
+- Which domains are being accessed
+- When connections occur
+- How much data is transferred
+
+## Security Recommendations
+
+### Running the Tool Securely
+
+1. **Use Sudo Carefully**
+   ```bash
+   # Review the code before running with sudo
+   # Only run on trusted networks
+   sudo python3 advanced_packet_monitor.py -i eth0
+   ```
+
+2. **Web Dashboard Security**
+   - By default, the dashboard binds to 127.0.0.1 (this machine only)
+   - With `--host 0.0.0.0` it requires a password (`--password` / `NETMON_PASSWORD` / `NETMON_PASSWORD_HASH`, or a random one printed at startup)
+   - Prefer hashed passwords: `NETMON_PASSWORD_HASH` (PBKDF2, see `docs/DEPLOYMENT.md`) so the plaintext is not kept in the environment
+   - Don't expose it to the internet without TLS: use `--tls-cert`/`--tls-key` or an HTTPS reverse proxy (see `docs/DEPLOYMENT.md`), since HTTP Basic auth is not encrypted on its own
+   - Use the login page (signed session cookie + CSRF token) for browser access and scoped **API tokens** (`nm_…`, stored as SHA-256 hashes, revocable) for automation instead of sharing the admin password
+   - Failed logins are rate-limited per IP (default 8 failures / 5 minutes, then HTTP 429). Tune with `NETMON_LOGIN_MAX_FAILURES`
+   - Set `NETMON_SECRET_KEY` explicitly so sessions survive restarts and are not tied to `DATA_DIR/session.key`
+
+3. **Network Isolation**
+   - Run on a dedicated monitoring machine if possible
+   - Use a separate network interface for monitoring
+   - Consider using a network tap or mirror port
+
+### Protecting Captured Data
+
+1. **File Permissions**
+   ```bash
+   # Restrict access to the project directory
+   chmod 700 /path/to/network_monitor
+   ```
+
+2. **Regular Cleanup**
+   - Don't keep logs indefinitely
+   - Implement automatic cleanup of old data
+   - Clear DNS query history periodically
+
+3. **Encryption**
+   - Store any exported data encrypted
+   - Use encrypted file systems
+   - Secure backup storage
+
+## Ethical Guidelines
+
+### Transparency
+- Inform users that network monitoring is active
+- Explain what data is being collected
+- Provide opt-out mechanisms where appropriate
+
+### Proportionality
+- Only collect data necessary for your purpose
+- Don't monitor more than needed
+- Limit retention periods
+
+### Accountability
+- Document why monitoring is necessary
+- Keep records of who has access
+- Have a clear data retention policy
+
+## Common Scenarios
+
+### Home Network Monitoring
+✅ **Acceptable**: Monitoring your own home network to:
+- Identify unknown devices
+- Troubleshoot network issues
+- Monitor bandwidth usage
+- Detect potential security issues
+
+⚠️ **Consider**: Informing family members that monitoring is active
+
+### Small Business
+✅ **Acceptable**: Monitoring company network with:
+- Clear company policy
+- Employee notification
+- Legitimate business purpose
+- Compliance with employment laws
+
+⚠️ **Required**: 
+- Written policy
+- Employee acknowledgment
+- Legal review
+
+### Educational Use
+✅ **Acceptable**: Learning about networking on:
+- Your own isolated test network
+- Lab environments
+- Virtual networks
+
+❌ **Not Acceptable**: Monitoring school/university networks without authorization
+
+## Incident Response
+
+If you discover suspicious activity:
+
+1. **Document**
+   - Take screenshots
+   - Export relevant data
+   - Note timestamps
+
+2. **Don't Interfere**
+   - Don't attempt to "hack back"
+   - Don't access suspicious systems
+   - Observe and document only
+
+3. **Report Appropriately**
+   - Contact your ISP for network issues
+   - Contact law enforcement for criminal activity
+   - Contact IT security for business networks
+
+## Technical Security
+
+### Protecting the Tool Itself
+
+1. **Keep Dependencies Updated**
+   ```bash
+   pip3 install --upgrade -r requirements.txt
+   ```
+
+2. **Code Review**
+   - Review the source code before use
+   - Understand what it does
+   - Check for security issues
+
+3. **Network Security**
+   - Use firewall rules to protect the monitoring system
+   - Keep the OS updated
+   - Use strong authentication
+
+### Secure Configuration
+
+Settings come from environment variables or a YAML/JSON config file (`--config FILE` / `NETMON_CONFIG`,
+see `netmon.example.yaml` and `docs/DEPLOYMENT.md`):
+
+```bash
+export NETMON_HOST=127.0.0.1          # local-only dashboard (default)
+export NETMON_PASSWORD='long-random'  # required if you bind to the network
+export NETMON_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export NETMON_REPORT_TTL_HOURS=4      # delete uploaded-PCAP reports sooner
+export NETMON_PERSIST=0               # don't keep history on disk
+export MONITOR_KEEP_PACKETS=2000      # fewer packets kept in memory
+```
+
+#### Dashboard & API authentication (v4)
+
+| Mechanism | Use case | Notes |
+|---|---|---|
+| Login page (`/login`) | Humans in a browser | Signed HMAC session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS), CSRF token required on mutations |
+| HTTP Basic auth | Legacy scripts / existing integrations | Still supported for backward compatibility; password is hashed in memory for login verification |
+| API tokens (`Authorization: Bearer nm_…` or `X-API-Key`) | Automation, CI, scripts | Only the SHA-256 hash is stored in SQLite; roles/scopes/optional expiry enforced by central RBAC; shown once at creation; revoke at any time from the dashboard or `DELETE /api/tokens/<id>` |
+| `--no-auth` / `NETMON_NO_AUTH=1` | Local-only debugging | Only answers to `localhost`/`127.0.0.1`; remote requests get 403 |
+
+Additional protections:
+
+- Cross-origin state-changing requests are rejected even in no-password mode.
+- Login failures are throttled per IP; repeated failures return `429` with `Retry-After`.
+- Security headers on every response: `Content-Security-Policy`, `X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- `GET /healthz` is unauthenticated (status only, no sensitive data). `GET /metrics` requires
+  authentication unless `NETMON_METRICS_PUBLIC=1`.
+- The `/login` `next` redirect only accepts same-site absolute paths (no open redirects).
+
+#### Data at rest
+
+- `$NETMON_DATA_DIR` (`~/.local/share/netmon`) holds `netmon.db`, uploaded-PCAP reports, the
+  session signing key (`session.key`, mode 0600) and downloaded blocklists/GeoIP databases.
+- Custom rules in `$NETMON_DATA_DIR/rules/` and the config file may contain notification webhook
+  URLs, SMTP credentials or LLM API keys. Restrict permissions (`chmod 600 netmon.yaml`).
+
+#### AI & notifications privacy
+
+- Only metadata summaries are sent to LLM providers (statistics, alert titles/messages, top
+  domains/connections). Raw payloads and credential values are never included; leak findings are
+  redacted before leaving the host.
+- For maximum privacy use a local Ollama model; cloud providers (OpenAI, Anthropic, Gemini)
+  receive the summary over HTTPS and are opt-in via configuration.
+- Notification payloads include alert titles, messages, IPs and rule metadata. Treat webhook URLs
+  as secrets.
+
+### Reporting a Vulnerability
+
+See [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md) for trust boundaries, assets and known residual risks.
+
+Please **do not** open a public issue for security vulnerabilities.
+
+- Preferred: use GitHub's [private vulnerability reporting](https://github.com/z0uz/wirepulse/security/advisories/new)
+  for this repository.
+- Include: affected version/commit, reproduction steps or proof of concept, impact assessment and
+  any suggested fix.
+- Do not attach real packet captures or credentials; use `samples/demo.pcap` or synthetic data.
+- You can expect an initial response within a few days. Please allow time for a fix and release
+  before public disclosure. Credit will be given in the release notes unless you prefer otherwise.
+
+### Supported Versions
+
+| Version | Supported |
+|---|---|
+| 4.x | ✅ security fixes |
+| 3.x and older | ❌ upgrade to 4.x |
+
+## Compliance Considerations
+
+### GDPR (European Union)
+If monitoring in EU:
+- Have a lawful basis for processing
+- Implement data minimization
+- Provide transparency
+- Enable data subject rights
+- Maintain processing records
+
+### CCPA (California)
+If monitoring California residents:
+- Provide notice of data collection
+- Allow opt-out where applicable
+- Maintain reasonable security
+
+### Industry-Specific
+- **Healthcare (HIPAA)**: Additional protections for health data
+- **Finance (PCI-DSS)**: Special requirements for payment data
+- **Education (FERPA)**: Protections for student data
+
+## Disclaimer
+
+This tool is provided "as is" without warranty. The authors are not responsible for:
+- Misuse of the tool
+- Legal consequences of unauthorized monitoring
+- Data breaches or security incidents
+- Compliance violations
+
+**You are solely responsible for ensuring your use is legal and ethical.**
+
+## Questions?
+
+Before using this tool, ask yourself:
+
+1. ✅ Do I own or have permission to monitor this network?
+2. ✅ Am I complying with all applicable laws?
+3. ✅ Have I informed relevant parties about monitoring?
+4. ✅ Am I collecting only necessary data?
+5. ✅ Do I have proper security measures in place?
+6. ✅ Do I have a data retention and deletion policy?
+
+If you answered "no" to any of these, reconsider your use case.
+
+## Resources
+
+- [EFF - Surveillance Self-Defense](https://ssd.eff.org/)
+- [NIST Cybersecurity Framework](https://www.nist.gov/cyberframework)
+- [OWASP Security Guidelines](https://owasp.org/)
+
+---
+
+**Remember**: With great power comes great responsibility. Use this tool ethically and legally.

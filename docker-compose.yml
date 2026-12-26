@@ -1,0 +1,33 @@
+services:
+  netmon:
+    build: .
+    image: netmon:4.0.0
+    container_name: netmon
+    restart: unless-stopped
+    # Host networking is required for live capture on a real interface.
+    # For replay-only / offline use you can remove network_mode and publish ports instead.
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      NETMON_HOST: 0.0.0.0
+      NETMON_PORT: ${NETMON_PORT:-9000}
+      NETMON_DATA_DIR: /data
+      NETMON_SERVER: waitress
+      # Use a hashed password instead of plaintext if you prefer (see docs/DEPLOYMENT.md):
+      # NETMON_PASSWORD_HASH: ${NETMON_PASSWORD_HASH}
+      NETMON_PASSWORD: ${NETMON_PASSWORD:-change-me}
+      # NETMON_CONFIG: /etc/netmon/netmon.yaml
+      # NETMON_METRICS_PUBLIC: "0"
+    volumes:
+      - netmon-data:/data
+      - ./rules:/data/rules
+      # - ./netmon.yaml:/etc/netmon/netmon.yaml:ro
+    command: ["-i", "${NETMON_INTERFACE:-eth0}"]
+    # To replay a capture into the dashboard instead of sniffing, replace command with:
+    # command: ["--replay", "/samples/demo.pcap"]
+    # and mount it:  - ./samples:/samples:ro
+
+volumes:
+  netmon-data:

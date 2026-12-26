@@ -1,0 +1,94 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wirepulse"
+version = "4.0.0"
+description = "WirePulse — Wireshark-class 3-pane packet workbench, Zero-Scroll SOC wallboard, MITRE ATT&CK NDR, AI analyst, and offline PCAP analyzer"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Zaher El Siddik" }]
+keywords = ["network", "security", "monitoring", "pcap", "ids", "scapy", "mitre"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Web Environment",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+]
+dependencies = [
+    "scapy>=2.6.1,<3",
+    "flask>=3.0,<4",
+    "requests>=2.31",
+    "pyyaml>=6.0",
+    "waitress>=3.0.2",
+]
+
+[project.optional-dependencies]
+extras = ["maxminddb>=2.5", "brotli>=1.0"]
+dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.6", "cryptography>=42"]
+# Serving HTTPS uses Werkzeug's TLS server; waitress handles plain HTTP in production.
+tls = ["cryptography>=42"]
+
+[project.urls]
+Homepage = "https://github.com/z0uz/wirepulse"
+Repository = "https://github.com/z0uz/wirepulse"
+Issues = "https://github.com/z0uz/wirepulse/issues"
+Changelog = "https://github.com/z0uz/wirepulse/blob/main/CHANGELOG.md"
+
+[project.scripts]
+wirepulse = "netmon.cli:main"
+netmon = "netmon.cli:main"
+pcap-analyzer = "netmon.pcap_analyzer:main"
+netmon-intel = "netmon.enrich:_cli"
+
+[tool.setuptools]
+packages = ["netmon"]
+
+[tool.setuptools.package-data]
+netmon = [
+    "templates/*.html",
+    "rulepacks/*.yml",
+    "data/*.txt",
+    "static/*.js",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["netmon"]
+omit = ["netmon/cli.py", "netmon/pcap_analyzer.py"]
+
+[tool.coverage.report]
+fail_under = 70
+skip_covered = true
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+exclude = [".git", "build", "dist", ".venv", "venv"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+    "E402",   # legacy conditional imports in capture.py
+    "E741",   # short loop names kept for readability in existing analyzers
+    "E501",   # long lines are fine in HTML/report templates
+    "UP006",  # typing.List etc. kept for older typing compatibility in places
+    "UP007",
+    "UP035",
+    "UP045",
+    "E722",
+]

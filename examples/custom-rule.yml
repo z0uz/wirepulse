@@ -1,0 +1,20 @@
+# Example custom rule — copy into `rules/` (or DATA_DIR/rules) and set `enabled: true` to activate.
+# Rules in the custom rules directory are loaded in addition to the built-in rulepacks and can
+# override or disable built-in rules by using the same `id`. See docs/RULES.md for the full schema.
+version: 1
+rules:
+  - id: CUSTOM-001
+    title: DNS query for example.com
+    description: Example rule demonstrating the YAML rule format.
+    severity: low
+    event: dns_query
+    when:
+      all:
+        - field: domain
+          endswith: ".example.com"
+    dedupe: [src, domain]
+    message: "{src} queried {domain} (resolved via {dst})"
+    mitre: [T1071.004]
+    tags: [dns, example]
+    remediation: Confirm the query is expected for this host.
+    enabled: false

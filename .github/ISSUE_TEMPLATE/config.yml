@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Support & documentation
+    url: https://github.com/z0uz/wirepulse/blob/main/SUPPORT.md
+    about: Usage questions, configuration help and troubleshooting resources.
+  - name: Report a security vulnerability
+    url: https://github.com/z0uz/wirepulse/security/advisories/new
+    about: Please report vulnerabilities privately, not as public issues.
+  - name: Documentation
+    url: https://github.com/z0uz/wirepulse#readme
+    about: Setup, rules, API and deployment guides.
+  - name: Legal & privacy guidelines
+    url: https://github.com/z0uz/wirepulse/blob/main/SECURITY.md
+    about: Only monitor networks you own or are authorized to monitor.

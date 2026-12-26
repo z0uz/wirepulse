@@ -1,0 +1,2390 @@
+openapi: 3.0.3
+info:
+  title: Advanced Packet Monitor API
+  version: 4.0.0
+  description: |
+    Live network security monitoring, YAML/MITRE detections, alert lifecycle management,
+    multi-provider AI analyst, incident reports and raw-text PCAP analysis.
+
+    Authentication (when a password is configured) supports HTTP Basic, API tokens
+    (`Authorization: Bearer nm_...` or `X-API-Key`) and session cookies from `POST /login`.
+    Cookie-authenticated state-changing requests must send `X-CSRF-Token`.
+  license:
+    name: MIT
+    url: https://github.com/z0uz/wirepulse/blob/main/LICENSE
+servers:
+  - url: http://localhost:9000
+    description: Default local dashboard
+security:
+  - basicAuth: []
+  - bearerAuth: []
+  - apiKeyAuth: []
+  - cookieAuth: []
+tags:
+  - name: Health & metrics
+  - name: Auth
+  - name: Core
+  - name: Events
+  - name: Alerts
+  - name: Rules
+  - name: Tokens
+  - name: AI
+  - name: Reports
+  - name: Capture
+  - name: Config
+  - name: History & enrichment
+  - name: PCAP
+  - name: Exports
+
+paths:
+  /healthz:
+    get:
+      tags: [Health & metrics]
+      summary: Public health check
+      security: []
+      responses:
+        '200':
+          description: Service status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  version: {type: string, example: 4.0.0}
+                  paused: {type: boolean}
+                  uptime_seconds: {type: number}
+
+  /metrics:
+    get:
+      tags: [Health & metrics]
+      summary: Prometheus metrics (text exposition 0.0.4)
+      description: Requires authentication unless `NETMON_METRICS_PUBLIC=1`.
+      responses:
+        '200':
+          description: Prometheus text format
+          content:
+            text/plain:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /login:
+    get:
+      tags: [Auth]
+      summary: Login page (HTML)
+      security: []
+      responses:
+        '200':
+          description: Login form
+          content:
+            text/html:
+              schema: {type: string}
+        '302':
+          description: Redirect to dashboard when authentication is disabled
+    post:
+      tags: [Auth]
+      summary: Sign in and receive a session cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string, example: admin}
+                password: {type: string, format: password}
+                next: {type: string, example: /}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+                next: {type: string}
+      responses:
+        '200':
+          description: JSON login success; sets `netmon_session` cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  user: {type: string}
+                  csrf_token: {type: string}
+        '302':
+          description: Form login success; redirects to `next`
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429':
+          description: Too many failed attempts
+          headers:
+            Retry-After:
+              schema: {type: integer}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  retry_after: {type: integer}
+
+  /logout:
+    get:
+      tags: [Auth]
+      summary: Clear the session cookie and redirect to /login
+      security: []
+      responses:
+        '302': {description: Redirect to /login}
+    post:
+      tags: [Auth]
+      summary: Clear the session cookie
+      security: []
+      responses:
+        '200':
+          description: Cookie cleared (JSON for /api/logout)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {ok: {type: boolean}}
+        '302': {description: Redirect to /login}
+
+  /api/logout:
+    post:
+      tags: [Auth]
+      summary: Clear the session cookie (JSON)
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {ok: {type: boolean}}
+
+  /api/session:
+    get:
+      tags: [Auth]
+      summary: Current session / auth status and CSRF token
+      responses:
+        '200':
+          description: Session info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  auth_required: {type: boolean}
+                  authenticated: {type: boolean}
+                  user: {type: string}
+                  via: {type: string, enum: [basic, token, session, none]}
+                  csrf_token: {type: string}
+                  hashed_password: {type: boolean}
+                  version: {type: string}
+
+  /api/full-stats:
+    get:
+      tags: [Core]
+      summary: Complete live dashboard state
+      parameters:
+        - name: since
+          in: query
+          description: Only return packets with id greater than this value
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Live state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timestamp: {type: string}
+                  since: {type: integer, nullable: true}
+                  version: {type: string}
+                  paused: {type: boolean}
+                  packets: {type: array, items: {type: object}}
+                  devices: {type: array, items: {type: object}}
+                  errors: {type: array, items: {type: string}}
+                  top_talkers: {type: array, items: {type: object}}
+                  top_connections: {type: array, items: {type: object}}
+                  top_ports: {type: array, items: {type: object}}
+                  protocols: {type: array, items: {type: object}}
+                  dns_queries: {type: object, additionalProperties: {type: array, items: {type: object}}}
+                  http_requests: {type: array, items: {type: object}}
+                  alerts: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+                  alert_counts: {type: object, additionalProperties: {type: integer}}
+                  secret_leaks: {type: array, items: {type: object}}
+                  hygiene: {type: object}
+                  stats: {type: object}
+                  visited_sites: {type: array, items: {type: object}}
+                  activity_stream: {type: array, items: {type: object}}
+                  detections:
+                    type: object
+                    properties:
+                      evaluated: {type: integer}
+                      events: {type: integer}
+                      alerts: {type: integer}
+                      suppressed: {type: integer}
+                      rules_loaded: {type: integer}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/ai-analysis:
+    get:
+      tags: [Core]
+      summary: Latest background AI traffic summary
+      responses:
+        '200':
+          description: AI summary
+          content:
+            application/json:
+              schema: {type: object}
+
+  /api/packet/{packet_id}:
+    get:
+      tags: [Core]
+      summary: One captured packet
+      parameters:
+        - name: packet_id
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Packet details
+          content:
+            application/json:
+              schema: {type: object}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/events:
+    get:
+      tags: [Events]
+      summary: Server-Sent Events stream
+      description: |
+        `text/event-stream` with `event:` / `data:` frames. Event kinds: `hello`, `alert`,
+        `alert_update`, `secret_leak`, `suppression`, `suppression_removed`, `capture`, `rules`,
+        `token_created`, `stats` (at least every 5 s). Keep-alive comments every 10 s.
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/alerts:
+    get:
+      tags: [Alerts]
+      summary: List alerts with filters
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [new, acked, resolved]}
+        - name: severity
+          in: query
+          schema: {type: string, enum: [info, low, medium, high, critical]}
+        - name: rule_id
+          in: query
+          schema: {type: string, example: NETMON-001}
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 200}
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0}
+      responses:
+        '200':
+          description: Alerts and status counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alerts: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+                  counts: {type: object, additionalProperties: {type: integer}}
+
+  /api/alerts/{uid}:
+    get:
+      tags: [Alerts]
+      summary: Get one alert
+      parameters:
+        - $ref: '#/components/parameters/AlertUid'
+      responses:
+        '200':
+          description: Alert
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Alert'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Alerts]
+      summary: Update alert status and/or note
+      parameters:
+        - $ref: '#/components/parameters/AlertUid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: {type: string, enum: [new, acked, resolved]}
+                note: {type: string}
+      responses:
+        '200':
+          description: Updated alert
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Alert'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/alerts/{uid}/suppress:
+    post:
+      tags: [Alerts]
+      summary: Create a suppression from an alert
+      parameters:
+        - $ref: '#/components/parameters/AlertUid'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rule_id: {type: string}
+                src: {type: string}
+                dst: {type: string}
+                minutes: {type: integer, default: 60}
+                note: {type: string}
+      responses:
+        '201':
+          description: Suppression created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suppression: {$ref: '#/components/schemas/Suppression'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/suppressions:
+    get:
+      tags: [Alerts]
+      summary: List active suppressions
+      responses:
+        '200':
+          description: Suppressions
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Suppression'}}
+    post:
+      tags: [Alerts]
+      summary: Create a suppression
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rule_id: {type: string, default: '*'}
+                src: {type: string}
+                dst: {type: string}
+                minutes: {type: integer, default: 60}
+                note: {type: string}
+      responses:
+        '201':
+          description: Suppression created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Suppression'}
+
+  /api/suppressions/{sup_id}:
+    delete:
+      tags: [Alerts]
+      summary: Delete a suppression
+      parameters:
+        - name: sup_id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {deleted: {type: string}}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/rules:
+    get:
+      tags: [Rules]
+      summary: List detection rules
+      responses:
+        '200':
+          description: Rules payload
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RulesPayload'}
+    post:
+      tags: [Rules]
+      summary: Validate and save a custom rule (writes custom.yml and reloads)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RuleInput'}
+      responses:
+        '201':
+          description: Rule saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: '#/components/schemas/Rule'}
+                  reloaded: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/rules/reload:
+    post:
+      tags: [Rules]
+      summary: Reload rules from disk
+      responses:
+        '200':
+          description: Reloaded rules payload
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RulesPayload'}
+
+  /api/rules/validate:
+    post:
+      tags: [Rules]
+      summary: Validate one or more rules without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/RuleInput'
+                - type: array
+                  items: {$ref: '#/components/schemas/RuleInput'}
+                - type: object
+                  properties:
+                    rules:
+                      type: array
+                      items: {$ref: '#/components/schemas/RuleInput'}
+          application/yaml:
+            schema: {type: string}
+      responses:
+        '200':
+          description: Valid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: {type: boolean}
+                  rules: {type: array, items: {$ref: '#/components/schemas/Rule'}}
+                  errors: {type: array, items: {type: string}}
+        '400':
+          description: Invalid rules or unparseable YAML
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: {type: boolean}
+                  rules: {type: array, items: {type: object}}
+                  errors: {type: array, items: {type: string}}
+
+  /api/rules/{rule_id}:
+    get:
+      tags: [Rules]
+      summary: Get one rule
+      parameters:
+        - name: rule_id
+          in: path
+          required: true
+          schema: {type: string, example: NETMON-001}
+      responses:
+        '200':
+          description: Rule
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Rule'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/tokens:
+    get:
+      tags: [Tokens]
+      summary: List API tokens (hashes are never returned)
+      responses:
+        '200':
+          description: Tokens
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Token'}}
+    post:
+      tags: [Tokens]
+      summary: Create an API token (plaintext returned once)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, default: token}
+                role:
+                  type: string
+                  default: admin
+                  enum: [owner, admin, security_admin, analyst, responder, viewer, auditor, integration]
+                scopes:
+                  type: array
+                  items: {type: string}
+                  description: Optional permission scopes, must be a subset of the selected role permissions.
+                expires_in_days:
+                  type: number
+                  minimum: 1
+                  maximum: 3650
+                  description: Optional token lifetime in days; omitted means no expiry.
+      responses:
+        '201':
+          description: Token created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Token'
+                  - type: object
+                    properties:
+                      token: {type: string, example: nm_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/tokens/{token_id}:
+    delete:
+      tags: [Tokens]
+      summary: Revoke an API token
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {revoked: {type: integer}}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/ai/status:
+    get:
+      tags: [AI]
+      summary: LLM provider status and statistics
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AIStatus'}
+
+  /api/chat:
+    post:
+      tags: [AI]
+      summary: Chat with the AI analyst (optionally streamed as SSE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  items:
+                    type: object
+                    required: [content]
+                    properties:
+                      role: {type: string, enum: [user, assistant, system], default: user}
+                      content: {type: string}
+                stream: {type: boolean, default: false}
+                context: {type: boolean, default: true}
+      responses:
+        '200':
+          description: 'Reply (JSON) or text/event-stream with data: {"delta": ...} frames and a final data: {"done": true, ...}'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reply: {type: string}
+                  provider: {type: string}
+                  model: {type: string}
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503':
+          description: AI provider unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/incident:
+    get:
+      tags: [Reports]
+      summary: Generate an incident report
+      parameters:
+        - $ref: '#/components/parameters/Format'
+        - $ref: '#/components/parameters/Ai'
+        - $ref: '#/components/parameters/Download'
+      responses:
+        '200':
+          description: Report (Markdown, HTML or JSON)
+          content:
+            text/markdown:
+              schema: {type: string}
+            text/html:
+              schema: {type: string}
+            application/json:
+              schema: {type: object}
+        '400': {$ref: '#/components/responses/BadRequest'}
+    post:
+      tags: [Reports]
+      summary: Generate an incident report (JSON body)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format: {type: string, enum: [md, markdown, html, json], default: md}
+                ai: {type: boolean, default: false}
+                download: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Report
+          content:
+            text/markdown:
+              schema: {type: string}
+            text/html:
+              schema: {type: string}
+            application/json:
+              schema: {type: object}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/packets/search:
+    get:
+      tags: [Capture]
+      summary: Search the live packet buffer (newest first)
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: protocol
+          in: query
+          schema: {type: string, example: TCP}
+        - name: src
+          in: query
+          schema: {type: string}
+        - name: dst
+          in: query
+          schema: {type: string}
+        - name: port
+          in: query
+          schema: {type: integer}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0}
+      responses:
+        '200':
+          description: Matching packets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  packets: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+                  buffer_size: {type: integer}
+
+  /api/capture/status:
+    get:
+      tags: [Capture]
+      summary: Capture pause state and packet count
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paused: {type: boolean}
+                  packets: {type: integer}
+
+  /api/capture/pause:
+    post:
+      tags: [Capture]
+      summary: Pause packet processing
+      responses:
+        '200':
+          description: Paused
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {paused: {type: boolean, example: true}}
+
+  /api/capture/resume:
+    post:
+      tags: [Capture]
+      summary: Resume packet processing
+      responses:
+        '200':
+          description: Resumed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {paused: {type: boolean, example: false}}
+
+  /api/config:
+    get:
+      tags: [Config]
+      summary: Effective non-secret configuration
+      responses:
+        '200':
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: string}
+                  host: {type: string}
+                  port: {type: integer}
+                  tls: {type: boolean}
+                  data_dir: {type: string}
+                  persist: {type: boolean}
+                  keep_packets: {type: integer}
+                  pcap_max_upload_mb: {type: integer}
+                  detections: {type: boolean}
+                  rules_loaded: {type: integer}
+                  custom_rules_dir: {type: string}
+                  bpf: {type: string}
+                  interface: {type: string}
+                  metrics_public: {type: boolean}
+                  llm: {type: object}
+                  notify: {type: object}
+                  thresholds: {type: object}
+                  auth: {type: object}
+
+  /api/notify/test:
+    post:
+      tags: [Config]
+      summary: Send a test notification to every configured channel
+      responses:
+        '200':
+          description: Per-channel results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        channel: {type: string}
+                        kind: {type: string}
+                        ok: {type: boolean}
+                  notify: {type: object}
+        '400':
+          description: No notification channels configured
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/history:
+    get:
+      tags: [History & enrichment]
+      summary: Search persisted SQLite history
+      parameters:
+        - name: type
+          in: query
+          schema: {type: string, enum: [alerts, dns, http, devices, sites], default: alerts}
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, default: 200}
+        - name: offset
+          in: query
+          schema: {type: integer, default: 0}
+      responses:
+        '200':
+          description: Matching rows
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/enrich:
+    get:
+      tags: [History & enrichment]
+      summary: GeoIP/ASN, MAC vendor and blocklist lookup
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, example: 8.8.8.8}
+      responses:
+        '200':
+          description: Enrichment result
+          content:
+            application/json:
+              schema: {type: object}
+
+  /api/pcap/analyze:
+    post:
+      tags: [PCAP]
+      summary: Upload a capture for raw-text analysis
+      parameters:
+        - name: sync
+          in: query
+          description: Wait for completion and return the preview directly
+          schema: {type: boolean}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                skip: {type: string, description: Comma-separated sections to skip}
+                sections: {type: string}
+                filter: {type: string, description: BPF filter}
+                display_filter: {type: string}
+                no_hex: {type: boolean}
+                max_packets: {type: integer}
+                preview_bytes: {type: integer}
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PcapJob'}
+        '200':
+          description: Synchronous preview (when `sync=1`)
+          content:
+            application/json:
+              schema: {type: object}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/pcap/jobs:
+    get:
+      tags: [PCAP]
+      summary: List PCAP analysis jobs
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/PcapJob'}}
+
+  /api/pcap/jobs/{rid}:
+    get:
+      tags: [PCAP]
+      summary: Job status and progress
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: summary
+          in: query
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PcapJob'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/pcap/preview/{rid}:
+    get:
+      tags: [PCAP]
+      summary: Preview of a finished report plus JSON summary
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: bytes
+          in: query
+          schema: {type: integer, default: 5242880}
+      responses:
+        '200':
+          description: Report preview
+          content:
+            application/json:
+              schema: {type: object}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/pcap/report/{rid}:
+    get:
+      tags: [PCAP]
+      summary: Download a report
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: inline
+          in: query
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: Raw-text report
+          content:
+            text/plain:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [PCAP]
+      summary: Delete a report
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {deleted: {type: string}}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/pcap/ai/{rid}:
+    post:
+      tags: [PCAP]
+      summary: AI threat assessment of a finished report
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: refresh
+          in: query
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: Assessment
+          content:
+            application/json:
+              schema: {type: object}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/export.pcap:
+    get:
+      tags: [Exports]
+      summary: Download the live capture buffer as pcap
+      responses:
+        '200':
+          description: pcap file
+          content:
+            application/vnd.tcpdump.pcap:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/export/report:
+    get:
+      tags: [Exports]
+      summary: Analyze the live buffer and download the report
+      responses:
+        '200':
+          description: Raw-text report
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+    post:
+      tags: [Exports]
+      summary: Start a background report job for the live buffer
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PcapJob'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/audit/report:
+    get:
+      tags: [Exports]
+      summary: Redacted cleartext hygiene & secret-exposure report
+      parameters:
+        - name: format
+          in: query
+          schema: {type: string, enum: [md, json], default: md}
+      responses:
+        '200':
+          description: Report
+          content:
+            text/markdown:
+              schema: {type: string}
+            application/json:
+              schema: {type: object}
+
+  /:
+    get:
+      tags: [Core]
+      summary: GET /
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/ai/config:
+    post:
+      tags: [AI]
+      summary: POST /api/ai/config
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/ai/explain-packet:
+    post:
+      tags: [AI]
+      summary: POST /api/ai/explain-packet
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/ai/filter:
+    post:
+      tags: [AI]
+      summary: POST /api/ai/filter
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/ai/investigate:
+    post:
+      tags: [AI]
+      summary: POST /api/ai/investigate
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/ai/toggle:
+    post:
+      tags: [AI]
+      summary: POST /api/ai/toggle
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/audit-log:
+    get:
+      tags: [Core]
+      summary: GET /api/audit-log
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/audit-log/verify:
+    get:
+      tags: [Core]
+      summary: GET /api/audit-log/verify
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/baselines:
+    get:
+      tags: [Core]
+      summary: GET /api/baselines
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/baselines/reset:
+    post:
+      tags: [Core]
+      summary: POST /api/baselines/reset
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/capture/engine:
+    get:
+      tags: [Capture]
+      summary: GET /api/capture/engine
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/capture/profile:
+    post:
+      tags: [Capture]
+      summary: POST /api/capture/profile
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/capture/profiles:
+    get:
+      tags: [Capture]
+      summary: GET /api/capture/profiles
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/carver/lookup:
+    post:
+      tags: [Core]
+      summary: POST /api/carver/lookup
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/carver/objects:
+    get:
+      tags: [Core]
+      summary: GET /api/carver/objects
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/cases:
+    get:
+      tags: [Core]
+      summary: GET /api/cases
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Core]
+      summary: POST /api/cases
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/cases/{case_id}:
+    get:
+      tags: [Core]
+      summary: GET /api/cases/{case_id}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Core]
+      summary: PATCH /api/cases/{case_id}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/cases/{case_id}/export:
+    get:
+      tags: [Core]
+      summary: GET /api/cases/{case_id}/export
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/coloring-rules:
+    get:
+      tags: [PCAP]
+      summary: GET /api/coloring-rules
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/diagnostics/expert:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/expert
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/diagnostics/flow-diagram:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/flow-diagram
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/diagnostics/hierarchy:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/hierarchy
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/diagnostics/io-graph:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/io-graph
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Core]
+      summary: POST /api/diagnostics/io-graph
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/diagnostics/objects:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/objects
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/diagnostics/objects/{obj_id}/download:
+    get:
+      tags: [Core]
+      summary: GET /api/diagnostics/objects/{obj_id}/download
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/ebpf/status:
+    get:
+      tags: [Core]
+      summary: GET /api/ebpf/status
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/eta/report:
+    get:
+      tags: [PCAP]
+      summary: GET /api/eta/report
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/filter/fields:
+    get:
+      tags: [PCAP]
+      summary: GET /api/filter/fields
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/filter/validate:
+    get:
+      tags: [PCAP]
+      summary: GET /api/filter/validate
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/fleet/heartbeat:
+    post:
+      tags: [Core]
+      summary: POST /api/fleet/heartbeat
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/fleet/register:
+    post:
+      tags: [Core]
+      summary: POST /api/fleet/register
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/fleet/sensors:
+    get:
+      tags: [Core]
+      summary: GET /api/fleet/sensors
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/fleet/sensors/{sensor_id}:
+    delete:
+      tags: [Core]
+      summary: DELETE /api/fleet/sensors/{sensor_id}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/ingest/eve:
+    post:
+      tags: [Core]
+      summary: POST /api/ingest/eve
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/ingest/zeek:
+    post:
+      tags: [Core]
+      summary: POST /api/ingest/zeek
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/mitre/matrix:
+    get:
+      tags: [PCAP]
+      summary: GET /api/mitre/matrix
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/packet/{packet_id}/decode:
+    get:
+      tags: [PCAP]
+      summary: GET /api/packet/{packet_id}/decode
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/packet/{packet_id}/stream:
+    get:
+      tags: [PCAP]
+      summary: GET /api/packet/{packet_id}/stream
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/packet/{packet_id}/tree:
+    get:
+      tags: [PCAP]
+      summary: GET /api/packet/{packet_id}/tree
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/processes:
+    get:
+      tags: [Core]
+      summary: GET /api/processes
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/recorder/snapshot:
+    post:
+      tags: [Capture]
+      summary: POST /api/recorder/snapshot
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/recorder/snapshots:
+    get:
+      tags: [Capture]
+      summary: GET /api/recorder/snapshots
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/recorder/snapshots/{filename}:
+    delete:
+      tags: [Capture]
+      summary: DELETE /api/recorder/snapshots/{filename}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/recorder/snapshots/{filename}/download:
+    get:
+      tags: [Capture]
+      summary: GET /api/recorder/snapshots/{filename}/download
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/respond/block:
+    post:
+      tags: [Alerts]
+      summary: POST /api/respond/block
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/respond/block/{ip}:
+    delete:
+      tags: [Alerts]
+      summary: DELETE /api/respond/block/{ip}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/respond/blocks:
+    get:
+      tags: [Alerts]
+      summary: GET /api/respond/blocks
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/rules/import:
+    post:
+      tags: [Rules]
+      summary: POST /api/rules/import
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/storage/status:
+    get:
+      tags: [Core]
+      summary: GET /api/storage/status
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/stream:
+    get:
+      tags: [PCAP]
+      summary: GET /api/stream
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/threat-intel/refresh:
+    post:
+      tags: [Core]
+      summary: POST /api/threat-intel/refresh
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/threat-intel/status:
+    get:
+      tags: [Core]
+      summary: GET /api/threat-intel/status
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/timeline:
+    get:
+      tags: [PCAP]
+      summary: GET /api/timeline
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/tls/keylog:
+    delete:
+      tags: [Capture]
+      summary: DELETE /api/tls/keylog
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags: [Capture]
+      summary: GET /api/tls/keylog
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Capture]
+      summary: POST /api/tls/keylog
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/topology:
+    get:
+      tags: [PCAP]
+      summary: GET /api/topology
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/workbench/diff:
+    post:
+      tags: [PCAP]
+      summary: POST /api/workbench/diff
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/workbench/open:
+    post:
+      tags: [PCAP]
+      summary: POST /api/workbench/open
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+  /api/workbench/sessions:
+    get:
+      tags: [PCAP]
+      summary: GET /api/workbench/sessions
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/workbench/{sid}:
+    delete:
+      tags: [PCAP]
+      summary: DELETE /api/workbench/{sid}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/workbench/{sid}/expert:
+    get:
+      tags: [PCAP]
+      summary: GET /api/workbench/{sid}/expert
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/workbench/{sid}/packet/{pid}/tree:
+    get:
+      tags: [PCAP]
+      summary: GET /api/workbench/{sid}/packet/{pid}/tree
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/workbench/{sid}/packets:
+    get:
+      tags: [PCAP]
+      summary: GET /api/workbench/{sid}/packets
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/oidc/callback:
+    get:
+      tags: [Auth]
+      summary: GET /auth/oidc/callback
+      security: []
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /auth/oidc/login:
+    get:
+      tags: [Auth]
+      summary: GET /auth/oidc/login
+      security: []
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /packet/{packet_id}:
+    get:
+      tags: [Core]
+      summary: GET /packet/{packet_id}
+      responses:
+        '200':
+          description: Successful response
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Forbidden
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API token from `POST /api/tokens` (`nm_...`)
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API token from `POST /api/tokens` (`nm_...`)
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: netmon_session
+      description: Session cookie from `POST /login`. Non-GET requests also need `X-CSRF-Token`.
+
+  parameters:
+    AlertUid:
+      name: uid
+      in: path
+      required: true
+      schema: {type: string}
+    JobId:
+      name: rid
+      in: path
+      required: true
+      schema: {type: string}
+    Format:
+      name: format
+      in: query
+      schema: {type: string, enum: [md, markdown, html, json], default: md}
+    Ai:
+      name: ai
+      in: query
+      schema: {type: boolean, default: false}
+    Download:
+      name: download
+      in: query
+      schema: {type: boolean, default: false}
+
+  responses:
+    Unauthorized:
+      description: Authentication required
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, example: Basic realm="netmon"}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+
+    MitreTechnique:
+      type: object
+      properties:
+        id: {type: string, example: T1046}
+        technique: {type: string, example: Network Service Discovery}
+        tactic: {type: string, example: Discovery}
+
+    Alert:
+      type: object
+      properties:
+        uid: {type: string}
+        rule_id: {type: string, example: NETMON-001}
+        type: {type: string}
+        title: {type: string}
+        severity: {type: string, enum: [info, low, medium, high, critical]}
+        message: {type: string}
+        timestamp: {type: string}
+        status: {type: string, enum: [new, acked, resolved]}
+        note: {type: string}
+        src: {type: string}
+        dst: {type: string}
+        event_type: {type: string}
+        mitre: {type: array, items: {$ref: '#/components/schemas/MitreTechnique'}}
+        tags: {type: array, items: {type: string}}
+        remediation: {type: string}
+        references: {type: array, items: {type: string}}
+        evidence: {type: object, additionalProperties: true}
+        fingerprint: {type: string}
+
+    Suppression:
+      type: object
+      properties:
+        id: {type: string}
+        rule_id: {type: string}
+        src: {type: string}
+        dst: {type: string}
+        created: {type: number}
+        until: {type: number}
+        note: {type: string}
+
+    RuleInput:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string, example: CUSTOM-001}
+        title: {type: string}
+        description: {type: string}
+        severity: {type: string, enum: [info, low, medium, high, critical]}
+        event: {type: string, example: dns_query}
+        when:
+          type: object
+          properties:
+            all: {type: array, items: {$ref: '#/components/schemas/RuleCondition'}}
+            any: {type: array, items: {$ref: '#/components/schemas/RuleCondition'}}
+        dedupe: {type: array, items: {type: string}}
+        message: {type: string}
+        mitre: {type: array, items: {type: string}}
+        tags: {type: array, items: {type: string}}
+        remediation: {type: string}
+        references: {type: array, items: {type: string}}
+        enabled: {type: boolean, default: true}
+
+    RuleCondition:
+      type: object
+      required: [field]
+      properties:
+        field: {type: string, example: domain}
+        eq: {}
+        ne: {}
+        in: {type: array, items: {}}
+        not_in: {type: array, items: {}}
+        contains: {type: string}
+        not_contains: {type: string}
+        startswith: {type: string}
+        endswith: {type: string}
+        regex: {type: string}
+        not_regex: {type: string}
+        gte: {type: number}
+        lte: {type: number}
+        gt: {type: number}
+        lt: {type: number}
+        exists: {type: boolean}
+        cidr: {type: string}
+        not_cidr: {type: string}
+
+    Rule:
+      allOf:
+        - $ref: '#/components/schemas/RuleInput'
+        - type: object
+          properties:
+            mitre: {type: array, items: {$ref: '#/components/schemas/MitreTechnique'}}
+            source: {type: string, enum: [builtin, custom]}
+            raw: {type: object}
+
+    RulesPayload:
+      type: object
+      properties:
+        rules: {type: array, items: {$ref: '#/components/schemas/Rule'}}
+        errors: {type: array, items: {type: string}}
+        sources: {type: array, items: {type: string}}
+        total: {type: integer}
+        enabled: {type: integer}
+        detections_enabled: {type: boolean}
+
+    Token:
+      type: object
+      properties:
+        id: {type: integer}
+        label: {type: string}
+        role:
+          type: string
+          enum: [owner, admin, security_admin, analyst, responder, viewer, auditor, integration]
+        scopes:
+          type: array
+          nullable: true
+          items: {type: string}
+        expires_at: {type: string, nullable: true, format: date-time}
+        expired: {type: boolean}
+        created: {type: string}
+        last_used: {type: string, nullable: true}
+        revoked: {type: integer}
+
+    AIStatus:
+      type: object
+      properties:
+        provider: {type: string, enum: [ollama, openai, anthropic, gemini]}
+        model: {type: string}
+        base_url: {type: string}
+        configured: {type: boolean}
+        available: {type: boolean}
+        error: {type: string}
+        stats: {type: object}
+        last_analysis: {type: string, nullable: true}
+
+    PcapJob:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        status: {type: string, enum: [queued, running, done, error]}
+        progress: {type: number}
+        created: {type: number}
+        error: {type: string}
+        summary: {type: object}
