@@ -48,9 +48,9 @@ dependencies = [
 
 [[package]]
 name = "etherparse"
-version = "0.15.1"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d90db875d5e83c2c96b88bd943cd2ea062448f50bf92b7b5383551acce325d6"
+checksum = "26244ada7c3f66bddb519091de2284702c65b0d7c847e52e56d36bdc272014ed"
 dependencies = [
  "arrayvec",
 ]
