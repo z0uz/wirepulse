@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 LABEL org.opencontainers.image.title="WirePulse" \
       org.opencontainers.image.description="Self-hosted network security console with packet inspection, detections, alerting, AI analyst and SOC dashboard" \
